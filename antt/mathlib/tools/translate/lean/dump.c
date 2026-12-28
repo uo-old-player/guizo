@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: the corrections of Onyx Box, from OnyxBoxApp/rattle.
 
 // The part of the dump that must be fast: it numbers names, writes terms, and puts the declarations in order.
 // Dump.lean calls the d_ functions. It reads Lean's objects by their layout in Lean 4.35. The format of the output is in src/env.rs.
@@ -8,7 +9,7 @@
 typedef struct FILE FILE;
 FILE *fopen(const char *, const char *); size_t fwrite(const void *, size_t, size_t, FILE *); int fclose(FILE *); int fseek(FILE *, long, int); int ferror(FILE *);
 void *realloc(void *, size_t); void *calloc(size_t, size_t); void free(void *); void *memcpy(void *, const void *, size_t);
-int strcmp(const char *, const char *); int strncmp(const char *, const char *, size_t); void abort(void); int puts(const char *); int fflush(FILE *); int snprintf(char *, size_t, const char *, ...);
+int strcmp(const char *, const char *); size_t strlen(const char *); int strncmp(const char *, const char *, size_t); void abort(void); int puts(const char *); int fflush(FILE *); int snprintf(char *, size_t, const char *, ...);
 typedef uint32_t u32; typedef uint64_t u64; typedef lean_object O;
 typedef struct { u32 *p; size_t n, cap; } Vec;
 static inline void push(Vec *v, u32 x) { if (v->n == v->cap) { v->cap = v->cap ? v->cap * 2 : 1024; v->p = realloc(v->p, v->cap * 4); } v->p[v->n++] = x; }
@@ -32,8 +33,8 @@ static u32 name(O *n) {
   lean_inc(n); names[names_n] = (Entry){.o = n, .first = names_n, .module = ~0u}; lookup[h] = names_n + 1;
   return names_n++;
 }
-// Whether the last component of the name is s.
-static int ends_in(O *n, const char *s) { return lean_obj_tag(n) == 1 && !strcmp(lean_string_cstr(F(n, 1)), s); }
+// Whether the last component of the name is s. A component may have a zero character in it, so its length counts too.
+static int ends_in(O *n, const char *s) { return lean_obj_tag(n) == 1 && !strcmp(lean_string_cstr(F(n, 1)), s) && lean_string_size(F(n, 1)) == strlen(s) + 1; }
 // The name without its macro scopes.
 static O *erase_scopes(O *n) {
   O *p = n; while (lean_obj_tag(p) == 2) p = F(p, 0);
@@ -94,7 +95,7 @@ static u32 term(O *e) {
   case 3: r = put(SORT, level(F(e, 0)), 0); break;
   case 4: {
     // A theorem may name autoParam unapplied, where simp rewrote under it. To keep meta code out of the dump, Lean.Syntax becomes PUnit
-    // and a tactic PUnit.unit, in all theorems and in autoParam itself.
+    // and a tactic PUnit.unit, in all proofs and in autoParam itself. A theorem's statement keeps them: with PUnit it would be another one.
     if (proof) {
       O *n = erase_scopes(F(e, 0));
       if (ends_in(n, "Syntax") && ends_in(F(n, 0), "Lean") && lean_is_scalar(F(F(n, 0), 0))) return set(e, term(unit_type));
@@ -138,7 +139,8 @@ u32 d_term(O *e) {
 u32 d_name(O *n) { return name(n); }
 u32 d_need(O *n) { return need(n); }
 O *d_next(O *unit) { if (queue_head == queue.n) return lean_box(0); O *n = names[queue.p[queue_head++]].o; lean_inc(n); return n; }
-O *d_begin(O *n, u32 module, O *first, uint8_t is_proof) { proof = is_proof; current = name(n); u32 r = name(first); names[current].module = module; names[current].first = r; names[current].dep0 = names[current].dep1 = deps.n; return lean_box(0); }
+O *d_proof(uint8_t is_proof) { proof = is_proof; return lean_box(0); }
+O *d_begin(O *n, u32 module, O *first) { current = name(n); u32 r = name(first); names[current].module = module; names[current].first = r; names[current].dep0 = names[current].dep1 = deps.n; return lean_box(0); }
 O *d_end(O *unit) { names[current].dep1 = deps.n; return lean_box(0); }
 O *d_link(O *a, O *b) { u32 i = name(a), j = name(b); names[i].next = j; return lean_box(0); }
 O *d_word(u32 x) { push(&decls, x); return lean_box(0); }
@@ -161,14 +163,19 @@ static void visit(u32 i) {
 uint8_t d_visit(O *n) { u32 i = name(n); visit(i); return names[names[i].first].meta; }
 O *d_meta(O *unit) { names[names[current].first].meta = 1; return lean_box(0); }
 static char *text; static size_t text_n, text_cap;
+static int close_at(const char *s, size_t i, size_t k) { return i + 1 < k && s[i] == '\xc2' && s[i + 1] == '\xbb'; }
 static void append(const char *s, size_t n) { if (text_n + n > text_cap) { text_cap = (text_n + n) * 2; text = realloc(text, text_cap); } memcpy(text + text_n, s, n); text_n += n; }
+// The text of a name. No two names have the same text: a component with a quote in it is quoted too, and the closing quotes in it are doubled.
 static void show(O *n) {
   if (lean_is_scalar(n)) return;
   if (!lean_is_scalar(F(n, 0))) { show(F(n, 0)); append(".", 1); }
-  if (lean_ptr_tag(n) == 2) { char b[32]; append(b, snprintf(b, 32, "%zu", lean_unbox(F(n, 1)))); return; }
+  if (lean_ptr_tag(n) == 2) { char b[32]; if (!lean_is_scalar(F(n, 1))) die("a name has a number that is too large for the dump's format"); append(b, snprintf(b, 32, "%zu", lean_unbox(F(n, 1)))); return; }
   const char *s = lean_string_cstr(F(n, 1)); size_t k = lean_string_size(F(n, 1)) - 1;
-  int q = k == 0 || (s[0] >= '0' && s[0] <= '9'); for (size_t i = 0; i < k; i++) q |= s[i] == '.';
-  if (q) append("«", 2); append(s, k); if (q) append("»", 2);
+  int q = k == 0 || (s[0] >= '0' && s[0] <= '9'); for (size_t i = 0; i < k; i++) q |= s[i] == '.' || close_at(s, i, k) || (i + 1 < k && s[i] == '\xc2' && s[i + 1] == '\xab');
+  if (!q) { append(s, k); return; }
+  append("«", 2);
+  for (size_t i = 0; i < k; i++) { if (close_at(s, i, k)) append("»", 2); append(s + i, 1); }
+  append("»", 2);
 }
 O *d_show(O *n) { text_n = 0; show(n); return lean_mk_string_from_bytes(text, text_n); }
 // The header is written last, so a dump that was cut short has no magic number.

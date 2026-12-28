@@ -2,22 +2,22 @@
 
 On 2026-12-25 somebody read the site and the repository as a judge of the state of the art would, and wrote ten criticisms and ten changes to make first. This note answers each one: whether it holds, by what evidence, and what was done. Where it says "was there already", the reader had not found it, which is a fault of the pages too.
 
-Before anything was written, the work of others was read for something to take. The last table has what was looked at.
+Before anything was written, the work of others was read for something to take. The last list has what was looked at.
 
 ## The criticisms
 
-| Criticism | Verdict | Evidence, and what was done |
-|---|---|---|
-| 1. Correcting single faults of the checker does not show that it accepts no false statement. The whole class has to be searched. | Holds in part | Upstream searched the kernel, and keeps a [record](../../../antt/docs/soundness-record.md) of what it found. What was missing here is a search that goes on. Both kernels are now asked about changed terms each week, with a new seed. In the first run they agreed on 91,474 ([TESTING.md](../TESTING.md#what-runs-each-week-from-the-tests-of-other-projects)). That search does not reach the reading of names, where E302 was: [issue 118](https://github.com/cfigueiroa/guizo/issues/118) is about it. |
-| 2. The front end is trusted, so what is proved may not be what was written. | Holds | The pages said so already. What was missing is how often it happens. Of 67 documented faults with a program, 43 showed in the compiler of the base and 29 show in the one that Guizo publishes. A check of the translation itself is [issue 117](https://github.com/cfigueiroa/guizo/issues/117). |
-| 3. The trusted base must be listed, measured and made smaller. | Holds in part | The [list](../TRUSTED_COMPUTING_BASE.md) was there, with a reason for each part. Its size was not, and is now [counted](../TRUSTED_COMPUTING_BASE.md#how-large-it-is) again at each `refresh`. It has not become smaller. A check of a verdict apart from the compiler is [issue 120](https://github.com/cfigueiroa/guizo/issues/120). |
-| 4. Surviving `kill -9` is not surviving a loss of power, and a proved decision is not a proved system. | Holds for the first page | The [page of that program](../../programs/machines/README.md) said that Linux and the disk are trusted. The first page of the site did not, and does now. |
-| 5. Memory safety is only the beginning: data races, protocols, secrets and faults matter too. | Holds in part | A proof already covers data races, since undefined behaviour is excluded for any schedule of threads (DOCUMENTED UPSTREAM, `rattle/docs/THREAT_MODEL.md:9-17`), and a contract can say what a program does, as those of [twelve programs](../SECURITY_PROPERTIES.md#about-programs) do. Time and secrets can't be stated: [issue 121](https://github.com/cfigueiroa/guizo/issues/121). |
-| 6. Nobody has shown independently that it is fast. | Holds | It is measured now, with the programs of another project, and [Guizo is slower in most rows](../BENCHMARKS.md#the-programs-that-it-makes-next-to-those-of-rust-and-c). The site had never said that upstream's goals were met here. |
-| 7. Linux on x86-64 alone is not enough. | Holds, and was known | [Issue 27](https://github.com/cfigueiroa/guizo/issues/27) is about ARM64. The checker runs there already, and the compiler has one target. A second one needs a second model and a second proof of the backend, so it is not work of weeks. |
-| 8. Proofs cost people too much. | Holds in part | `guizo check` names each open goal and says where its answer goes, and the compiler finds easy proofs by itself. Its words are still hard, and it gives no counterexample: [issue 119](https://github.com/cfigueiroa/guizo/issues/119). |
-| 9. `curl \| sh` should not be the only way that is shown. Releases need checksums, provenance, pinned dependencies and a bill of materials. | Holds in part | The checksums, the signed provenance and the pinned actions were there, and `published` checks the first two each week. The bill of materials was not. From the next release it is one of its files. The page for installing now shows how to check the archive before anything of it runs. |
-| 10. Correcting Rattle is no identity. | Refuted as a defect, kept as a warning | The [charter](../PROJECT_CHARTER.md) says what the project is for, and the [roadmap](../ROADMAP.md) what a privacy network needs from the language. Corrections come first because a proof is worth what its checker is worth. |
+<!-- A list, because a table of these cells is wider than the page. Each item starts with: Criticism. -->
+
+- 1. Correcting single faults of the checker does not show that it accepts no false statement. The whole class has to be searched.<br>**Verdict:** Holds in part<br>**Evidence, and what was done:** Upstream searched the kernel, and keeps a [record](../../../antt/docs/soundness-record.md) of what it found. What was missing here is a search that goes on. Both kernels are now asked about changed terms each week, with a new seed. In the first run they agreed on 91,474 ([TESTING.md](../TESTING.md#what-runs-each-week-from-the-tests-of-other-projects)). That search does not reach the reading of names, where E302 was: [issue 118](https://github.com/cfigueiroa/guizo/issues/118) is about it.
+- **2. The front end is trusted, so what is proved may not be what was written.**<br>**Verdict:** Holds<br>**Evidence, and what was done:** The pages said so already. What was missing is how often it happens. Of 67 documented faults with a program, 43 showed in the compiler of the base and 29 show in the one that Guizo publishes. A check of the translation itself is [issue 117](https://github.com/cfigueiroa/guizo/issues/117).
+- **3. The trusted base must be listed, measured and made smaller.**<br>**Verdict:** Holds in part<br>**Evidence, and what was done:** The [list](../TRUSTED_COMPUTING_BASE.md) was there, with a reason for each part. Its size was not, and is now [counted](../TRUSTED_COMPUTING_BASE.md#how-large-it-is) again at each `refresh`. It has not become smaller. A check of a verdict apart from the compiler is [issue 120](https://github.com/cfigueiroa/guizo/issues/120).
+- 4. Surviving `kill -9` is not surviving a loss of power, and a proved decision is not a proved system.<br>**Verdict:** Holds for the first page<br>**Evidence, and what was done:** The [page of that program](../../programs/machines/README.md) said that Linux and the disk are trusted. The first page of the site did not, and does now.
+- 5. Memory safety is only the beginning: data races, protocols, secrets and faults matter too.<br>**Verdict:** Holds in part<br>**Evidence, and what was done:** A proof already covers data races, since undefined behaviour is excluded for any schedule of threads (DOCUMENTED UPSTREAM, `rattle/docs/THREAT_MODEL.md:9-17`), and a contract can say what a program does, as those of [twelve programs](../SECURITY_PROPERTIES.md#about-programs) do. Time and secrets can't be stated: [issue 121](https://github.com/cfigueiroa/guizo/issues/121).
+- **6. Nobody has shown independently that it is fast.**<br>**Verdict:** Holds<br>**Evidence, and what was done:** It is measured now, with the programs of another project, and [Guizo is slower in most rows](../BENCHMARKS.md#the-programs-that-it-makes-next-to-those-of-rust-and-c). The site had never said that upstream's goals were met here.
+- **7. Linux on x86-64 alone is not enough.**<br>**Verdict:** Holds, and was known<br>**Evidence, and what was done:** [Issue 27](https://github.com/cfigueiroa/guizo/issues/27) is about ARM64. The checker runs there already, and the compiler has one target. A second one needs a second model and a second proof of the backend, so it is not work of weeks.
+- **8. Proofs cost people too much.**<br>**Verdict:** Holds in part<br>**Evidence, and what was done:** `guizo check` names each open goal and says where its answer goes, and the compiler finds easy proofs by itself. Its words are still hard, and it gives no counterexample: [issue 119](https://github.com/cfigueiroa/guizo/issues/119).
+- 9. `curl | sh` should not be the only way that is shown. Releases need checksums, provenance, pinned dependencies and a bill of materials.<br>**Verdict:** Holds in part<br>**Evidence, and what was done:** The checksums, the signed provenance and the pinned actions were there, and `published` checks the first two each week. The bill of materials was not. From the next release it is one of its files. The page for installing now shows how to check the archive before anything of it runs.
+- **10. Correcting Rattle is no identity.**<br>**Verdict:** Refuted as a defect, kept as a warning<br>**Evidence, and what was done:** The [charter](../PROJECT_CHARTER.md) says what the project is for, and the [roadmap](../ROADMAP.md) what a privacy network needs from the language. Corrections come first because a proof is worth what its checker is worth.
 
 ## The changes
 
@@ -36,16 +36,16 @@ Before anything was written, the work of others was read for something to take. 
 
 ## What was looked at before writing
 
-| Project, at the commit that was read | License | What was done with it |
-|---|---|---|
-| [SuarezPM/RATTLEd](https://github.com/SuarezPM/RATTLEd/tree/216b618d90c4), its TwinRattle | Apache-2.0 | Its programs are run as they are, and three functions were adapted |
-| [Mukkandi-Sridhar/rattle-specgap](https://github.com/Mukkandi-Sridhar/rattle-specgap/tree/ca9ef6f6a202) | Apache-2.0 | Run as it is |
-| [CS21B043/rattle-bench](https://github.com/CS21B043/rattle-bench/tree/c7b12ae7dd47) | Apache-2.0 | Run as it is |
-| `antt/tools/front-page/counts.py` of the base | Apache-2.0 | Its rule for a line of code |
-| `.github/scripts/trusted_base.py` of [Open Rattle](https://github.com/openrattleorg/rattle) | Apache-2.0 | Not taken. It asks for a reason when a trusted file changes, and [policy.toml](../../registry/policy.toml) asks for one for each file of the base |
-| `rattle/bootstrap/notices.sh` of the base | Apache-2.0 | The bill of materials is made from its list |
-| cargo-cyclonedx and syft | Apache-2.0 | Not taken. They read what Cargo builds, and Cargo does not build this compiler: they would miss musl, the library of Rust and the base itself |
-| [actions/attest](https://github.com/actions/attest) | MIT | Signs the bill of materials |
+<!-- A list, because a table of these cells is wider than the page. Each item starts with: Project, at the commit that was read. -->
+
+- **[SuarezPM/RATTLEd](https://github.com/SuarezPM/RATTLEd/tree/216b618d90c4), its TwinRattle**<br>**License:** Apache-2.0<br>**What was done with it:** Its programs are run as they are, and three functions were adapted
+- **[Mukkandi-Sridhar/rattle-specgap](https://github.com/Mukkandi-Sridhar/rattle-specgap/tree/ca9ef6f6a202)**<br>**License:** Apache-2.0 · **What was done with it:** Run as it is
+- **[CS21B043/rattle-bench](https://github.com/CS21B043/rattle-bench/tree/c7b12ae7dd47)**<br>**License:** Apache-2.0 · **What was done with it:** Run as it is
+- **`antt/tools/front-page/counts.py` of the base**<br>**License:** Apache-2.0 · **What was done with it:** Its rule for a line of code
+- **`.github/scripts/trusted_base.py` of [Open Rattle](https://github.com/openrattleorg/rattle)**<br>**License:** Apache-2.0<br>**What was done with it:** Not taken. It asks for a reason when a trusted file changes, and [policy.toml](../../registry/policy.toml) asks for one for each file of the base
+- **`rattle/bootstrap/notices.sh` of the base**<br>**License:** Apache-2.0<br>**What was done with it:** The bill of materials is made from its list
+- **cargo-cyclonedx and syft**<br>**License:** Apache-2.0<br>**What was done with it:** Not taken. They read what Cargo builds, and Cargo does not build this compiler: they would miss musl, the library of Rust and the base itself
+- **[actions/attest](https://github.com/actions/attest)**<br>**License:** MIT · **What was done with it:** Signs the bill of materials
 
 ## What this note could not determine
 

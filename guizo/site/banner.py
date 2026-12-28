@@ -11,8 +11,9 @@ Each comes for the light page and for the dark one:
 - `try.svg` and `install.svg`: two links, cut as blocks.
 
 The animal comes from woodcut.py, with one segment on its rattle for every five faults that are corrected. So
-the pictures are printed again when a correction comes in: `python3 guizo/tools/run.py refresh` does it, and
-writes the page too, which says the number in words.
+the first three change when a correction comes in. The page takes them from the site, which prints all of them with
+each build, and no change has to bring them. The two links say nothing that changes, and stand beside the page, where
+`python3 guizo/tools/run.py refresh` writes them.
 
 A picture that a page shows with `<img>` loads no font and takes no colour from the page. So the words are
 outlines, from letters.json, and the colours are set here. In the dark the page shows the block and not the
@@ -30,7 +31,6 @@ import os
 import random
 import re
 import sys
-import tomllib
 from html import escape
 from pathlib import Path
 from typing import NamedTuple
@@ -38,8 +38,9 @@ from typing import NamedTuple
 HERE = Path(__file__).resolve().parent
 # (the folder with woodcut.py and faults.toml, when this file is not in it)
 SITE = Path(os.environ.get("GUIZO_SITE", HERE))
-sys.path.insert(0, str(SITE))
+sys.path[:0] = [str(SITE), str(SITE.parent / "tools")]
 import woodcut  # noqa: E402
+from guizo_tools.lists import read  # noqa: E402
 
 LETTERS = json.loads((HERE / "letters.json").read_text(encoding="utf-8"))
 
@@ -206,10 +207,14 @@ def button(label: str, colours: Colours) -> str:
     return picture(wide, high, label, [leaf(0, 0, wide, high, colours.ink, label, 4), words(label, room, 52, size, colours.paper)])
 
 
+# The pictures that count the corrections. The page of the repository takes them from the site.
+COUNTING = ("banner", "verdicts", "tail")
+
+
 def corrected() -> int:
     """How many faults the site says are corrected: those of faults.toml, and those of the registry of corrections."""
-    lists = {SITE / "faults.toml": "fault", SITE.parent / "registry/corrections.toml": "correction"}
-    return sum(len(tomllib.loads(file.read_text(encoding="utf-8"))[name]) for file, name in lists.items())
+    kept = {SITE / "faults.toml": "fault", SITE.parent / "registry/corrections.toml": "correction"}
+    return sum(len(read(file)[name]) for file, name in kept.items())
 
 
 def pictures() -> dict[str, str]:

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Modified by the Guizo project: corrections E172 and R111 of guizo/registry/corrections.toml.
+// Modified by the Guizo project: corrections E172, R111 and E281 of guizo/registry/corrections.toml.
 
 //! The glob, `use a.b.*` (docs/packaging.md §1.1): every name that the file may see of a module below its own.
 //!
@@ -93,6 +93,8 @@ impl Brought {
 struct Named {
     /// what the file declares, and the items that its leaves bring, by their spellings
     items: TextSet<String>,
+    /// what the file declares alone
+    declared: TextSet<String>,
     /// the file's child modules, which cover an item of their characters too
     children: TextSet<Unmarked<'static>>,
     /// what covers a module: what the file declares, its child modules, and the modules that its leaves bring
@@ -231,6 +233,7 @@ impl<'a, 't> Scoper<'a, 't> {
         let children: TextSet<Unmarked<'static>> = (self.declared_children().map(|c| c.kept()))
             .chain(self.given_children.iter().cloned())
             .collect();
+        let alone = declared.iter().map(|name| name.to_string()).collect();
         let items = (declared.iter().map(|name| name.to_string()))
             .chain(self.header().used.iter().map(|row| row.spelling.clone()))
             .chain(self.refused_leaves.iter().map(|leaf| leaf.1.clone()))
@@ -250,6 +253,7 @@ impl<'a, 't> Scoper<'a, 't> {
         let brought = self.header().used_modules.iter().map(view_of).collect();
         Named {
             items,
+            declared: alone,
             children,
             modules,
             brought,
@@ -322,6 +326,9 @@ impl<'a, 't> Scoper<'a, 't> {
         for same in names.filter(|same| !is_made(&same[0])) {
             let spelling = &same[0].spelling;
             _ = self.some_given_child(|child| takes_the_name(spelling, child));
+            if named.declared.contains(spelling) {
+                self.declared_over_a_glob.insert(spelling.clone());
+            }
             // (a child covers an item of its name: [`takes_the_name`])
             match named.items.contains(spelling) || named.children.contains(&Unmarked::of(spelling))
             {

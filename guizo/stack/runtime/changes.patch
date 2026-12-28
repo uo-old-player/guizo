@@ -141,11 +141,13 @@
                  core.polls.set(core.polls.get() + 1);
 --- a/src/future.rs
 +++ b/src/future.rs
-@@ -31,9 +31,10 @@
+@@ -31,9 +31,12 @@
  //! | `TcpStream::read_exact` | No | May have already read part of `buffer` before waiting. |
  //! | `TcpStream::write_all` | No | May have already written part of `bytes` before waiting. |
  //! | `TcpStream::connect` | No | Leaves the helper thread running its blocking connect and discards its result. |
 +//! | `UdpSocket::send`, `send_to`, `recv`, `recv_from` | Yes | Forgets the reactor wait before a datagram is taken or sent. |
++//! | `UnixListener`, `UnixStream` | As TCP | Each function is as the one of `TcpListener` or `TcpStream` of its name. |
++//! | `AsyncFd::readable`, `writable` | Yes | Forgets the reactor wait; nothing is read or written. |
  //! | `timeout` | Only if inner is | Drops both the timer and the inner future. |
  //! | `join`, `join_all` | No | Drops every branch, losing outputs that already finished. |
 -//! | `select`, `select_all` | Only if all are | Drops every branch that did not finish first. |
@@ -155,18 +157,23 @@
  use std::pin::Pin;
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -11,15 +11,17 @@
+@@ -11,15 +11,21 @@
  //! `yield_now`), `future` (`join`, `join_all`, `select`, `select_all` and
  //! `Either`), `time` (`sleep`, `sleep_until` and `timeout`), `reactor`
  //! (waiting for the next timer, a readable or writable socket, or a wake
 -//! from another thread, in one `poll(2)`) and `net` (non-blocking TCP
 -//! listeners and streams, on Unix and Windows). Never absorbs: several worker threads
 +//! from another thread, in one `poll(2)`), `net` (non-blocking TCP
-+//! listeners and streams, and UDP sockets, on Unix and Windows) and
++//! listeners and streams, and UDP sockets, on Unix and Windows, and Unix
++//! sockets on Unix), `fd` (waiting on any other descriptor, on Unix),
++//! `process` (programs under a limit of time and of output, on Linux) and
 +//! `branches` (the macro `select!`). Never absorbs: several worker threads
  //! stealing tasks, files, or protocols on top of the sockets; those belong
  //! to the crates that use it. No crates; `unsafe` only for the one
- //! `poll(2)` call (`WSAPoll` on Windows), in `reactor`.
+-//! `poll(2)` call (`WSAPoll` on Windows), in `reactor`.
++//! `poll(2)` call (`WSAPoll` on Windows), in `reactor`, and in `process`
++//! to take the descriptor of `pidfd_open`, which rustc's build calls
++//! through `syscall`.
  //!
  //! The properties, tested in `tests/`: every spawned task runs to its end,
  //! is cancelled by `abort` or when `block_on` returns, and its handle says
@@ -176,15 +183,19 @@
  //! a timer or a ready socket ends the wait, and nothing else polls a task;
  //! timers fire in deadline order and a dropped one leaves nothing behind;
  //! many sockets make progress at once on the one thread; `join` and
-@@ -27,11 +29,13 @@
+@@ -27,11 +33,17 @@
  //! `select` and `select_all` return the first winner, alternate poll order,
  //! and drop every loser.
  
 +mod branches;
  pub mod executor;
++#[cfg(unix)]
++pub mod fd;
  pub mod future;
  #[cfg(any(unix, windows))]
  pub mod net;
++#[cfg(target_os = "linux")]
++pub mod process;
  mod reactor;
 +mod ready;
  pub mod time;
@@ -192,28 +203,70 @@
  pub use executor::{block_on, spawn, yield_now, JoinError, JoinHandle};
 --- a/src/net.rs
 +++ b/src/net.rs
-@@ -19,6 +19,10 @@
- use std::pin::Pin;
+@@ -20,6 +20,14 @@
  use std::sync::{Arc, Mutex};
  use std::task::{Context, Poll, Waker};
-+
+ 
 +mod udp;
++#[cfg(unix)]
++mod unix;
 +
 +pub use udp::UdpSocket;
- 
++#[cfg(unix)]
++pub use unix::{UnixListener, UnixStream};
++
  use crate::executor::{current, with_current};
  use crate::reactor::{Interest, Raw};
+ 
+@@ -68,6 +76,12 @@
+     fn drop(&mut self) {
+         self.forget();
+     }
++}
++
++/// Waits once for `fd`, as `retry` does. It can end when the task was woken for something else.
++#[cfg(unix)]
++pub(crate) async fn ready(fd: Raw, interest: Interest) {
++    Ready { fd, interest, key: None }.await;
+ }
+ 
+ /// Runs `op` until it does not block, waiting for `interest` between tries.
+--- a/src/reactor.rs
++++ b/src/reactor.rs
+@@ -232,6 +232,15 @@
+ 
+ #[cfg(any(unix, windows))]
+ pub(crate) use sys::{Notify, Raw};
++
++/// Whether `fd` is ready for `interest` now. It does not wait.
++#[cfg(unix)]
++pub(crate) fn is_ready(fd: Raw, interest: Interest) -> std::io::Result<bool> {
++    let events = if interest == Interest::Read { sys::POLLIN } else { sys::POLLOUT };
++    let mut fds = [sys::PollFd { fd, events, revents: 0 }];
++    sys::wait(&mut fds, 0)?;
++    Ok(fds[0].revents != 0)
++}
+ 
+ #[cfg(not(any(unix, windows)))]
+ pub(crate) struct Notify {
 --- a/src/tests.rs
 +++ b/src/tests.rs
-@@ -5,8 +5,11 @@
+@@ -5,8 +5,18 @@
  // stack/runtime/src/tests.rs, commit a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
- // Modified by the Guizo project: this note was added, and it has the tests of `branches` and `udp`.
+ // Modified by the Guizo project: this note was added, and it has the tests of `branches`, `fd`, `process`, `udp` and `unix`.
  
 +mod branches;
  mod executor;
++#[cfg(unix)]
++mod fd;
  mod future;
  #[cfg(any(unix, windows))]
  mod net;
++// Rattle links `std::process` only in `build --unproved`, so under it guizo/main.rs has these cases.
++#[cfg(all(target_os = "linux", not(target_env = "")))]
++mod process;
  mod time;
 +#[cfg(any(unix, windows))]
 +mod udp;
++#[cfg(unix)]
++mod unix;

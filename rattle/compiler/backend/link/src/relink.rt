@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: correction build-id-reset of guizo/registry/corrections.toml.
 
 //! Patches an executable after an edit, in time that depends on what changed.
 //!
@@ -42,11 +43,15 @@ pub struct Patch {
 }
 
 impl Patch {
-    pub fn offset(&self) -> u64 {
+    pub fn offset(&self) -> u64
+        ensures { result ≡ self.now.offset }
+    {
         self.offset
     }
 
-    pub fn bytes(&self) -> &[u8] {
+    pub fn bytes(&self) -> &[u8]
+        ensures { result.now ≡ self.now.bytes }
+    {
         &self.bytes
     }
 }

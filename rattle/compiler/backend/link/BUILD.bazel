@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project: correction build-id-reset of guizo/registry/corrections.toml.
 
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
@@ -13,6 +14,7 @@ rattle_library(
     deps = [
         "//compiler/backend/object",
         "//compiler/base",
+        "//compiler/encoding",
         "//compiler/lemmas/goals:goal_lemmas",
         "//compiler/lemmas/std:std_lemmas",
         "//compiler/limits",

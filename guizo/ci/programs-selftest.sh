@@ -235,6 +235,7 @@ expect lines-otherwise 'print_matching_lines and grep do not print the same line
 expect fails-a-test 'a test of the library coilregex failed'
 expect builds-no-sysinfo 'the program that asks sysinfo was not built'
 expect fails-a-test 'a test of the library sha256 failed'
+expect fails-a-test 'a test of the library versions failed'
 expect fails-a-test 'a test of the library host_facts failed'
 expect fails-a-test 'a test of the libraries for messages failed'
 expect messages-otherwise 'the programs for messages and the one in Rust do not give the same answers'

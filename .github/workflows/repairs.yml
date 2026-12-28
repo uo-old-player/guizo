@@ -1,0 +1,83 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+# Checks every version of the broken programs of guizo/repairs with the compiler that the site offers:
+# the valid ones are proved, and the others are refused with the goals that cases.json names. The rules and
+# the library are those of the commit that the compiler was built from, so the recorded proofs of the
+# library are taken and nothing builds a compiler. guizo/repairs/README.md says more.
+name: repairs
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "guizo/repairs/**"
+      - "guizo/toolchain/released.toml"
+      - ".github/workflows/repairs.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repairs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # The runner is chosen by a repository variable, so that it can move without a code change.
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the scripts with simulated builds
+        run: python3 guizo/repairs/controls_test.py
+      - name: The release that the site offers
+        id: release
+        shell: bash
+        run: |
+          record=$(sed -n 's/^record = "\(.*\)"$/\1/p' guizo/toolchain/released.toml)
+          version=$(jq -er .build_info.version "guizo/measurements/$record")
+          commit=$(jq -er .build_info.commit "guizo/measurements/$record")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: The sources that its compiler was built from
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.release.outputs.commit }}
+          path: released
+          persist-credentials: false
+      - name: Install the compiler, and put it in those sources
+        shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/install.sh" "https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/install.sh"
+          sh "$RUNNER_TEMP/install.sh"
+          grep -qx "version: $VERSION" ~/.guizo/BUILD-INFO
+          ~/.guizo/bin/guizo bazel released
+          # Without this line the library would be checked again, and the sources would not be those of the build.
+          grep -qx 'build --define checked=take' released/rattle/user.bazelrc
+      - name: Check every version
+        shell: bash
+        run: |
+          mkdir -p out
+          python3 guizo/repairs/check.py --rattle released/rattle --minutes 45 --report "$PWD/out/repairs.json" |
+            tee out/verdicts.txt
+          # The verdicts have to be of the compiler that the site offers, by its sha256.
+          jq -e .setup.published_compiler out/repairs.json
+      - name: What the run showed
+        if: always()
+        shell: bash
+        run: |
+          [ ! -f out/verdicts.txt ] || { echo '```'; cat out/verdicts.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: repairs
+          path: out/
+          retention-days: 90

@@ -1,0 +1,36 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "antt/crates/antt-elab/src/matter/not_yet_supported.rs",
+  "antt/crates/antt-refiner/src/matches/again.rs",
+  "antt/crates/antt-refiner/src/matches/drive.rs",
+]
+kind = "modified"
+reason = "Correction unnamed-variable of guizo/registry/corrections.toml: a variable without a name is compared by its place in the patterns."
+
+[[divergence]]
+paths = [
+  "antt/docs/elaborator/codes/NotYetSupported.md",
+  "antt/docs/elaborator/s4-bidirectional-rules.md",
+]
+kind = "modified"
+reason = "Correction unnamed-variable of guizo/registry/corrections.toml: what the pages say of it."
+
+[[divergence]]
+paths = [
+  "antt/fixtures/surface/accept/clauses.antt",
+  "antt/fixtures/surface/reject/clauses.antt",
+]
+kind = "modified"
+reason = "Correction unnamed-variable of guizo/registry/corrections.toml: the names of its tests."
+
+[[divergence]]
+paths = [
+  "antt/fixtures/surface/accept/clauses/ACallInATypeGivesOneTermAtAFieldWithNoName.antt",
+  "antt/fixtures/surface/reject/clauses/ACallInATypeGivesTwoTerms.antt",
+  "antt/fixtures/surface/reject/clauses/ACallInATypeGivesTwoTermsAtFieldsWithNoName.antt",
+]
+kind = "added"
+reason = "Correction unnamed-variable of guizo/registry/corrections.toml: its tests."

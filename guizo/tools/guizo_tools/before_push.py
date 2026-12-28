@@ -49,7 +49,7 @@ STEPS = (
     Step("secrets and paths, in the files", (RUN, "leak-scan", "--worktree")),
     Step("secrets and paths, in the commits", (RUN, "leak-scan", "--commits")),
     Step("addresses of the commits", (RUN, "identity-check")),
-    Step("links and numbers of the pages", (RUN, "docs-check", "--worktree"),
+    Step("links, tables and numbers of the pages", (RUN, "docs-check", "--worktree"),
          "If a page fell behind: python3 guizo/tools/run.py refresh, and commit what it wrote."),
     Step("names that Windows refuses", (RUN, "windows-paths", "--worktree")),
     Step("lines that the pages cite", (RUN, "citation-check", "--worktree")),

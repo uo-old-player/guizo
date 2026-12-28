@@ -1,0 +1,16 @@
+# Copyright 2026 Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# From rattlelang/rattle, rattle/examples/versions/BUILD.bazel, commit
+# 5a1a478e69408eed64200e5a4d260dc3e14aecb4, under Apache-2.0.
+# Modified by the Guizo project: it loads the rules from Rattle's module and runs the tests here.
+
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(name = "versions")
+
+rattle_test(
+    name = "versions_test",
+    size = "small",
+    crate = ":versions",
+)

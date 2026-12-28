@@ -1,0 +1,19 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "long-groups-line"
+fault = "The commit that corrected it in Rattle Community (kawasaki345/rattle-community 0714f0f7957851408878bf1deff8f0405fa7b4a5). No item of a tracker is known."
+title = "A long line that lifted the limit on memory"
+anchor = "long-groups-line"
+part = "The checker, in its limit on memory"
+base = "The base asks the system how much memory the process holds, and read only the first part of the answer. A process in several hundred groups has a long line before that number. Then no number was found, and the limit on memory did nothing."
+here = "The answer is read to the line with the number, however long the lines before it are."
+credit = "The correction and its tests are by Md. Jehadur Rahman Emran, in the repository kawasaki345/rattle-community."
+author = "Md. Jehadur Rahman Emran"
+from = ["https://github.com/kawasaki345/rattle-community/commit/0714f0f7957851408878bf1deff8f0405fa7b4a5"]
+patch_ids = ["591ce66e1727360c0606a30354c23c5e47ddc6a2"]
+changed = "The tests ask the function that reads the answer, and stand in a file of their own, so that they still compile and stay when the correction is taken out."
+commit = "a9913e3f33ed86d6a8ccd7442b8dd9c957a14419"
+tests = "-p antt-meter --lib"
+fails = ["apart::a_number_is_found_past_a_line_longer_than_the_buffer", "apart::a_number_is_found_however_the_reads_fall"]

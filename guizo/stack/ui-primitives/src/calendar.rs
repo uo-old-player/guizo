@@ -2,7 +2,7 @@
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/ui-primitives/src/calendar.rs, commit
 // a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and nothing else changed.
+// Modified by the Guizo project: this note was added, and pull request 337, by qsaiwolf, changed it.
 
 //! A calendar: one month of days to choose from. Left and Right move by a
 //! day, Up and Down by a week, Page Up and Page Down by a month (from 31
@@ -221,7 +221,10 @@ impl Calendar {
 
 /// The same day `months` later, or the last day of a month too short for it.
 fn months_later(day: Date, months: i64) -> Date {
-    let count = day.year() * 12 + i64::from(day.month()) - 1 + months;
-    let (year, month) = (count.div_euclid(12), count.rem_euclid(12) as u32 + 1);
+    let min = i128::from(i64::MIN) * 12;
+    let max = i128::from(i64::MAX) * 12 + 11;
+    let count = (i128::from(day.year()) * 12 + i128::from(day.month()) - 1 + i128::from(months)).clamp(min, max);
+    let year = count.div_euclid(12) as i64;
+    let month = count.rem_euclid(12) as u32 + 1;
     Date::new(year, month, day.day().min(days_in_month(year, month))).unwrap_or(day)
 }

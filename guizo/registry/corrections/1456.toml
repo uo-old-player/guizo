@@ -1,0 +1,18 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "1456"
+fault = "Upstream issue 1456."
+title = "A char literal that is not one char"
+anchor = "one-char"
+part = "The checker, where it reads a stored part of a program"
+base = "A stored part could name a literal of a char with two chars, with none, or with bytes that are no text. The checker kept the first char of two and said nothing, and it stopped with a crash at the others."
+here = "Each of them is refused as a damaged part."
+credit = "The correction and its test are by Mohit Sharma, of Open Rattle."
+author = "Mohit Sharma"
+from = ["https://github.com/openrattleorg/rattle/commit/ced8c6794c302b7b5a79ca6fb66d5d0facb948e8"]
+patch_ids = ["4e3d38e45afe30300d26771eaee8c77ea8dc7fba"]
+commit = "dd4c1fc209234172a24353e03e4377f001038813"
+tests = "-p antt-values --test antt_values_machine a_char_literal_payload_must_be_one_char"
+fails = ["a_char_literal_payload_must_be_one_char"]

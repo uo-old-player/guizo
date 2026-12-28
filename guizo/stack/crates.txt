@@ -1,15 +1,28 @@
 # The libraries of this folder, in the order in which they are built: FOLDER:NAME:WHAT IT USES.
-# guizo/ci/stack.sh, build.sh and take.py read this.
+# A fourth part names the script of guizo/ci that tests the library, when stack.sh does not: it is built here, for
+# those that use it. guizo/ci/stack.sh, build.sh, record.py and take.py read this.
 no-panic:no_panic:
+normalization:normalization:
+watch:watch:
+terminal:terminal:
 datetime:datetime:
 json:json:
 csv:csv:
 toml:toml:
+regex-lite:regex_lite:
 compress:compress:
+image:image:compress
 http:http:
 http2:http2:
+runtime:runtime::async.sh
+server:server:http,http2,runtime
+client:client:http,server
+files:files:http,server,datetime,no_panic
 ws:ws:http,compress
 db:db:
+orm:orm:db
 ui:ui:
 ui-primitives:ui_primitives:ui,datetime
 ui-charts:ui_charts:ui
+docs:docs:
+bindgen:bindgen:

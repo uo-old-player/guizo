@@ -6,16 +6,16 @@ It is EXPERIMENTAL, as everything here is.
 
 ## The format
 
-| Value | Bytes | Functions |
-|---|---|---|
-| `u8` | the byte | `read_u8`, `push_u8` |
-| `bool` | 0 or 1, and nothing else | `read_bool`, `push_bool` |
-| `u16`, `u32`, `u64` | a varint: 7 bits in each byte, the lowest first, and the top bit says that more follow. At most 3, 5 or 10 bytes, and the number has to fit the type. | `read_u16`, `push_u16` and so on |
-| `i32` | zigzag, so that 0, -1, 1, -2 are 0, 1, 2, 3, and then a varint of 32 bits | `read_i32`, `push_i32` |
-| bytes | their length as a varint of 64 bits, and then the bytes | `read_bytes`, `push_bytes` |
-| `String` | the same, and the bytes have to be UTF-8 | `read_text`, `push_text` |
-| `Option<String>` | 0, or 1 and the text | `read_text_option`, `push_text_option` |
-| `Vec<String>` | how many as a varint of 64 bits, and then each text | `read_texts`, `push_texts` |
+<!-- A list, because a table of these cells is wider than a phone. Each item starts with: Value. -->
+
+- **`u8`**<br>**Bytes:** the byte · **Functions:** `read_u8`, `push_u8`
+- **`bool`**<br>**Bytes:** 0 or 1, and nothing else · **Functions:** `read_bool`, `push_bool`
+- **`u16`, `u32`, `u64`**<br>**Bytes:** a varint: 7 bits in each byte, the lowest first, and the top bit says that more follow. At most 3, 5 or 10 bytes, and the number has to fit the type.<br>**Functions:** `read_u16`, `push_u16` and so on
+- **`i32`**<br>**Bytes:** zigzag, so that 0, -1, 1, -2 are 0, 1, 2, 3, and then a varint of 32 bits<br>**Functions:** `read_i32`, `push_i32`
+- **bytes**<br>**Bytes:** their length as a varint of 64 bits, and then the bytes<br>**Functions:** `read_bytes`, `push_bytes`
+- **`String`**<br>**Bytes:** the same, and the bytes have to be UTF-8<br>**Functions:** `read_text`, `push_text`
+- **`Option<String>`**<br>**Bytes:** 0, or 1 and the text<br>**Functions:** `read_text_option`, `push_text_option`
+- **`Vec<String>`**<br>**Bytes:** how many as a varint of 64 bits, and then each text<br>**Functions:** `read_texts`, `push_texts`
 
 An enum is the number of its variant as a varint of 32 bits, and then its fields one after the other. A crate that has the enum writes that part: [messages](../messages/src/to_agent.rt) shows it.
 

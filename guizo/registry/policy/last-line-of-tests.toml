@@ -1,0 +1,7 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/bazel/run_tests.sh"
+kind = "modified"
+reason = "By THEMANnt, of Open Rattle: the last test of a list runs where no line break follows it. guizo/tools/tests/test_run_tests.py has its tests."

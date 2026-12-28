@@ -1,0 +1,11 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/library/std/src/net/dns/message.rt",
+  "rattle/library/std/tests/system/dns/messages.rt",
+  "rattle/library/std/tests/system/dns/messages.txt",
+]
+kind = "modified"
+reason = "Correction 1626 of guizo/registry/corrections.toml: a name in a DNS answer whose label starts with a reserved prefix is refused, and is not read as a pointer."

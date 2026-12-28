@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: pull request 334, by snowmanjy.
 
 //! Texts and files that a check could have left.
 
@@ -443,6 +444,9 @@ fn a_wrong_call_ends_with_2() {
     let dir = Scratch::new("usage");
     for args in [&[][..], &["--help"], &["-j", "0", "x"], &["--show"]] {
         ends(args, 2, &[]);
+    }
+    for flag in ["--memory-limit", "--process-memory", "--stack-size"] {
+        ends(&[flag, "+1GiB", &dir.at("")], 2, &[flag, "MiB or GiB"]);
     }
     ends(&["--help"], 2, &["usage: antt-core"]);
     ends(&["--kernel", "x", "x"], 2, &["proved, new or both"]);

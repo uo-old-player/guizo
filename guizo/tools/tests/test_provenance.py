@@ -56,6 +56,10 @@ class ProvenanceTest(unittest.TestCase):
         problems = check(policy(("src/a.rs", "modified")), {"src/a.rs": "modified"}, head)
         self.assertTrue(any("lost the notice line" in problem for problem in problems), problems)
 
+    def test_the_sign_of_copyright_is_not_the_argument_of_a_call(self):
+        lost = provenance.lost_notice_lines("(C) 2026 Somebody\n#[repr(C)]\nlet a = f(c);\n", "fn a() {}\n")
+        self.assertEqual(lost, ["(C) 2026 Somebody"])
+
     def test_a_modified_file_without_the_marker_is_refused(self):
         head = {"src/a.rs": UPSTREAM["src/a.rs"] + "fn b() {}\n"}
         problems = check(policy(("src/a.rs", "modified")), {"src/a.rs": "modified"}, head)
@@ -120,11 +124,12 @@ class ProvenanceTest(unittest.TestCase):
 
     def test_the_notice_of_an_expected_output_stands_in_the_program(self):
         base = {"t/a.rt": "fn a() {}\n", "t/a.txt": "1\n", "t/a.stdout": "1\n", "t/words.txt": "one\n"}
+        base |= {"t/f.rs": "fn f() {}\n", "t/f.stderr": "error: 1\n"}
         base |= {"t/b/src/main.rt": "fn a() {}\n", "t/b/expected.txt": "1\n"}
         base |= {"t/c/check.sh": "diff said.txt -\n", "t/c/said.txt": "1\n"}
         base |= {"t/d/BUILD.bazel": "golden_test()\n", "t/d/stdout": "1\n"}
         base |= {"t/e/BUILD.bazel": "antt_library()\n", "t/e/antt-project.json": "{}\n"}
-        for output, program in (("t/a.txt", "t/a.rt"), ("t/a.stdout", "t/a.rt"), ("t/b/expected.txt", "t/b/src/main.rt"),
+        for output, program in (("t/a.txt", "t/a.rt"), ("t/a.stdout", "t/a.rt"), ("t/f.stderr", "t/f.rs"), ("t/b/expected.txt", "t/b/src/main.rt"),
                                 ("t/c/said.txt", "t/c/check.sh"), ("t/d/stdout", "t/d/BUILD.bazel"),
                                 ("t/e/antt-project.json", "t/e/BUILD.bazel")):
             changes = {output: "modified", program: "modified"}

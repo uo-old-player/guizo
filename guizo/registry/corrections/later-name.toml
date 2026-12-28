@@ -1,0 +1,18 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "later-name"
+fault = "The commit that corrected it in Open Rattle (openrattleorg/rattle 163750fa4c5051b9c76251313221484b2f9803f1). It is a gap in the base's own rule for the parts of an operator, in antt/docs/surface-syntax.md."
+title = "An operator's part that a later line names"
+anchor = "later-name"
+part = "The checker"
+base = "A word that is a part of an operator and also a name is refused, so that a text has one reading. A name that the file declared further down did not count, except inside a block with a name. So such a text passed with one of its two readings."
+here = "A name that is declared further down counts everywhere, as the rule says."
+credit = "The correction and its tests are by noler-projects, of Open Rattle."
+author = "noler-projects"
+from = ["https://github.com/openrattleorg/rattle/commit/163750fa4c5051b9c76251313221484b2f9803f1"]
+patch_ids = ["0ac89735ce2cf580ed47a9df662d3ad021fc98a9"]
+commit = "1363e31a09672c86a9c547fe3e1d53eea6dadb15"
+tests = "-p antt-elab --lib tests::blocks_scope"
+fails = ["tests::blocks_scope::each_case_gets_its_verdict_with_a_cache_and_without"]

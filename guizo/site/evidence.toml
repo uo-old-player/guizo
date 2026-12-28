@@ -43,9 +43,9 @@ records = [{ released = "built_again" }, { released = "record" }]
 
 [[evidence]]
 id = "original-tests"
-name = "The tests of the base pass"
+name = "The tests of the base pass, but one"
 label = "MEASURED"
-text = "The base has two test commands. The compiler that you can download built every one of their {{original_targets}} targets: {{original_tests}} tests passed and none failed. The proofs of the compiler's own three programs are among them. They say mostly that those programs are safe, and only in part that what they make is right."
+text = "The base has two test commands. The compiler that you can download built every one of their {{original_targets}} targets: {{original_tests}} tests passed and one failed: it shows a known difference from Rust, and should not have been in the run. The proofs of the compiler's own three programs are among them. They say mostly that those programs are safe, and only in part that what they make is right."
 records = [{ newest = "original-tests", compiler = "parts.facts.compiler_sha256" }]
 home = true
 

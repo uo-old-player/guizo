@@ -1,0 +1,20 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: an empty main at the end, so that the command guizo takes the file.
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn times(x: u8, y: u8) -> u32
+    ensures { result ≡ x * y }
+{
+    let mut total = 0;
+    let mut left = y;
+    while left > 0 {
+        total += x as u32;
+        left -= 1;
+    }
+    total
+}
+
+fn main() {}

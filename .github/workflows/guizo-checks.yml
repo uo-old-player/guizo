@@ -32,7 +32,23 @@ jobs:
           persist-credentials: false
       - name: The upstream base is present
         run: git rev-parse --verify 'rattle-base-3237c149^{commit}'
+      # Says in the summary what a pull request does that can make a proof or a test say less. It does not fail for what
+      # it finds, only for a file that it could not read. The script comes from the base, so that a change of it does not
+      # judge itself, and this runs before any step that runs code of the change.
+      - name: Changes that can make a proof or a test say less
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          script=guizo/tools/guizo_tools/weakened.py
+          if ! git cat-file -e "HEAD^1:$script"; then
+            git rev-parse --verify -q HEAD^1
+            echo "::warning title=Weakened contracts::Nothing was checked: the base has no script yet"
+            exit 0
+          fi
+          git show "HEAD^1:$script" > "$RUNNER_TEMP/weakened.py"
+          python3 -I "$RUNNER_TEMP/weakened.py" HEAD^1 HEAD
       - name: Tool tests
+        if: ${{ !cancelled() }}
         run: python3 -W error -m unittest discover -s guizo/tools/tests -v
       # These run also after a step that failed: whoever sends a change learns of all that is wrong at once.
       - name: Tests of the summary of AnTT's benchmarks

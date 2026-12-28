@@ -169,11 +169,11 @@ class Rows(Folder):
         self.assertIn("it must have the texts", self.problems(LOOP, areas=[{"id": "words"}])[0])
         self.assertEqual(features.validate([], RAN, [], self.root)[2], ["the list is not a TOML table"])
 
-    def test_the_table_of_the_page_of_the_repository(self) -> None:
+    def test_the_list_of_the_page_of_the_repository(self) -> None:
         areas, rows, _ = features.validate({"schema": 1, "area": AREAS, "feature": [LOOP, JUMP, MOON]}, RAN, [PORT], self.root)
-        self.assertEqual(features.summary(areas, rows).splitlines()[2:], [
-            "| [**Words and `signs`**](../guizo/docs/FEATURES.md#words-and-signs) | Loops | Jumps | 1 of 2 |",
-            "| [**Reach**](../guizo/docs/FEATURES.md#reach) | Nothing yet | The moon | 0 of 1 |",
+        self.assertEqual(features.summary(areas, rows).splitlines(), [
+            "- [**Words and `signs`**](../guizo/docs/FEATURES.md#words-and-signs): 1 of 2 rows<br>**Works:** Loops<br>**Not there:** Jumps",
+            "- [**Reach**](../guizo/docs/FEATURES.md#reach): 0 of 1 rows<br>**Works:** Nothing yet<br>**Not there:** The moon",
         ])
 
     def test_the_page(self) -> None:
@@ -182,10 +182,10 @@ class Rows(Folder):
         self.assertIn("3 things that you may look for in a language. 1 work, 1 work in part, and 1 are not there yet.", page)
         self.assertEqual(re.findall(r"^\| \[([a-z-]+)\]\(", page, re.M), ["original-tests"], "only the runs that a row names")
         self.assertIn("Of the 1 that work, 1 came with Rattle, which Anthropic wrote, 0 were made here, and 0 came from other projects.", page)
-        self.assertEqual([it for it in page.splitlines() if it.startswith(("| a ", "| Jumps", "| The moon"))], [
-            r"| a \| b | works | [`//tests/loops:loops_test`](../../rattle/tests/loops/src/main.rt) | [Rattle](https://example.org/base) | |",
-            "| Jumps | partly | [JUMPS.md](../../guizo/docs/JUMPS.md) | Guizo | Short ones. |",
-            "| The moon | not yet | [issue 7](https://github.com/cfigueiroa/guizo/issues/7) | | |",
+        self.assertEqual([it for it in page.splitlines() if it.startswith(("- **a ", "- **Jumps", "- **The moon"))], [
+            "- **a | b**: works<br>**Shown by:** [`//tests/loops:loops_test`](../../rattle/tests/loops/src/main.rt)<br>**From:** [Rattle](https://example.org/base)",
+            "- **Jumps**: partly<br>**Shown by:** [JUMPS.md](../../guizo/docs/JUMPS.md)<br>**From:** Guizo<br>Short ones.",
+            "- **The moon**: not yet<br>**Shown by:** [issue 7](https://github.com/cfigueiroa/guizo/issues/7)",
         ])
 
 

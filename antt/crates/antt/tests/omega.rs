@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Modified by the Guizo project: correction 1458 of guizo/registry/corrections.toml.
+// Modified by the Guizo project: corrections 1458 and 1756 of guizo/registry/corrections.toml.
 
 //! What `omega` says when it proves nothing (spec §4.13, "`omega L`"), through the built binary, over the real
 //! libraries. What it proves stands in `lib/native/src/OmegaExamples.antt`, which is checked with its library.
@@ -1027,6 +1027,28 @@ fn a_division_by_zero_is_known() {
     let text = "from Prim.Native.Nat use ◌%◌\n\nt : (d : ℕ) → (d / 0 ≡ 0) × (d % 0 ≡ d) × (5 / 0 ≡ 0)\nt d = omega arith\n";
     let out = check("by-zero", text);
     assert!(out.contains("1 declaration(s) admitted"), "{out}");
+}
+
+/// Of numerals it is worked out, as any other operation is, so that a product of two such is no unknown.
+#[test]
+fn a_numeral_divided_by_zero_is_a_numeral() {
+    let text = "from Prim.Native.Nat use ◌%◌\n\n\
+                products : ((1 / 0) * (1 % 0) ≤ 0) × ((1 % 0) * (1 % 0) ≤ 1) × ((1 / 0) * (1 / 0) ≤ 0)\n\
+                products = omega arith\n\n\
+                nested : (7 % (3 / 0)) * ((2 + 3) % (4 - 4)) ≡ 35\nnested = omega arith\n\n\
+                long : (2 ^ 100 % 0) * (2 ^ 100 / 0 + 1) ≡ 2 ^ 100\nlong = omega arith\n\n\
+                unknown : (n m : ℕ) → n ≤ m → (5 / 0) * n + (3 % 0) * n ≤ 3 * m\nunknown n m h = omega arith\n";
+    let out = check("numerals-by-zero", text);
+    assert!(out.contains("4 declaration(s) admitted"), "{out}");
+    let out = check(
+        "false-by-zero",
+        "from Prim.Native.Nat use ◌%◌\n\nt : (3 % 0) * (2 % 0) ≤ 5\nt = omega arith\n",
+    );
+    assert!(
+        out.contains("0 declaration(s) admitted, 1 rejected"),
+        "{out}"
+    );
+    assert!(!out.contains("`3 % 0 * (2 % 0)` ="), "{out}");
 }
 
 /// Quotients and remainders come as equations, many in one goal.

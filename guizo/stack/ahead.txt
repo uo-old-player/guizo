@@ -1,3 +1,12 @@
 # The files that a pull request changed here after they were taken, or that it brought. take.py does not write
 # them, and does not compare them with the origin. `take.py --ahead` adds a line.
 # FILE: the pull requests
+files/src/range.rs: pull request 370, by Sprayer115
+files/src/tests.rs: pull request 370, by Sprayer115
+http/src/negotiate.rs: pull request 335, by saromanov
+http/src/negotiate_tests.rs: pull request 335, by saromanov
+json/src/encode.rs: pull request 389, by uo-old-player
+json/src/lib.rs: pull request 389, by uo-old-player
+json/src/tests.rs: pull request 389, by uo-old-player
+ui-primitives/src/calendar.rs: pull request 337, by qsaiwolf
+ui-primitives/src/tests/calendar.rs: pull request 337, by qsaiwolf

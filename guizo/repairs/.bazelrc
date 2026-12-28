@@ -1,0 +1,5 @@
+# This takes your options for Rattle's folder.
+try-import %workspace%/../../rattle/user.bazelrc
+# As in Rattle's: an action sees no network, and not the environment of whoever runs it.
+build --incompatible_strict_action_env
+build --sandbox_default_allow_network=false

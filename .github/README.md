@@ -2,12 +2,12 @@
 
 <p align="center">
 <a href="https://guizo-lang.org/"><picture>
-<source media="(prefers-color-scheme: dark)" srcset="banner-dark.svg">
-<img src="banner.svg" width="100%" alt="Guizo. It rattles before the bug bites. A woodcut of a coiled rattlesnake with its rattle up.">
+<source media="(prefers-color-scheme: dark)" srcset="https://guizo-lang.org/readme/banner-dark.svg">
+<img src="https://guizo-lang.org/readme/banner.svg" width="100%" alt="Guizo. It rattles before the bug bites. A woodcut of a coiled rattlesnake with its rattle up.">
 </picture></a>
 </p>
 
-**Guizo is a language close to Rust in which a program carries its own proof, checked from the compiler's intermediate form down to a model of the machine code** ([what is trusted](../guizo/docs/TRUSTED_COMPUTING_BASE.md)). It is an independent fork of [Rattle](https://github.com/anthropics/rattle), which Anthropic published as a research preview and does not maintain. Guizo does: 75 faults corrected so far, and a compiler that installs with one command.
+**Guizo is a language close to Rust in which a program carries its own proof, checked from the compiler's intermediate form down to a model of the machine code** ([what is trusted](../guizo/docs/TRUSTED_COMPUTING_BASE.md)). It is an independent fork of [Rattle](https://github.com/anthropics/rattle), which Anthropic published as a research preview and does not maintain. Guizo does: [every fault that it corrected](https://guizo-lang.org/faults/) has a test, and the compiler installs with one command.
 
 <p>
 <a href="https://guizo-lang.org/#statement"><picture><source media="(prefers-color-scheme: dark)" srcset="try-dark.svg"><img src="try.svg" height="42" alt="Try it in your browser"></picture></a>
@@ -18,8 +18,8 @@
 
 <p align="center">
 <a href="https://guizo-lang.org/#statement"><picture>
-<source media="(prefers-color-scheme: dark)" srcset="verdicts-dark.svg">
-<img src="verdicts.svg" width="100%" alt="The statement: 5 equals 4. Rattle, as published: accepted. Guizo: rejected.">
+<source media="(prefers-color-scheme: dark)" srcset="https://guizo-lang.org/readme/verdicts-dark.svg">
+<img src="https://guizo-lang.org/readme/verdicts.svg" width="100%" alt="The statement: 5 equals 4. Rattle, as published: accepted. Guizo: rejected.">
 </picture></a>
 </p>
 
@@ -35,7 +35,7 @@ export PATH="$HOME/.guizo/bin:$PATH"
 guizo run --proved ~/.guizo/examples/installments 10000 3
 ```
 
-For Linux on x86-64, with AVX2: 315 MB to download, 3.4 GB on disk, no password. [About the install](https://guizo-lang.org/install/)
+For Linux on x86-64, with AVX2: 316 MB to download, 3.4 GB on disk, no password. [About the install](https://guizo-lang.org/install/)
 
 Rather check first? [Verify the signed statement of who made the archive](https://guizo-lang.org/install/#first) before anything runs.
 
@@ -87,22 +87,20 @@ It takes a browser, and nothing to install: [the five steps](../guizo/everyday/R
 
 ## What works today
 
-A row counts as working only when a test in this repository uses it and passed in a public run. Most of it came with Rattle. [The whole list](../guizo/docs/FEATURES.md) has 136 rows, and says for each what shows it and who wrote it.
+A row counts as working only when a test in this repository uses it and passed in a public run. Most of it came with Rattle. [The whole list](../guizo/docs/FEATURES.md) has 149 rows, and says for each what shows it and who wrote it.
 
-| | Works today | Not there | Rows that work |
-|---|---|---|---|
-| [**The language**](../guizo/docs/FEATURES.md#the-language) | `match`, `?`, `const fn`, macros, raw pointers, files in `.rs` | Procedural macros, `union`, inline `asm!` | 15 of 19 |
-| [**Types and traits**](../guizo/docs/FEATURES.md#types-and-traits) | Generics, trait objects, `impl Trait`, destructors, and values that must be used up | A check, while it builds, of types that grow without end | 10 of 11 |
-| [**Async**](../guizo/docs/FEATURES.md#async) | `async fn`, `.await`, a runtime with timers and sockets, `select!` | `async` closures that lend what they hold | 6 of 7 |
-| [**Collections, text and numbers**](../guizo/docs/FEATURES.md#collections-text-and-numbers) | `Vec`, maps, sets, strings, formatting, SIMD | Contracts for most of it | 16 of 18 |
-| [**Files, time and threads**](../guizo/docs/FEATURES.md#files-time-and-threads) | Files, pipes, clocks, signals, threads, locks, channels | Starting another program | 14 of 16 |
-| [**Networking**](../guizo/docs/FEATURES.md#networking) | Addresses, TCP, UDP, and HTTP without its sockets | TLS, QUIC | 4 of 9 |
-| [**C and Rust**](../guizo/docs/FEATURES.md#c-and-rust) | Calls in both directions | A proof of the program that mixes them | 6 of 8 |
-| [**Proofs**](../guizo/docs/FEATURES.md#proofs) | What a function returns, what a program reads and writes, and that it ends | A proof for every safe program, and time | 6 of 8 |
-| [**The command `guizo`**](../guizo/docs/FEATURES.md#the-command-guizo) | `new`, `check`, `prove`, `run` and `test` | Crates from crates.io | 7 of 8 |
-| [**Tools**](../guizo/docs/FEATURES.md#tools) | Errors that point at the line, a formatter, an interpreter | Line numbers in a debugger | 8 of 10 |
-| [**Libraries for programs**](../guizo/docs/FEATURES.md#libraries-for-programs) | JSON, CSV, TOML, dates, gzip, a small database, regular expressions, SHA-256 | A web server, an interface on a screen | 13 of 17 |
-| [**Systems**](../guizo/docs/FEATURES.md#systems) | Linux on x86-64 with AVX2. The checker alone also on ARM64: on Linux, and in part on macOS | Windows, and programs for ARM64 and macOS | 1 of 5 |
+- [**The language**](../guizo/docs/FEATURES.md#the-language): 15 of 19 rows<br>**Works:** `match`, `?`, `const fn`, macros, raw pointers, files in `.rs`<br>**Not there:** Procedural macros, `union`, inline `asm!`
+- [**Types and traits**](../guizo/docs/FEATURES.md#types-and-traits): 10 of 11 rows<br>**Works:** Generics, trait objects, `impl Trait`, destructors, and values that must be used up<br>**Not there:** A check, while it builds, of types that grow without end
+- [**Async**](../guizo/docs/FEATURES.md#async): 8 of 9 rows<br>**Works:** `async fn`, `.await`, a runtime with timers and sockets, `select!`<br>**Not there:** `async` closures that lend what they hold
+- [**Collections, text and numbers**](../guizo/docs/FEATURES.md#collections-text-and-numbers): 20 of 22 rows<br>**Works:** `Vec`, maps, sets, strings, formatting, SIMD<br>**Not there:** Contracts for most of it
+- [**Files, time and threads**](../guizo/docs/FEATURES.md#files-time-and-threads): 14 of 17 rows<br>**Works:** Files, pipes, clocks, signals, threads, locks, channels<br>**Not there:** Starting another program
+- [**Networking**](../guizo/docs/FEATURES.md#networking): 4 of 10 rows<br>**Works:** Addresses, TCP, UDP, and HTTP without its sockets<br>**Not there:** TLS, QUIC
+- [**C and Rust**](../guizo/docs/FEATURES.md#c-and-rust): 6 of 9 rows<br>**Works:** Calls in both directions<br>**Not there:** A proof of the program that mixes them
+- [**Proofs**](../guizo/docs/FEATURES.md#proofs): 6 of 8 rows<br>**Works:** What a function returns, what a program reads and writes, and that it ends<br>**Not there:** A proof for every safe program, and time
+- [**The command `guizo`**](../guizo/docs/FEATURES.md#the-command-guizo): 7 of 8 rows<br>**Works:** `new`, `check`, `prove`, `run` and `test`<br>**Not there:** Crates from crates.io
+- [**Tools**](../guizo/docs/FEATURES.md#tools): 8 of 10 rows<br>**Works:** Errors that point at the line, a formatter, an interpreter<br>**Not there:** Line numbers in a debugger
+- [**Libraries for programs**](../guizo/docs/FEATURES.md#libraries-for-programs): 14 of 21 rows<br>**Works:** JSON, CSV, TOML, dates, gzip, a web server, a small database, regular expressions, SHA-256<br>**Not there:** TLS, an interface on a screen
+- [**Systems**](../guizo/docs/FEATURES.md#systems): 1 of 5 rows<br>**Works:** Linux on x86-64 with AVX2. The checker alone also on ARM64: on Linux, and in part on macOS<br>**Not there:** Windows, and programs for ARM64 and macOS
 
 ## Why not plain Rattle?
 
@@ -116,16 +114,16 @@ A row counts as working only when a test in this repository uses it and passed i
 | **A clone on Windows** | It stops, and leaves an empty folder | [Every file comes out](https://guizo-lang.org/faults/#names-that-windows-refuses) |
 | **The next fault that you find** | ["Not maintained and not accepting contributions"](../README.md) | [It is read](../SECURITY.md), then corrected or listed as open |
 
-[Every correction](https://guizo-lang.org/faults/) has a test that fails without it, and the name of who wrote it. By Rattle's own record, ten of the faults let a false statement pass.
+[Every correction](https://guizo-lang.org/faults/) has a test that fails without it, and the name of who wrote it. By Rattle's own record, some of the faults let a false statement pass.
 
 ## Do not take our word for it
 
 - **The same bytes, twice.** Two machines built the compiler that you download, both from the same earlier compiler, and it came out equal. No one outside the project has built it yet. [Both runs, and what they began with](https://guizo-lang.org/install/#before)
-- **None failed.** The compiler that you download passed all 4,517 of Rattle's own tests, in [a public run](../guizo/docs/TESTING.md#what-runs-when-someone-asks-for-the-original-tests). The checker has 9,866 more, and passed them too. That is a test and not a proof: no theorem covers the compiler, and [faults are known to be open](../guizo/docs/GUARANTEES.md#known-to-be-false).
+- **4,535 tests passed, and one failed.** The compiler that you download ran Rattle's own tests and ours in [a public run](../guizo/docs/TESTING.md#what-runs-when-someone-asks-for-the-original-tests). The one that failed shows a known difference from Rust, on tuples of 13 fields. The checker passed all of its own. That is a test and not a proof: no theorem covers the compiler, and [faults are known to be open](../guizo/docs/GUARANTEES.md#known-to-be-false).
 - **A first tool of its own.** [A program proved in Guizo](../guizo/programs/README.md) reads the paths of the tree and names those that Windows cannot check out. The other checks are still in Python.
 - **Every claim has a receipt.** [The status](../guizo/docs/STATUS.md) gives its evidence and a label, down to "unknown".
 
-Right now: [![guizo-checks](https://github.com/cfigueiroa/guizo/actions/workflows/guizo-checks.yml/badge.svg?branch=main)](https://github.com/cfigueiroa/guizo/actions/workflows/guizo-checks.yml) The compiler to install is [v0.1.0-alpha.6](https://github.com/cfigueiroa/guizo/releases/tag/v0.1.0-alpha.6), of 26 December 2026, with 74 of the 75 corrections. The last correction came in on 26 December 2026.
+Right now: [![guizo-checks](https://github.com/cfigueiroa/guizo/actions/workflows/guizo-checks.yml/badge.svg?branch=main)](https://github.com/cfigueiroa/guizo/actions/workflows/guizo-checks.yml) The compiler to install is [v0.1.0-alpha.7](https://github.com/cfigueiroa/guizo/releases/tag/v0.1.0-alpha.7), of 28 December 2026. [What it can and cannot do](https://guizo-lang.org/install/), and [what changed since](https://guizo-lang.org/changelog/).
 
 ## Fair questions
 
@@ -133,7 +131,7 @@ Was it made with AI, who reviews, how do you check this without trusting us? [Qu
 
 **What does a proof cover?** The promises, down to a model of Linux on x86-64. [Not time, and not the hardware itself](../guizo/toolchain/README.md#what-a-verdict-says).
 
-**Who wrote the corrections?** Other people did, first, but for three. Guizo tests their work, brings it together, and [names each one](https://guizo-lang.org/faults/).
+**Who wrote the corrections?** Other people did, first, but for a few. Guizo tests their work, brings it together, and [names each one](https://guizo-lang.org/faults/).
 
 **I know Rust. Where do I start?** [The guide](../rattle/docs/GUIDE.md), then [the primer](../antt/docs/primer.md) on proofs. For an AI agent there are [skills](../skills).
 
@@ -143,8 +141,8 @@ Was it made with AI, who reviews, how do you check this without trusting us? [Qu
 
 <p align="center">
 <a href="https://guizo-lang.org/faults/"><picture>
-<source media="(prefers-color-scheme: dark)" srcset="tail-dark.svg">
-<img src="tail.svg" width="100%" alt="The rattle, lying down, with one segment for every five faults corrected. Bring the next one.">
+<source media="(prefers-color-scheme: dark)" srcset="https://guizo-lang.org/readme/tail-dark.svg">
+<img src="https://guizo-lang.org/readme/tail.svg" width="100%" alt="The rattle, lying down, with one segment for every five faults corrected. Bring the next one.">
 </picture></a>
 </p>
 

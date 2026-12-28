@@ -17,6 +17,10 @@
 # `registry-check` holds the files of each commit against guizo/registry/policy.toml, where the reason of
 # a file names its corrections.
 #
+# An entry of after 2026-12-27 stands in a file of its own, corrections/NUMBER.toml, with the number of its
+# pull request, so that two of them do not meet at the end of this one. guizo/tools/guizo_tools/lists.py
+# reads both.
+#
 # The site takes its faults from here. It reads the day of a correction from its commit, and what the
 # tests did from the last record in guizo/measurements that has that commit. So a new correction needs
 # its entry here and a record of its tests, and is on the site with the next build.
@@ -29,6 +33,7 @@
 #              In the base's own list of known faults: FILE, line 12
 #              Upstream issue 12, or Upstream pull request 12
 #              Issue 12 of this repository
+#              The commit that corrected it in NAME (OWNER/REPOSITORY COMMIT)
 # author     who wrote the correction
 # from       the commits that it was taken from, and `patch_ids` those of `git patch-id --stable`; both
 #            are empty when it was written here
@@ -36,6 +41,8 @@
 # commit     the commit of the fork that holds it
 # asks       who runs its tests: `bazel` for the compiler, and otherwise `cargo`
 # tests      what `cargo test` is asked for, or the targets of Bazel
+# under      the later corrections that changed the same lines, from the last to the first. One of them has to
+#            go out before this one can, so the run without this correction is without them too
 # fails      the tests that must fail without the correction. Behind a target of Bazel stands what it
 #            says then. `is not refused` says that the compiler takes a program that it has to refuse
 #
@@ -88,6 +95,7 @@ from = [
 ]
 patch_ids = ["5d32cf398c4bcf53081afe77a668b4d35d186d5e", "125b884a115ccc46c65d6b7319841e41e10bb9e3"]
 commit = "9b31e5201e7aa87b404067383a8c3627c11e382d"
+under = ["E190"]
 tests = "-p antt-elab --test conflicting_import_fixities"
 fails = [
   "globs_with_conflicting_fixities_are_refused_in_either_order",
@@ -196,6 +204,7 @@ author = "Sazzadur Rahman"
 from = ["https://github.com/openrattleorg/rattle/commit/fb0411cf882129fd16eb9b340fcf2c1b01169023"]
 patch_ids = ["2367abfde1a4c56ff50054a0248c35f698d949cd"]
 commit = "075a3cacb1a109c6363e18eb46a6bdd1ec8be980"
+under = ["1707-interface-record"]
 tests = "-p antt --test cli_interface no_interface_is_written_over_a_file_that_antt_did_not_write"
 fails = ["no_interface_is_written_over_a_file_that_antt_did_not_write"]
 
@@ -844,6 +853,7 @@ author = "PrivacyOnion"
 from = ["https://github.com/rattle-foundation/rattle/commit/da4b08be92e89b71c959c38081e8fec3dfd872a7"]
 patch_ids = ["c7dd83d6e790526ddc7beea5d8e7abec08a2ee15"]
 commit = "cd3411a2bab5ce6e1b95b8aa56f8f173ebd60688"
+under = ["e291-unreadable"]
 tests = "-p antt-elab --lib tests::modules::a_text_reached_through_a_link_is_not_quoted_in_its_refusal"
 fails = ["tests::modules::a_text_reached_through_a_link_is_not_quoted_in_its_refusal"]
 
@@ -1266,6 +1276,7 @@ from = [
 patch_ids = ["7288aac25a21d5357fe40be6349507cbdccfaee5", "e344a4630f20cd597b0b25f7027828e4fe40a271"]
 changed = "The two commits are one here. The tests look at the words of the refusal and not at its kind, so that they still compile when the correction is taken out."
 commit = "0e7c65c23aaa6eea9622a3c332ee8073132eff7e"
+under = ["E190"]
 tests = "-p antt-elab --test glob_row_named_like_library"
 fails = [
   "f2_named_block_in_header_block_position_is_refused",
@@ -1402,3 +1413,65 @@ commit = "8818876a94fc3c425031c0eeb5ae9c3ca3d35b42"
 asks = "bazel"
 tests = "//compiler/syntax/tests:syntax_tests_run"
 fails = ["//compiler/syntax/tests:syntax_tests_run FAILED  syntax_tests::literals::tabs_and_line_breaks_must_be_escaped: panicked"]
+
+[[correction]]
+id = "E190"
+fault = "Fault E190 of upstream's record (antt/docs/soundness-record.md:625), a member of the open class E280."
+unsound = true
+title = "One name for a record and a module"
+anchor = "record-or-module"
+part = "The checker"
+base = "A record, and a module that a line gives arguments to, may have one name. Which of the two a later line meant went by the order of the lines, or by the first name in its list. So the same lines in another order meant something else."
+here = "A line waits for those that bring what its path and its arguments name, and each name of a list is looked up for itself. The record of Open Rattle keeps the fault open until somebody has tried to break this."
+credit = "The correction and its tests are by manelsen, of Open Rattle."
+author = "manelsen"
+from = [
+  "https://github.com/openrattleorg/rattle/commit/bca7bc006e9fbaf4bb12f10e24a16aeb7baf2ea0",
+  "https://github.com/openrattleorg/rattle/commit/9e199bf52d500b414283536dbf98711ce710f853",
+  "https://github.com/openrattleorg/rattle/commit/8907573d47d7e6737a13ae41b782e0d9518f581b",
+]
+patch_ids = ["72514bdbea84c29c2b481f748ace529cab4acadb", "dd3d088c10f8e27c78ffefde6aa2ce40212d08a8", "c5469237913d03af689941ed68b7c220a2771e38"]
+changed = "The three commits are one here, as Open Rattle joined them with the corrections R111 and R131, with one more test from there."
+commit = "245c1427d4346a2923d9e5eb7286b62aaec3b6a6"
+tests = "-p antt-elab --test record_and_applied_module"
+fails = [
+  "header_plain_record_and_applied_module_leaf_order_independent",
+  "header_applied_record_and_applied_module_all_line_and_leaf_orders",
+  "header_applied_record_and_plain_module_leaf_order_independent",
+  "header_waiting_line_depending_on_applied_record_order_independent",
+  "a_name_that_a_binders_type_leaves_free_orders_the_lines",
+]
+
+[[correction]]
+id = "E288"
+fault = "Fault E288 of upstream's record (antt/docs/soundness-record.md:723)."
+unsound = true
+title = "A second project file below the first"
+part = "The checker"
+base = "A project file below the sources of another project could mount another folder under a library's name. So a check of the folder and a command on the file read one text two ways."
+here = "A module that lies below another project file is refused when it is imported, through links too. The project's own file may still lie below its sources."
+credit = "The correction and its tests are by manelsen, who brought them here."
+author = "manelsen"
+from = ["https://github.com/openrattleorg/rattle/commit/9e8d8637eb2c8e2fcf0aa1907b6e825f4aa7d46c", "https://github.com/openrattleorg/rattle/commit/387be3645494cd744c6a0009c926ebbd53d9ef20"]
+patch_ids = ["a830e0a257c6c99e15a505c088ebfdf9c4ddde83", "b2fb4027ced0c5d563e3c4511bc21dd88df76fb4"]
+changed = "The two commits are one here. They ask the functions `look_at` and, in a test, `said`, which Open Rattle has from changes that are not here. The commits after it add the two."
+commit = "e3fe4e17aebe0d527865aad7c3d75c00adc9a615"
+asks = "cargo"
+tests = "-p antt --test cli_project_of_the_working_directory --test cli_source_alias"
+fails = ["a_folder_check_cannot_read_through_a_second_project_file", "a_link_to_the_projects_own_file_is_a_second_project_file", "a_link_to_a_source_root_must_not_hide_a_nearer_project", "a_mounted_librarys_own_file_can_lie_below_its_source_root", "a_project_can_be_a_folder_of_links_to_anothers_file_and_sources"]
+
+[[correction]]
+id = "c-enums"
+fault = "In the base's own list of what differs from Rust: rattle/docs/REFERENCE.md, line 520 there."
+title = "The enums of C, and another name for its calls"
+part = "The compiler"
+base = "`#[repr(C)]` on an enum and `extern \"system\"` were refused as not supported yet. Bindings to C use both, so each such enum had to be changed to `repr(i32)` by hand."
+here = "On an enum without fields, `repr(C)` is `repr(i32)`, the size of C's `int`, and `extern \"system\"` is `extern \"C\"`, as in Rust on x86-64 Linux. `repr(C)` on an enum with fields is still refused."
+credit = "The correction and its tests are by zimkk, who brought them here."
+author = "zimkk"
+from = []
+patch_ids = []
+commit = "c3cf49fd099794885a8548730c7a065b6f450ea6"
+asks = "bazel"
+tests = "//tests/ffi/enums:enums_test //tests/errors:foreign/enums_test //tests/errors:foreign/wide_enum_test //tests/errors:foreign/blocks_test //tests/errors:foreign/definitions_test //tests/errors:dialect/alignments_test"
+fails = ["//tests/ffi/enums:enums_test error: not supported yet: ", "//tests/errors:foreign/enums_test +error: not supported yet: a `repr` other than", "//tests/errors:foreign/wide_enum_test +error: not supported yet: a `repr` other than", "//tests/errors:foreign/blocks_test +error: not supported yet: ABIs other than \"C\", \"Rattle\" and \"Rust\"", "//tests/errors:foreign/definitions_test +error: not supported yet: an `extern fn` whose ABI isn't \"C\"", "//tests/errors:dialect/alignments_test +error: not supported yet: a `repr` other than"]

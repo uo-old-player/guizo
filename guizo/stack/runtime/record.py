@@ -7,8 +7,9 @@
 
 """Writes the record of a run of the workflow `async`, from the artifact that the run left.
 
-`passed` has the name of each test that passed with the compiler of Guizo, `reconnect` for the example, and `ready`
-for the proof of the queue. A run that failed is refused, and so is a folder of another commit, of another compiler
+`passed` has the name of each test that passed with the compiler of Guizo, `reconnect` for the example, `unproved`
+for the program of guizo/, and `ready` for the proof of the queue. The tests of `process` start programs, which the
+build of the tests refuses with Guizo, so only rustc runs them, and the program of guizo/ has their cases. A run that failed is refused, and so is a folder of another commit, of another compiler
 than the one that its commit offers, or with other programs or mistakes than its commit has.
 
     gh run view RUN --json conclusion,createdAt,databaseId,event,headBranch,headSha,url,workflowName > run.json
@@ -33,6 +34,7 @@ MEASUREMENTS = "guizo/measurements"
 CRATE = "guizo/stack/runtime"
 RUN = ("conclusion", "createdAt", "databaseId", "event", "headBranch", "headSha", "url", "workflowName")
 COMPILERS = ("guizo", "rustc")
+RUSTC_ONLY = "runtime::tests::process::"
 
 
 class Unfit(ValueError):
@@ -47,6 +49,13 @@ def table(path: Path) -> list[list[str]]:
     return [line.split("\t") for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+def same_sources(tested: str, commit: str) -> bool:
+    """A run of a pull request tests the merge of its commit into `main`, which `git fetch origin SHA` brings."""
+    if tested == commit:
+        return True
+    return git("rev-parse", f"{tested}^2").strip() == commit and not git("diff", "--name-only", commit, tested, "--", CRATE)
+
+
 def record(folder: Path, run: dict) -> dict:
     run = {key: run[key] for key in RUN}
     commit, out = run["headSha"], folder / "out"
@@ -55,7 +64,7 @@ def record(folder: Path, run: dict) -> dict:
     facts = dict(table(out / "facts.tsv"))
     offered = tomllib.loads(git("show", f"{commit}:guizo/toolchain/released.toml"))["record"]
     built = json.loads(git("show", f"{commit}:{MEASUREMENTS}/{offered}"))["build_info"]
-    if facts["commit"] != commit or facts["compiler_sha256"] != built["compiler_sha256"]:
+    if not same_sources(facts["commit"], commit) or facts["compiler_sha256"] != built["compiler_sha256"]:
         raise Unfit(f"the folder is of another commit, or of another compiler than that of {offered}")
 
     tests: dict[str, dict[str, str]] = {who: {} for who in COMPILERS}
@@ -63,7 +72,8 @@ def record(folder: Path, run: dict) -> dict:
         if name in tests[who]:
             raise Unfit(f"{who} has {name} twice")
         tests[who][name] = said
-    if set(tests["guizo"]) != set(tests["rustc"]) or not tests["guizo"]:
+    alone = {name for name in tests["rustc"] if name.startswith(RUSTC_ONLY)}
+    if set(tests["guizo"]) != set(tests["rustc"]) - alone or not tests["guizo"]:
         raise Unfit("the two compilers have other tests")
     if failed := [name for name, said in tests["rustc"].items() if said != "ok"]:
         raise Unfit(f"{failed[0]} did not pass with rustc")
@@ -71,8 +81,10 @@ def record(folder: Path, run: dict) -> dict:
     paths = git("ls-tree", "-r", "--name-only", commit, "--", CRATE).splitlines()
     examples = {found[1] for path in paths if (found := re.fullmatch(rf"{CRATE}/examples/([^/]+)/main\.rs", path))}
     mistakes = {found[1] for path in paths if (found := re.fullmatch(rf"{CRATE}/ready/mistakes/(.+)\.diff", path))}
+    unproved = {"unproved"} if f"{CRATE}/guizo/programs.rs" in paths else set()
     ran = {(who, name): said for who, name, said, _ in table(out / "programs.tsv")}
-    if ran != {(who, name): "ok" for who in COMPILERS for name in examples}:
+    expected = {(who, name) for who in COMPILERS for name in examples} | {("guizo", name) for name in unproved}
+    if ran != dict.fromkeys(expected, "ok"):
         raise Unfit("the examples are not those of the commit, or one did not print what it should")
     proofs = {name: int(status) for name, status, _ in table(folder / "proof" / "proofs.tsv")}
     if proofs != {"ready": 0, **dict.fromkeys(mistakes, 1)}:
@@ -91,8 +103,9 @@ def record(folder: Path, run: dict) -> dict:
         "kernel": facts["kernel"],
         "tree": git("rev-parse", f"{commit}:{CRATE}").strip(),
         "tests": {"with_guizo": len(passed), "with_rustc": len(tests["rustc"])},
-        "passed": sorted(passed | examples | {"ready"}),
-        "passed_only_with_rustc": {name: said for name, said in sorted(tests["guizo"].items()) if said != "ok"},
+        "passed": sorted(passed | examples | unproved | {"ready"}),
+        "passed_only_with_rustc": {name: tests["guizo"].get(name, "not built with Guizo")
+                                   for name in sorted(tests["rustc"]) if tests["guizo"].get(name) != "ok"},
         "mistakes_refused": sorted(mistakes),
         "not_measured": ["another system than Linux on x86-64", "how fast it is"],
     }

@@ -10,11 +10,12 @@
 //! closes them.
 
 use crate::fmt::{self, Debug, Formatter};
+use crate::fs::File;
 use crate::io::{self, PipeReader, PipeWriter, Read, Write};
-use crate::os::fd::{AsRawFd, FromRawFd};
+use crate::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use crate::os::linux;
 use crate::os::unproved;
-use crate::process::command::Output;
+use crate::process::command::{Output, Stdio};
 use crate::process::spawn;
 use crate::process::status::ExitStatus;
 use crate::vec::Vec;
@@ -104,6 +105,36 @@ impl Debug for ChildStdout {
 impl Debug for ChildStderr {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str("ChildStderr { .. }")
+    }
+}
+
+/// The other program writes into the input of this child.
+impl From<ChildStdin> for Stdio {
+    #[partial]
+    #[unconfined]
+    fn from(end: ChildStdin) -> Stdio {
+        let ChildStdin(pipe) = end;
+        Stdio::from(File::from(OwnedFd::from(pipe)))
+    }
+}
+
+/// The other program reads what this child writes to its output.
+impl From<ChildStdout> for Stdio {
+    #[partial]
+    #[unconfined]
+    fn from(end: ChildStdout) -> Stdio {
+        let ChildStdout(pipe) = end;
+        Stdio::from(File::from(OwnedFd::from(pipe)))
+    }
+}
+
+/// The other program reads what this child writes to its error output.
+impl From<ChildStderr> for Stdio {
+    #[partial]
+    #[unconfined]
+    fn from(end: ChildStderr) -> Stdio {
+        let ChildStderr(pipe) = end;
+        Stdio::from(File::from(OwnedFd::from(pipe)))
     }
 }
 

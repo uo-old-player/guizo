@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Modified by the Guizo project: tests by Sergey Romanov were added, of six contracts that have to refuse a wrong
 # body (see guizo/registry/policy.toml).
-# Modified by the Guizo project: correction untyped-theorems of guizo/registry/corrections.toml.
+# Modified by the Guizo project: corrections untyped-theorems and cells-between-comments of guizo/registry/corrections.toml.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -1211,7 +1211,7 @@ check_in_copy() {
     touch "$work/passed"
 }
 
-programs=${VARIANTS:-"quadratic vec counter promised guard endless dekker queue cat echo variable cp linux replace cancel later separate families shapes lending steps triples marks allowing local destructors set allocator chosen noting writers operations boxes macros hello pointers lent_fields any impl_trait keyed text tied asm_identity assuming importing contract_mutations"}
+programs=${VARIANTS:-"quadratic vec counter promised guard endless dekker queue cat echo variable cp linux replace cancel later separate families shapes lending steps triples marks allowing local destructors set allocator chosen noting writers operations boxes macros hello pointers lent_fields any impl_trait keyed text tied asm_identity assuming between_comments importing contract_mutations"}
 for program in $programs; do
     while (($(jobs -r | wc -l) >= 4)); do wait -n || true; done
     check_in_copy $program > "$work/$program.log" 2>&1 &

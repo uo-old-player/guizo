@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Modified by the Guizo project: correction 1462 of guizo/registry/corrections.toml.
+// Modified by the Guizo project: corrections 1456 and 1462 of guizo/registry/corrections.toml.
 
 //! From the bytes of a part to terms, on trust: one pass reads the nodes, and one builds them when what they name is there.
 
@@ -189,6 +189,12 @@ impl Nodes {
                 }
                 LIT => {
                     let (of, payload) = (extension(r.bytes()?).ok_or(CUT)?, r.bytes()?);
+                    // (a char literal holds exactly one char: no more, and not an invalid byte)
+                    if matches!(of, Extension::Char)
+                        && !str::from_utf8(payload).is_ok_and(|s| s.chars().count() == 1)
+                    {
+                        return Err(CUT);
+                    }
                     (it.id, it.k, it.n) = (of as u32, narrow(bytes.len()), narrow(payload.len()));
                     bytes.extend(payload);
                     named.push(i);

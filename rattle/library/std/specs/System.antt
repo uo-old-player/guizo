@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by the Guizo project: see guizo/registry/policy/path-orders.toml.
 
 -- What the operating system and foreign code take.
 pub mod CPointers
 pub mod CStrings
+pub mod CowOsStr
 pub mod CowPath
 pub mod Net
 pub mod NetRanges

@@ -2,7 +2,7 @@
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/ui-primitives/src/tests/calendar.rs, commit
 // a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and nothing else changed.
+// Modified by the Guizo project: this note was added, and pull request 337, by qsaiwolf, changed it.
 
 use super::{attr, nodes, with_role};
 use crate::calendar::{Calendar, Words};
@@ -152,4 +152,15 @@ fn the_tree_is_a_named_grid_with_one_tab_stop_among_the_days() {
     assert_eq!(stops.len(), 3, "two buttons and a day");
     assert_eq!(stops[2], days[27].path, "the focused day");
     assert_eq!(nodes(&shown).iter().filter(|node| node.role == Role::Row).count(), 6, "the weekdays and five weeks");
+}
+
+#[test]
+fn turning_past_i64_max_year_clamps_to_december_without_wrapping() {
+    let june = date(i64::MAX, 6, 1);
+    let dec = date(i64::MAX, 12, 31);
+    let mut calendar = Calendar::new("c", june, "de").between(june, dec);
+    calendar.turn(6);
+    assert_eq!((calendar.focused().year(), calendar.focused().month()), (i64::MAX, 12));
+    calendar.turn(1);
+    assert_eq!((calendar.focused().year(), calendar.focused().month()), (i64::MAX, 12));
 }

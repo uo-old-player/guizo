@@ -15,6 +15,7 @@ on:
     paths:
       - "antt/**"
       - "guizo/registry/corrections.toml"
+      - "guizo/registry/corrections/**"
       - "guizo/tools/guizo_tools/corrections.py"
       - "guizo/tools/guizo_tools/upstream_tests.py"
       - ".github/workflows/corrections.yml"
@@ -22,6 +23,7 @@ on:
     paths:
       - "antt/**"
       - "guizo/registry/corrections.toml"
+      - "guizo/registry/corrections/**"
       - "guizo/tools/guizo_tools/corrections.py"
       - "guizo/tools/guizo_tools/upstream_tests.py"
       - ".github/workflows/corrections.yml"
@@ -35,7 +37,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A branch that takes the main branch in brings its corrections along, and then a run would say again what one
+  # of the main branch says. The branch is compared with the commit where it left the main branch, since the
+  # main branch may have gone on.
+  look:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    outputs:
+      news: ${{ steps.look.outputs.news }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What this branch changed since it left the main branch
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_REF" = refs/heads/main ]; then
+            echo news=all >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .merge_base_commit.sha)
+          git fetch --quiet --depth=1 origin "$base"
+          python3 guizo/tools/run.py corrections-news --asks cargo --base "$base" > "$RUNNER_TEMP/news"
+          cat "$RUNNER_TEMP/news" >> "$GITHUB_OUTPUT"
+
   part:
+    needs: look
+    if: ${{ needs.look.outputs.news != '0' }}
     strategy:
       # A correction that is not shown must not hide what the others did.
       fail-fast: false

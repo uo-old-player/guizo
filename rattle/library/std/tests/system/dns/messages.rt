@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: correction 1626 of guizo/registry/corrections.toml.
 
 //! Each reply, each of its starts, and each with one byte changed.
 
@@ -50,5 +51,12 @@ fn main() {
             }
         }
     }
+
+    let question = Name::new(b"both", b"").unwrap().question(7, IPV4);
+    let mut bad_label = replies(&question, false).remove(0);
+    // The name of a record of another class is only skipped. That of an Internet one is compared too, which refuses it.
+    bad_label[question.len()] = 0x80;
+    bad_label[question.len() + 5] = 3;
+    println!("bad label: {}", describe(answer_to(&question, &bad_label)));
     println!("{}", accepted > 0);
 }

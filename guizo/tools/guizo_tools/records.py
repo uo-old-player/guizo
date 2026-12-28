@@ -105,9 +105,3 @@ def chosen(root: Path, wanted: str | dict) -> tuple[str, dict]:
 def day(record: dict) -> str:
     """The day on which the run of a record began, in UTC."""
     return record["run"]["createdAt"][:10]
-
-
-def last_day(root: Path) -> str:
-    """The day of the last run that has a record."""
-    kinds = {it.name.partition("-run-")[0] for it in (root / FOLDER).glob("*-run-*.json")}
-    return max(day(record) for kind in kinds for _, record in of_the_kind(root, kind) if has(record, "run.createdAt"))

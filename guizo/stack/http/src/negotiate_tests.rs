@@ -2,7 +2,7 @@
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/http/src/negotiate_tests.rs, commit
 // a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and nothing else changed.
+// Modified by the Guizo project: this note was added, and pull request 335, by saromanov, changed it.
 
 //! Tests for `negotiate`: the RFC's examples, the q-value grammar, the
 //! matching rules and the limits.
@@ -82,6 +82,21 @@ fn accept_parameters_must_match_the_offer() {
     assert_eq!(media_weight(&accept, "text/html;level=1"), w(1000));
     assert_eq!(media_weight(&accept, "text/html;level=2"), w(500));
     assert_eq!(media_weight(&accept, "text/html"), w(500));
+}
+
+#[test]
+fn a_charset_matches_without_case_and_other_parameters_exactly() {
+    // RFC 9110 section 8.3.2: charset names are case-insensitive.
+    let accept = parse("application/json;charset=UTF-8");
+    assert_eq!(media_weight(&accept, "application/json;charset=utf-8"), w(1000));
+    assert_eq!(media_weight(&accept, "application/json;Charset=\"Utf-8\""), w(1000));
+    assert_eq!(media_weight(&accept, "application/json;charset=utf-16"), w(0));
+    let accept = parse("text/html;charset=UTF-8, */*;q=0.1");
+    assert_eq!(media_weight(&accept, "text/html;charset=utf-8"), w(1000));
+    // Section 8.3.1 leaves the case of any other value to its parameter.
+    let accept = parse("application/json;profile=\"A\"");
+    assert_eq!(media_weight(&accept, "application/json;profile=\"A\""), w(1000));
+    assert_eq!(media_weight(&accept, "application/json;profile=\"a\""), w(0));
 }
 
 #[test]

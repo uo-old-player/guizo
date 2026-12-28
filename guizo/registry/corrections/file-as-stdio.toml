@@ -1,0 +1,19 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "file-as-stdio"
+fault = "Issue 316 of this repository: a `File` could not be the output of a `Command`."
+title = "No file could be a stream of a program"
+anchor = "file-as-stdio"
+part = "The library, where it starts a program"
+base = "The base starts no program: it has no `Command`. The one that this fork took later gave a program a pipe, the stream of its parent or `/dev/null`, and refused a `File`, so the output of a program could not go to a file, as it does in Rust."
+here = "`stdin`, `stdout` and `stderr` take a `File`, or an end of the pipe of another program. A test prints what the `std` of Rust prints. No proof covers the start of a program."
+credit = "The correction and its test were written in this repository. No such change was found in the base of Rattle or in the forks that were read."
+author = "Caio Figueirôa"
+from = []
+patch_ids = []
+commit = "5bd8f5cb3f0b8454208035dc9f304530eded6caf"
+asks = "bazel"
+tests = "//library/std/tests/system/redirects:redirects_test"
+fails = ["//library/std/tests/system/redirects:redirects_test nothing named `Stdio` is in scope"]

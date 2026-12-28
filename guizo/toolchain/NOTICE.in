@@ -6,7 +6,7 @@ endorsed by Anthropic PBC. Both are under the Apache License 2.0, in LICENSE.
 
 This archive was built from the commit of https://github.com/cfigueiroa/guizo that COMMIT names. That is
 Rattle at the commit that UPSTREAM_COMMIT names, and what the fork changed: each file of Rattle that it changed
-says so, and guizo/registry/policy.toml lists all of them there, with the reason. The changes to the compiler, to
+says so, and guizo/registry/policy.toml, with the folder policy beside it, lists all of them there, with the reason. The changes to the compiler, to
 its library and to AnTT correct faults, and guizo/docs/DIVERGENCES.md names who wrote each correction.
 
   bin/rattle        the compiler, which holds AnTT, musl and the standard library of Rust

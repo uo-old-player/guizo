@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "cells-between-comments"
+fault = "The commit that corrected it in Rishi Jindal's fork (pmarreck/rattle 9260fd0ab32a08efc02b799cfb7eaf08a20f296b)."
+title = "A comparison between two line comments"
+anchor = "cells-between-comments"
+part = "The compiler, where it reads contracts"
+base = "A contract cannot compare what is inside a cell, and the compiler refuses one that does. It looked for comments in its own way, so a line between `-- {-` and `-- -}` was taken for a comment. The logic reads that line, so such a contract was accepted."
+here = "The compiler reads comments there as the logic does, and refuses such a contract."
+credit = "The correction and its test are by Rishi Jindal, in the repository pmarreck/rattle."
+author = "Rishi Jindal"
+from = ["https://github.com/pmarreck/rattle/commit/9260fd0ab32a08efc02b799cfb7eaf08a20f296b"]
+patch_ids = ["b17239b633861954b3957729ccc0fde1d0f182ad"]
+changed = "The test is a check of its own here, so that it can run alone."
+commit = "ee25d6d0ec2c3a169bb509ad2b0a4bf45f52cdd1"
+asks = "bazel"
+tests = "//tests/programs:between_comments_test"
+fails = ["//tests/programs:between_comments_test proves, and shouldn't: an axiom that compares cells between line comments"]

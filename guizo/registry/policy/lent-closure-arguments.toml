@@ -1,0 +1,23 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/compiler/elaborate/src/walk/arguments.rt"
+kind = "modified"
+reason = "Correction lent-closure-arguments of guizo/registry/corrections.toml: the arguments of a closure are lent as those of a function are."
+
+[[divergence]]
+paths = [
+  "rattle/compiler/elaborate/proofs/Answers/Walk/Calls.antt",
+  "rattle/compiler/resolve/proofs/Answers/Scope/Bound/Sharing.antt",
+]
+kind = "modified"
+reason = "Correction lent-closure-arguments of guizo/registry/corrections.toml: the proofs that go with it."
+
+[[divergence]]
+paths = [
+  "rattle/tests/dialect/lent_closure_arguments/BUILD.bazel",
+  "rattle/tests/dialect/lent_closure_arguments/src/main.rt",
+]
+kind = "added"
+reason = "Correction lent-closure-arguments of guizo/registry/corrections.toml: its test."

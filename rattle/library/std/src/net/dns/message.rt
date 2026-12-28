@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: correction 1626 of guizo/registry/corrections.toml.
 
 //! Writing a question and reading its answer. No bytes can make the reading panic or go on forever.
 
@@ -183,8 +184,11 @@ fn after_name(message: &[u8], mut position: usize) -> Option<usize> {
         if first == 0 {
             return Some(position + 1);
         }
-        if first > MAX_LABEL_BYTES {
+        if first >= 0xc0 {
             return position.checked_add(2);
+        }
+        if first > MAX_LABEL_BYTES {
+            return None;
         }
         position = position.checked_add(first + 1)?;
     }

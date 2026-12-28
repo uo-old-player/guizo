@@ -1,0 +1,45 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[fault]]
+id = "check-of-mathlib"
+name = "Theorems of Mathlib that said something else"
+where = "The check of Mathlib, beside the checker"
+source = "The commit that corrected it in OnyxBoxApp"
+address = "https://github.com/OnyxBoxApp/rattle/commit/7a131e890f541eb2831f0d63a08083577d73f2d5"
+date = "2026-12-27"
+base = "The tools in `antt/mathlib` carry a theorem of Lean over to AnTT and check it there. They passed some that are false: a project could take a name of Mathlib and give it another meaning, or write a table that the translator trusted."
+guizo = "The tools hold such names and tables against those of Lean and Mathlib, and refuse what differs."
+credit = "The four corrections and their tests are by Onyx Box, in the repository OnyxBoxApp/rattle. The fork wrote the workflow that runs the tests."
+test = "With the corrections the tests of the translator pass, with Lean 4.35.0 and without Mathlib. The five tests of `check.py` alone fail without them."
+script = "guizo/ci/mathlib-tools.sh"
+files = [
+  "antt/mathlib/tools/check.py",
+  "antt/mathlib/tools/run.sh",
+  "antt/mathlib/tools/translate/README.md",
+  "antt/mathlib/tools/translate/base/MARKS.tsv",
+  "antt/mathlib/tools/translate/lean/Dump.lean",
+  "antt/mathlib/tools/translate/lean/Known.lean",
+  "antt/mathlib/tools/translate/lean/dump.c",
+  "antt/mathlib/tools/translate/src/cases.rs",
+  "antt/mathlib/tools/translate/src/env.rs",
+  "antt/mathlib/tools/translate/src/level.rs",
+  "antt/mathlib/tools/translate/src/main.rs",
+  "antt/mathlib/tools/translate/src/marks.rs",
+  "antt/mathlib/tools/translate/src/run.rs",
+  "antt/mathlib/tools/translate/tests/AtProp.lean",
+  "antt/mathlib/tools/translate/tests/Cheat.lean",
+  "antt/mathlib/tools/translate/tests/Honest.lean",
+  "antt/mathlib/tools/translate/tests/OwnFields.lean",
+  "antt/mathlib/tools/translate/tests/OwnName.lean",
+  "antt/mathlib/tools/translate/tests/OwnProj.lean",
+  "antt/mathlib/tools/translate/tests/OwnRecOn.lean",
+  "antt/mathlib/tools/translate/tests/OwnScopes.lean",
+  "antt/mathlib/tools/translate/tests/OwnSize.lean",
+  "antt/mathlib/tools/translate/tests/OwnSyntax.lean",
+  "antt/mathlib/tools/translate/tests/OwnText.lean",
+  "antt/mathlib/tools/translate/tests/OwnZero.lean",
+  "antt/mathlib/tools/translate/tests/mkdump.py",
+  "antt/mathlib/tools/translate/tests/run.sh",
+  "antt/mathlib/tools/translate/tests/test_meaning.py",
+]

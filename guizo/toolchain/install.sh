@@ -48,6 +48,7 @@ fi
 
 if [ -n "${GUIZO_ARCHIVE:-}" ]; then
   archive=$GUIZO_ARCHIVE
+  [ -f "$archive" ] || die "$archive is not a file. Nothing was installed."
 elif have zstd; then
   archive=$name.tar.zst
 else

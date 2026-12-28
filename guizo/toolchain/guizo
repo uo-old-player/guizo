@@ -139,10 +139,24 @@ bazel() {
   say "try: cd $tree && echo hello | bazel run //tests/programs/cat"
 }
 
+# Leaves in $name the name of the crate that a file or folder called $1 has.
+crate_name() {
+  name=${1//[^A-Za-z0-9_]/_}
+  case $name in "" | [0-9]*) name=_$name ;; esac
+}
+
+# is_taken NAME: whether a crate of the library has this name.
+is_taken() {
+  case ",$(layout LIBRARY)," in *",$1,"*) return 0 ;; *) return 1 ;; esac
+}
+
 # Makes the folder of a new program.
 new() {
   [ $# = 1 ] || die "\`guizo new\` takes the folder to make"
+  local name
   [ ! -e "$1" ] || die "there is something at $1 already"
+  crate_name "$(basename "$1")"
+  ! is_taken "$name" || die "a crate of the library is called $name: give the folder another name"
   mkdir -p "$1"
   cp -r "$home/new/." "$1"
   say "the program is $1/src/main.rt, and its proofs are in $1/proofs. Try: guizo run --proved $1"
@@ -219,10 +233,8 @@ find_program() {
   else
     die "$input is no file and no folder"
   fi
-  name=${name:-$default}
-  name=${name//[^A-Za-z0-9_]/_}
-  case $name in "" | [0-9]*) name=_$name ;; esac
-  case ",$library," in *",$name,"*) die "a crate of the library is called $name: give this one another --name" ;; esac
+  crate_name "${name:-$default}"
+  ! is_taken "$name" || die "a crate of the library is called $name: give this one another --name"
 }
 
 # add_files OPTION FOLDER PREFIX: gives the step each AnTT file of a folder of the crate, under the name

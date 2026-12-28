@@ -1,0 +1,14 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/library/core/tests/numbers/signed/src/lib.rt",
+  "rattle/library/core/tests/numbers/unsigned/src/main.rt",
+  "rattle/library/third_party/rust/core/src/num/signed/dividing.rt",
+  "rattle/library/third_party/rust/core/src/num/unsigned/dividing.rt",
+  "rattle/tests/library/integers/euclid.rt",
+  "rattle/tests/library/integers/euclid.stdout",
+]
+kind = "modified"
+reason = "By zimkk, in a fork of Rattle (zimkk/rattle, commit c4e0bc007e020064d66bfd1da99201fa94f8bb73): wrapping and overflowing Euclidean division."

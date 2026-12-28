@@ -14,6 +14,8 @@
 #             error, and so is one of KNOWN that passes.
 #   programs  builds each program of examples/ with both compilers, runs it under a limit of time, and
 #             compares what it prints with the file expected.txt beside it.
+#   guizo     does the same with the program of guizo/, with the compiler of Guizo only and in `build --unproved`:
+#             it starts programs, which the `link` step above refuses, and it uses what only Guizo's library has.
 #
 # Nothing here is proved: each of these builds is one without proofs.
 #
@@ -171,7 +173,7 @@ run() {
   timeout "$limit" "$3" > "$out/log/$1-$2.out" 2> "$out/log/$1-$2.err" < /dev/null || status=$?
   if [ "$status" != 0 ]; then
     said="ended with $status"
-  elif ! cmp -s "$out/log/$1-$2.out" "$crate/examples/$2/expected.txt"; then
+  elif ! cmp -s "$out/log/$1-$2.out" "${4:-$crate/examples/$2/expected.txt}"; then
     said="did not print expected.txt"
   fi
   printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$said" "$(($(date +%s%3N) - began))" >> "$out/programs.tsv"
@@ -214,6 +216,11 @@ else
 fi
 test_with_rustc
 programs
+if build guizo-unproved env GUIZO_HOME="$home" "$root/guizo/stack/build.sh" "$crate/guizo/programs.rs" "$work/programs/unproved" runtime; then
+  run guizo unproved "$work/programs/unproved" "$crate/guizo/expected.txt"
+else
+  fail "guizo: the program of guizo/ does not build"
+fi
 
 # Every line of KNOWN has to be about a test that ran.
 for entry in ${KNOWN[@]+"${KNOWN[@]}"}; do

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: correction unnamed-variable of guizo/registry/corrections.toml.
 
 //! `NotYetSupported`: a form that the elaborator does not translate yet. Each finding has a TODO that says what is left to build.
 //! A form that antt refuses by design belongs in [`super::unsupported`].
@@ -13,7 +14,7 @@ shaped! {
 /// What is found.
 pub enum Finding in NotYetSupported {
     // TODO: join what the readings gave
-    /// antt reads a type more than once, and a tactic's call in it gave two terms.
+    /// antt reads a type more than once, and a tactic's call in it gave two terms. A variable that no text names goes by its place in the patterns.
     CallInATypeGivesTwoTerms = "call-in-a-type-gives-two-terms" { tactic: NamedItem },
     // TODO: bind it in each signature of the block
     /// A parameter that a block of declarations shares (in antt's text, of `mod _`) is the proofs of a cofibration.

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: correction E288 of guizo/registry/corrections.toml.
 
 //! What the command-line tests of `antt check DIR` share: reading the numbers out of a library's
 //! summary line, so that a test compares those and not the sentence.
@@ -31,6 +32,11 @@ pub fn antt_program() -> &'static str {
 /// The Python that runs antt's tools: the one that `PYTHON3` names, as under Bazel, or else the one on the path.
 pub fn python3() -> String {
     std::env::var("PYTHON3").map_or_else(|_| "python3".to_string(), |path| whole(&path))
+}
+
+/// What antt printed, as text.
+pub fn said(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// The end of a scratch folder's name, which no other call in this process gets: the process id, the clock, and a count. (The clock is not enough: a program's tests run as threads of

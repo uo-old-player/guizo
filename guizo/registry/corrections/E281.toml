@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "E281"
+fault = "Fault E281 of upstream's record (antt/docs/soundness-record.md:716)."
+unsound = true
+title = "A field under a name from further down"
+anchor = "lent-over-a-glob"
+part = "The checker"
+base = "A record that is opened with `open … use *` lends its fields to the lines below. Where a line brings every name of a module, and the file declares one of those names further down, the name is not in scope above that line. A field was lent under it all the same, so the name meant the field."
+here = "No field is lent under such a name, and its use above the declaration is refused, as any other is."
+credit = "The correction and its tests are by Rishi Jindal, of the fork rattlelang/rattle."
+author = "Rishi Jindal"
+from = ["https://github.com/rattlelang/rattle/commit/14ddfdd6081ecf1ed349b802320aa45d40064ad4"]
+patch_ids = ["ae63de5fe04c54adb7a6128b77e53b3c864ec6fc"]
+changed = "Only this part of the commit was taken. The rest is of faults E269 and E307, which are corrected here already."
+commit = "0c3c2f847f959f22b3e71c0ecc4b09cc922b6f75"
+tests = "-p antt-elab --lib tests::blocks_scope"
+fails = ["tests::blocks_scope::each_case_gets_its_verdict_with_a_cache_and_without"]

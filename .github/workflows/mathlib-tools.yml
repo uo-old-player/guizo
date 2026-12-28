@@ -1,0 +1,36 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+# Compiles the translator from Lean to AnTT, of antt/mathlib/tools, and runs its tests with Lean:
+# what is false must be refused and what is true must pass. Mathlib is not used.
+name: mathlib-tools
+
+on:
+  push:
+    branches: [main]
+    paths: ["antt/mathlib/tools/**", ".github/workflows/mathlib-tools.yml"]
+  pull_request:
+    paths: ["antt/mathlib/tools/**", ".github/workflows/mathlib-tools.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mathlib-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  translator:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Machine
+        shell: bash
+        run: guizo/ci/machine-facts.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Build and test the translator
+        shell: bash
+        run: guizo/ci/mathlib-tools.sh "$RUNNER_TEMP/mathlib-tools"

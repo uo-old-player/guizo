@@ -36,10 +36,11 @@ SITE = Path(__file__).resolve().parent
 ROOT = SITE.parent.parent
 sys.path[:0] = [str(SITE), str(ROOT / "guizo/tools")]
 
+import banner  # noqa: E402
 import changes  # noqa: E402
 import programs  # noqa: E402
 import woodcut  # noqa: E402
-from guizo_tools import corrections, figures, provenance, records  # noqa: E402
+from guizo_tools import corrections, figures, provenance, records, trusted_base  # noqa: E402
 from guizo_tools.figures import in_words  # noqa: E402
 from wording import FORGE, Unfit, day, file_link, load, painted, prose, run_link, typeset  # noqa: E402
 
@@ -74,6 +75,9 @@ def written_down(fault: str) -> tuple[str, str]:
     # A list that another fork keeps, by the commit that it was read at.
     if it := re.match(r"((?:Fault \w+ of|In) the \w+ of [\w' ]+) \(([\w-]+/[\w-]+) ([0-9a-f]{40}):([\w./-]+):(\d+)\)", fault):
         return it[1].replace("In the", "On the", 1), f"https://github.com/{it[2]}/blob/{it[3]}/{it[4]}?plain=1#L{it[5]}"
+    # A fault that only the commit of another fork tells of.
+    if it := re.match(r"(The commit that corrected it in [\w' ]+) \(([\w-]+/[\w-]+) ([0-9a-f]{40})\)", fault):
+        return it[1], f"https://github.com/{it[2]}/commit/{it[3]}"
     raise Unfit(f"a correction does not begin to say where its fault is written down in a form that the site knows: {fault}")
 
 
@@ -280,6 +284,13 @@ def fault_entries(listed: list[dict]) -> str:
     return "\n".join(parts)
 
 
+def base_rows(root: Path = ROOT) -> str:
+    """How large the parts are that have to be right, as the rows of a table. The last one is the sum of the trusted ones."""
+    parts, together = trusted_base.parts(root)
+    said = [(it, "Yes" if it.trusted else "No") for it in parts] + [(together, "Yes")]
+    return "\n".join(f'<tr><th scope="row">{typeset(it.name)}</th><td>{trusted}</td><td>{it.files:,}</td><td>{it.lines:,}</td></tr>' for it, trusted in said)
+
+
 # The checkers
 
 
@@ -406,6 +417,7 @@ def build(output: Path, checkers: Checkers, answers: dict, commit: str, run: str
         "tests_alone": "\n".join(f"<p>{prose(it['text'])}</p>" for it in tests_alone()),
         "claims_home": claims([it for it in proved if it.get("home")], 3),
         "claims_all": claims(proved, 2),
+        "base_rows": base_rows(),
         **programs.pieces(),
         "booklets": programs.booklets(),
         "everyday": programs.by_everyone(),
@@ -487,6 +499,10 @@ def build(output: Path, checkers: Checkers, answers: dict, commit: str, run: str
     write("sitemap.xml", f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
     (output / ".well-known").mkdir()
     write(".well-known/security.txt", security_contact(day_built))
+    # The pictures of the page of the repository. Some of them count the corrections, and here no change has to write them again.
+    (output / "readme").mkdir()
+    for name, drawn in banner.pictures().items():
+        write(f"readme/{name}", drawn)
     (output / "examples").mkdir()
     examples = programs.texts()
     for name, text in examples.items():

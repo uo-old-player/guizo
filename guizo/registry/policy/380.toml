@@ -1,0 +1,10 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "antt/crates/antt/tests/cli_report_project.rs",
+  "antt/docs/tooling.md",
+]
+kind = "modified"
+reason = "Pull request 380 of this repository, by bayrameker: `antt report DIR` takes `--goals`, and then gives the goals of each module that was asked for."

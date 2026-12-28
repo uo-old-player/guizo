@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "e291-unreadable"
+fault = "A part of fault E291 of upstream's record (antt/docs/soundness-record.md:726): a library was mounted over a block of a module whose body does not parse."
+unsound = true
+title = "A block that was not seen"
+anchor = "unseen-block"
+part = "The checker"
+base = "A library can be mounted at a name, but not where a module above has that name already. When the body of such a module does not parse, the base did not see its blocks. So the mounted library stood for the block, and a text read the library's item, in the statement of an allowed axiom too."
+here = "The mount is refused if the name stands anywhere in such a text, in a comment too. The refusal says why the module does not parse."
+credit = "The correction and its test are by Rishi Jindal."
+author = "Rishi Jindal"
+from = ["https://github.com/rattlelang/rattle/commit/f3b5ff70ad37ca6baffed2e5612e877360602254"]
+patch_ids = ["678e48aba81669b0b996ae319748e0c3fe57e7d3"]
+changed = "Of a module that is a symbolic link the refusal quotes nothing, and a test asks it. The part of the commit on operators is left out, since the fork reads those already."
+commit = "26b7a4636d2c696d4851b50bb0da9efa30b94bed"
+tests = "-p antt-elab --test unreadable_module_paths"
+fails = ["mount_over_a_block_of_a_module_whose_body_does_not_parse_is_refused", "mount_over_a_linked_module_that_does_not_parse_quotes_none_of_it"]

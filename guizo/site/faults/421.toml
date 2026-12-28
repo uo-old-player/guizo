@@ -1,0 +1,9 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "`reach.py`, which copies the part of the port of Mathlib that a project imports, left out a module below one that was imported through `package.mathlib`, and said nothing. Ranpeng0615 brought the correction and its test from upstream pull request 1537, in [pull request 421](https://github.com/cfigueiroa/guizo/pull/421)."
+files = [
+  "antt/mathlib/tools/reach.py",
+  "antt/mathlib/tools/test_reach.py",
+]

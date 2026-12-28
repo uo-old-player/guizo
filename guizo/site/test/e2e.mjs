@@ -118,6 +118,39 @@ async function look() {
   }
 }
 
+/** Who uses the keyboard sees where the focus is on what does not have the colour of the text around it. */
+async function rings() {
+  for (const [name, wanted] of Object.entries({ home: [".act", '.byte[aria-pressed="true"]'], check: [".act", "#editor textarea"] })) {
+    for (const kind of ["wide", "dark"]) {
+      const page = await chrome.page();
+      await page.look(LOOKS[kind]);
+      await page.open(at(PAGES[name]));
+      if (name === "home") {
+        await page.until(`document.querySelector(".byte")`, 10);
+        await page.evaluate(`document.querySelector('.byte[aria-pressed="false"]').click()`);
+      }
+      for (const what of wanted) {
+        // (a button that waits for the checkers is hidden or disabled, and cannot have the focus until then)
+        const [seen, lost] = await page.evaluate(`((all) => {
+          const lost = [];
+          for (const it of all) {
+            it.hidden = it.disabled = false;
+            it.focus({ focusVisible: true });
+            const ring = getComputedStyle(it).outlineColor;
+            let around = it.parentElement;
+            const clear = "rgba(0, 0, 0, 0)";
+            while (around.parentElement && getComputedStyle(around).backgroundColor === clear) around = around.parentElement;
+            if (document.activeElement !== it || ring === clear || ring === getComputedStyle(around).backgroundColor) lost.push(it.textContent.trim().slice(0, 30) + " " + ring);
+          }
+          return [all.length, lost];
+        })([...document.querySelectorAll(${JSON.stringify(what)})])`);
+        hold(`${name} ${kind}: the ring of the focus shows on ${what}`, seen > 0 && lost.length === 0, `${seen} found. ${lost.join(", ")}`);
+      }
+      await page.close();
+    }
+  }
+}
+
 /** The rattle beside the faults: a segment stands for five of them, and the one of the fault on the screen is marked. */
 async function rattle() {
   const page = await chrome.page();
@@ -153,8 +186,29 @@ async function home() {
   await page.open(at(""));
   const answers = `["base", "guizo"].map((it) => ["h3", ".verdict", "pre"].map((part) => document.querySelector("#says-" + it + " " + part).textContent.trim()).join("\\n")).join("\\n\\n")`;
   const told = await page.evaluate(answers);
-  await page.evaluate(`document.getElementById("ask").click()`);
-  await page.until(`!document.getElementById("ask").disabled`, 300);
+  const ask = async () => {
+    await page.evaluate(`document.getElementById("ask").click()`);
+    await page.until(`!document.getElementById("ask").disabled`, 300);
+  };
+
+  // Fail the first worker, then let the same button ask both real checkers.
+  await page.evaluate(`(() => {
+    const original = window.Worker;
+    window.Worker = class {
+      postMessage() {
+        window.Worker = original;
+        setTimeout(() => this.onerror({ message: "test failure" }));
+      }
+      terminate() {}
+    };
+  })()`);
+  await ask();
+  const failed = await page.evaluate(answers);
+  const reason = await page.evaluate(`document.getElementById("ask-note").textContent`);
+  hold("home: only the checker that failed says so", /^The base\nCould not run\n/.test(failed) && failed.includes("\nGuizo\nRejected\n"), failed);
+  hold("home: the note gives the reason and offers a retry", reason.includes("test failure") && /try again/i.test(reason), reason);
+
+  await ask();
   const note = await page.evaluate(`document.getElementById("ask-note").textContent`);
   const provenance = await page.evaluate(`document.getElementById("provenance").textContent`);
   hold("home: both checkers answer in the page", provenance.includes("just now on your machine"), `${note} ${provenance}`);
@@ -385,6 +439,7 @@ async function card() {
 
 try {
   await look();
+  await rings();
   await rattle();
   await demos();
   if (!option) await home();

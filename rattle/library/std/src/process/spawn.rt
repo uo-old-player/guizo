@@ -13,7 +13,9 @@
 //!
 //! 1. Before `fork`, the parent builds everything that the child needs: the candidates for the program's file, the
 //!    arguments and the environment as the tables that `execve` takes, the descriptors for the three streams, and a
-//!    pipe, closed on `execve`, that reports a failure.
+//!    pipe, closed on `execve`, that reports a failure. Each descriptor for a stream is above 2 and is this start's
+//!    own, a copy where the caller handed one over. So no `dup2` in the child overwrites one that is still to be
+//!    joined, also where two streams trade places, and the caller's stays with the `Command` for its next start.
 //! 2. The child runs `run_child`. It allocates nothing and takes no lock, since the parent's other threads are gone
 //!    from the copy and one of them may have held the allocator's lock at the moment of the `fork`. It resets
 //!    `SIGPIPE` and the mask of blocked signals, joins the streams (`dup2`), changes the directory, marks every other
@@ -266,7 +268,7 @@ struct Stream {
 
 #[partial]
 #[unconfined]
-fn stream_for(joined: Joined, reads: bool) -> io::Result<Stream> {
+fn stream_for(joined: &Joined, reads: bool) -> io::Result<Stream> {
     match joined {
         Joined::Inherit => Ok(Stream { child: None, parent: None }),
         Joined::Null => {
@@ -274,6 +276,9 @@ fn stream_for(joined: Joined, reads: bool) -> io::Result<Stream> {
             let file = OwnedFd::from_answer(linux::open(b"/dev/null\0", flags, 0))?;
             Ok(Stream { child: Some(above_two(file)?), parent: None })
         }
+        // Always a copy, which `try_clone` puts above 2 and closes on `execve`. Rust copies only one that is 0, 1
+        // or 2.
+        Joined::Handed(file) => Ok(Stream { child: Some(OwnedFd::from(file.try_clone()?)), parent: None }),
         Joined::Piped => {
             let (reader, writer) = make_pipe()?;
             if reads {
@@ -290,17 +295,19 @@ fn stream_for(joined: Joined, reads: bool) -> io::Result<Stream> {
 #[partial]
 #[unconfined]
 pub(crate) fn start(command: &Command, capture: bool) -> io::Result<Child> {
-    let input = match command.input {
+    let unset_input = if capture { Joined::Null } else { Joined::Inherit };
+    let unset_output = if capture { Joined::Piped } else { Joined::Inherit };
+    let input = match &command.input {
         Some(it) => it,
-        None => if capture { Joined::Null } else { Joined::Inherit },
+        None => &unset_input,
     };
-    let output = match command.output {
+    let output = match &command.output {
         Some(it) => it,
-        None => if capture { Joined::Piped } else { Joined::Inherit },
+        None => &unset_output,
     };
-    let errors = match command.errors {
+    let errors = match &command.errors {
         Some(it) => it,
-        None => if capture { Joined::Piped } else { Joined::Inherit },
+        None => &unset_output,
     };
 
     let pairs = environment_of(command);

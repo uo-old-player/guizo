@@ -1,0 +1,26 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/compiler/proving/proof-terms/README.md"
+kind = "modified"
+reason = "Correction pinned-copy-fields of guizo/registry/corrections.toml: the limits that are left."
+
+[[divergence]]
+paths = [
+  "rattle/compiler/proving/proof-terms/src/ownership/pin_fields.rt",
+  "rattle/compiler/proving/proof-terms/src/ownership/pins.rt",
+  "rattle/compiler/proving/proof-terms/src/ownership/unpin.rt",
+]
+kind = "modified"
+reason = "Correction pinned-copy-fields of guizo/registry/corrections.toml: a pinned `Copy` field can be overwritten."
+
+[[divergence]]
+paths = [
+  "rattle/compiler/proving/proof-terms/tests/examples/resources/pins/unpin/BUILD.bazel",
+  "rattle/compiler/proving/proof-terms/tests/examples/resources/pins/unpin/src/lib.rt",
+  "rattle/compiler/proving/proof-terms/tests/unsupported/borrows/src/lib.rt",
+  "rattle/logic/typing/tests/src/Pins.antt",
+]
+kind = "modified"
+reason = "Correction pinned-copy-fields of guizo/registry/corrections.toml: its tests."

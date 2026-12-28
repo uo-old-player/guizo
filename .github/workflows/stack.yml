@@ -43,9 +43,9 @@ jobs:
       - name: The sources are those of the origin
         shell: bash
         run: |
-          commit=$(sed -n 's/^COMMIT = "\(.*\)"$/\1/p' guizo/stack/take.py)
           git init -q "$RUNNER_TEMP/origin"
-          git -C "$RUNNER_TEMP/origin" fetch -q --depth 1 https://github.com/openrattleorg/rattle "$commit"
+          # One fetch for all of them: a second one can start while git still tidies up after the first.
+          python3 guizo/stack/take.py --commits | xargs git -C "$RUNNER_TEMP/origin" fetch -q --depth 1 https://github.com/openrattleorg/rattle
           python3 guizo/stack/take.py "$RUNNER_TEMP/origin" --check | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The published compiler
         id: toolchain

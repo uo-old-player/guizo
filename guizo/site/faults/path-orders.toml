@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "Two forms of a path or of an `OsStr` can be put in order, such as a `&Path` and a `PathBuf`. By zimkk."
+files = [
+  "rattle/compiler/typeck/src/checker/operators/comparisons.rt",
+  "rattle/library/std/proofs/Impls.antt",
+  "rattle/library/std/proofs/Impls/Hashes.antt",
+  "rattle/library/std/proofs/Impls/Orders.antt",
+  "rattle/library/std/specs/Lib.antt",
+  "rattle/library/std/specs/System.antt",
+  "rattle/library/std/specs/System/CowOsStr.antt",
+  "rattle/library/std/src/ffi.rt",
+  "rattle/library/std/src/ffi/cow.rt",
+  "rattle/library/std/src/lang/rust/mixed.rt",
+  "rattle/tests/library/paths/BUILD.bazel",
+  "rattle/tests/library/paths/orders.rs",
+  "rattle/tests/library/paths/orders.stdout",
+]

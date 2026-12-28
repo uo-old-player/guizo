@@ -1,0 +1,42 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+# Sees that each issue has a label. One that is left with none gets "needs sorting", and loses it when a person
+# gives it another. It reads the number of the issue and its labels, and nothing that somebody wrote in it.
+name: issue-labels
+
+on:
+  issues:
+    types: [opened, reopened, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: issue-labels-${{ github.event.issue.number }}
+
+jobs:
+  label:
+    # A label that is given matters only while the issue waits for one.
+    if: >-
+      github.event.action != 'labeled' ||
+      (github.event.label.name != 'needs sorting' && contains(github.event.issue.labels.*.name, 'needs sorting'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: One label at least, and "needs sorting" only when it is alone
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABELS: repos/${{ github.repository }}/issues/${{ github.event.issue.number }}/labels
+        run: |
+          # Who opens an issue by a program may give it its labels just after.
+          sleep 20
+          names=$(gh api "$LABELS" --jq '.[].name')
+          echo "The issue has: ${names:-no label}"
+          if [ -z "$names" ]; then
+            gh api -X POST "$LABELS" -f 'labels[]=needs sorting' --silent
+          elif [ "$names" != "needs sorting" ] && grep -qxF "needs sorting" <<< "$names"; then
+            gh api -X DELETE "$LABELS/needs%20sorting" --silent
+          fi

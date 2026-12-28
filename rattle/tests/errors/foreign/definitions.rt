@@ -5,7 +5,7 @@ extern "C" fn generic<T>(value: *const T) {}
 
 extern "C" fn text(text: String) {}
 
-extern "system" fn other() {}
+extern "stdcall" fn other() {}
 
 async extern "C" fn later() {}
 
@@ -20,3 +20,5 @@ trait Handler {
 }
 
 extern "C" fn main() {}
+
+// Modified by the Guizo project: correction c-enums of guizo/registry/corrections.toml.

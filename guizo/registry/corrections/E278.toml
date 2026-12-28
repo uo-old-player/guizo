@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "E278"
+fault = "Fault E278 of upstream's record (antt/docs/soundness-record.md:713)."
+unsound = true
+title = "An operator that a host lends too"
+anchor = "lent-operator"
+part = "The checker, for a program that hands it terms"
+base = "A program that uses the checker can lend a path, such as the name of an operator behind a type. Where a module had the same name, the operator in front of its arguments was the lent one, and between them it was the module's. So one name had two meanings by its place."
+here = "An operator between its arguments is refused there, and the message names both. Where a third module passes the type and the module on, it is still the module's."
+credit = "The correction and its tests are by Rishi Jindal, of the fork rattlelang/rattle."
+author = "Rishi Jindal"
+from = ["https://github.com/rattlelang/rattle/commit/eeeb66c477303ca5d4109782a7251df7d4f5ba21"]
+patch_ids = ["9d02d77db8bc7144323d26bdb71a5c513ce0a395"]
+changed = "The change of upstream's record stays outside."
+commit = "b3deebc94d9de06ee924268ff6756b6c4580173c"
+tests = "-p antt-elab --lib tests::entry::a_lent_path"
+fails = ["tests::entry::a_lent_path_and_a_modules_operator_are_not_told_apart_by_position"]

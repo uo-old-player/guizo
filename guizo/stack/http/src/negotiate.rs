@@ -2,7 +2,7 @@
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/http/src/negotiate.rs, commit
 // a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and nothing else changed.
+// Modified by the Guizo project: this note was added, and pull request 335, by saromanov, changed it.
 
 //! Content negotiation: `Accept`, `Accept-Encoding` and `Accept-Language`
 //! (RFC 9110 sections 12.4 and 12.5).
@@ -287,9 +287,11 @@ fn media_match(
     if !type_match || !subtype_match {
         return None;
     }
-    // Every parameter of the range must be present in the offer.
+    // Every parameter of the range must be present in the offer. The names of
+    // charsets have no case (RFC 9110 section 8.3.2); other values may have.
     for (name, value) in &element.params {
-        if !offer_params.iter().any(|(n, v)| n.eq_ignore_ascii_case(name) && v == value) {
+        let same = |v: &str| v == value || (name.eq_ignore_ascii_case("charset") && v.eq_ignore_ascii_case(value));
+        if !offer_params.iter().any(|(n, v)| n.eq_ignore_ascii_case(name) && same(v)) {
             return None;
         }
     }

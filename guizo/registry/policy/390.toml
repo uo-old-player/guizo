@@ -1,0 +1,11 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/syntax/expand/src/fragment.rt",
+  "rattle/tests/language/macros/statement_fragments/main.rt",
+  "rattle/tests/language/macros/statement_fragments/main.stdout",
+]
+kind = "modified"
+reason = "Correction 312 of guizo/registry/corrections.toml: a statement that a macro reads as `$s:stmt` may be a `let` whose pattern starts with `..=`."

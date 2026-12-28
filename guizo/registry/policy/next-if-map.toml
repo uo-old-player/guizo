@@ -1,0 +1,15 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/library/core/tests/seconds/src/lib.rt",
+  "rattle/library/std/tests/iterators/src/main.rt",
+  "rattle/library/third_party/rust/core/specs/Traits/Iterator.antt",
+  "rattle/library/third_party/rust/core/src/iter/order.rt",
+  "rattle/library/third_party/rust/core/src/time.rt",
+  "rattle/tests/library/iterators/methods.rt",
+  "rattle/tests/library/iterators/methods.stdout",
+]
+kind = "modified"
+reason = "By zimkk, in a fork of Rattle (zimkk/rattle, commit 33581ce1186ad4988638a31547c87dd5855b3d24): next_if_map, next_if_map_mut and from_nanos_u128."

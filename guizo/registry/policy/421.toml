@@ -1,0 +1,12 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "antt/mathlib/tools/reach.py"
+kind = "modified"
+reason = "Pull request 421 of this repository, by Ranpeng0615, who first proposed it upstream as pull request 1537: the tool that copies the part of mathlib which a project uses keeps the modules below one that is imported through package.mathlib."
+
+[[divergence]]
+path = "antt/mathlib/tools/test_reach.py"
+kind = "added"
+reason = "Pull request 421 of this repository, by Ranpeng0615, who first proposed it upstream as pull request 1537: the tool that copies the part of mathlib which a project uses keeps the modules below one that is imported through package.mathlib."

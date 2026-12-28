@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by the Guizo project: the corrections of Onyx Box, from OnyxBoxApp/rattle.
 
 import Lean
 open Lean Meta
@@ -22,7 +23,8 @@ The translator reads that file (src/env.rs has the format). run.sh builds this p
 @[extern "d_name"] opaque dName (n : @& Name) : BaseIO UInt32
 @[extern "d_need"] opaque dNeed (n : @& Name) : BaseIO UInt32
 @[extern "d_next"] opaque dNext (u : Unit) : BaseIO Name
-@[extern "d_begin"] opaque dBegin (n : @& Name) (module : UInt32) (first : @& Name) (proof : Bool) : BaseIO Unit
+@[extern "d_begin"] opaque dBegin (n : @& Name) (module : UInt32) (first : @& Name) : BaseIO Unit
+@[extern "d_proof"] opaque dProof (proof : Bool) : BaseIO Unit
 @[extern "d_end"] opaque dEnd (u : Unit) : BaseIO Unit
 @[extern "d_link"] opaque dLink (a b : @& Name) : BaseIO Unit
 @[extern "d_word"] opaque dWord (x : UInt32) : BaseIO Unit
@@ -97,9 +99,11 @@ def emit (cs : Consts) (m : Marks) (n : Name) : IO Unit := do
     | .recInfo v => v.all.head!
     | .ctorInfo v => match cs[v.induct]? with | some (.inductInfo w, _) => w.all.head! | _ => n
     | _ => n
-  dBegin n mod.toUInt32 first (c.isTheorem || n == ``autoParam)
+  dBegin n mod.toUInt32 first
+  dProof (n == ``autoParam)
   discard <| dNeed first
   ident n; num mod; idents c.levelParams; dWord (← dTerm c.type)
+  dProof (c.isTheorem || n == ``autoParam)
   let prj := m.projections[n]?; let rng := m.ranges[n]?; let str := m.structural[n]?
   let red := match m.reducibility.getD n .semireducible with
     | .reducible => 0 | .instanceReducible => 1 | .implicitReducible => 2 | .semireducible => 3 | .irreducible => 4

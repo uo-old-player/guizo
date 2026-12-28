@@ -1,0 +1,9 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "The report of the zlib benchmark printed `NaN` for the range of a lead when only one download counted, and it prints the lead alone now. The page of x86-run names the two options that its check has. bhavaygrg brought both from upstream pull request 1699, in [pull request 416](https://github.com/cfigueiroa/guizo/pull/416)."
+files = [
+  "rattle/examples/zlib/benchmark/report.js",
+  "x86-model/x86-run/README.md",
+]

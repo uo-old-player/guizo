@@ -1,0 +1,13 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "The integers have `wrapping_div_euclid`, `wrapping_rem_euclid`, `overflowing_div_euclid` and `overflowing_rem_euclid`. By zimkk."
+files = [
+  "rattle/library/core/tests/numbers/signed/src/lib.rt",
+  "rattle/library/core/tests/numbers/unsigned/src/main.rt",
+  "rattle/library/third_party/rust/core/src/num/signed/dividing.rt",
+  "rattle/library/third_party/rust/core/src/num/unsigned/dividing.rt",
+  "rattle/tests/library/integers/euclid.rt",
+  "rattle/tests/library/integers/euclid.stdout",
+]

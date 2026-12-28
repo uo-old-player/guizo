@@ -19,9 +19,9 @@ from pathlib import Path
 from types import ModuleType
 
 from . import (advisories, before_push, bootstrap_record, checkout, citations, compiler_corrections, corrections, everyday, features, figures,
-               follow, identity, mutation_gate, original_tests, outside_tests, ports, programs_record, provenance, recheck_record,
-               records, registry, same_answers, same_digests, same_facts, same_limits, same_lines, sbom, scan, toolchain, upstream_tests, watch,
-               windows_paths)
+               follow, identity, lists, mutation_gate, original_tests, outside_tests, ports, programs_record, provenance, recheck_record,
+               records, registry, same_answers, same_digests, same_facts, same_limits, same_lines, sbom, scan, tables, toolchain, upstream_tests, watch,
+               weakened, windows_paths)
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -37,16 +37,26 @@ def _fail(title: str, problems: list[str]) -> int:
 
 
 def _tracked(root: Path, prefixes: list[str], worktree: bool) -> list[str]:
-    """The files under the given paths: tracked ones, and with `worktree` also the new ones."""
+    """The files under the given paths, or all without any: tracked ones, and with `worktree` also the new ones.
+
+    git gets no path here: the policy names more of them than a command line of Windows can hold.
+    """
     command = ["git", "-C", str(root), "ls-files", "-z", "--cached"]
     if worktree:
         command += ["--others", "--exclude-standard"]
-    done = subprocess.run([*command, "--", *prefixes], capture_output=True, check=True)
-    return sorted({name for name in done.stdout.decode("utf-8", "replace").split("\0") if name})
+    done = subprocess.run(command, capture_output=True, check=True)
+    names = {name for name in done.stdout.decode("utf-8", "replace").split("\0") if name}
+    whole = {prefix.rstrip("/") for prefix in prefixes}
+    return sorted(name for name in names if not whole or name in whole or not whole.isdisjoint(_folders(name)))
+
+
+def _folders(name: str) -> list[str]:
+    parts = name.split("/")
+    return ["/".join(parts[:end]) for end in range(1, len(parts))]
 
 
 def _policy_document(path: Path) -> dict:
-    return tomllib.loads(path.read_text(encoding="utf-8"))
+    return lists.read(path)
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -77,6 +87,7 @@ def cmd_registry_check(args: argparse.Namespace) -> int:
         taken = corrections.load(args.root)
         policy = _policy_document(args.root / args.policy)
         errors = corrections.check(args.root, taken, provenance.reasons_of(policy), policy["base_commit"])
+        errors += corrections.lost_targets(args.root, taken)
     except (OSError, ValueError) as error:
         taken, errors = [], [str(error)]
     code |= _fail(f"corrections {corrections.REGISTRY}", errors)
@@ -93,8 +104,9 @@ def cmd_registry_check(args: argparse.Namespace) -> int:
 
 def cmd_corrections(args: argparse.Namespace) -> int:
     try:
-        part = corrections.part_of(corrections.asked_of(corrections.load(args.root), corrections.CARGO), args.part)
-        results = corrections.measure(args.root, part, args.out, limit=args.limit)
+        registry = corrections.asked_of(corrections.load(args.root), corrections.CARGO)
+        part = corrections.part_of(registry, args.part)
+        results = corrections.measure(args.root, part, args.out, registry=registry, limit=args.limit)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         return _fail("corrections", [str(error)])
 
@@ -113,6 +125,17 @@ def cmd_corrections(args: argparse.Namespace) -> int:
     if args.markdown:
         Path(args.markdown).write_text(corrections.markdown(results), encoding="utf-8", newline="\n")
     return _fail("corrections", [f"{it['id']}: {problem}" for it in results for problem in it["problems"]])
+
+
+def cmd_corrections_news(args: argparse.Namespace) -> int:
+    try:
+        found = corrections.news(args.root, args.base, args.asks)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        return _fail("corrections-news", [str(error)])
+    for it in found:
+        print(f"not as in {args.base}: {it}", file=sys.stderr)
+    print(f"news={len(found)}")
+    return 0
 
 
 def cmd_corrections_record(args: argparse.Namespace) -> int:
@@ -164,9 +187,10 @@ def _owned_files(args: argparse.Namespace) -> list[str]:
     return [name for name in names if (args.root / name).is_file()]
 
 
-def _git_log(root: Path, *arguments: str) -> str:
-    command = ["git", "-C", str(root), "log", *arguments]
-    return subprocess.run(command, capture_output=True, check=True).stdout.decode("utf-8", "replace")
+def _git_log(root: Path, *arguments: str, paths: tuple[str, ...] = ()) -> str:
+    command = ["git", "-C", str(root), "log", "--stdin", *arguments]
+    given = "".join(f"{line}\n" for line in ("--", *paths)).encode()
+    return subprocess.run(command, input=given, capture_output=True, check=True).stdout.decode("utf-8", "replace")
 
 
 def _git_blob(root: Path, commit: str, path: str) -> bytes:
@@ -181,8 +205,8 @@ def _leak_scan_of_commits(args: argparse.Namespace, document: dict) -> int:
     if not base:
         return _fail("leak scan of commits", ["the policy has no base_commit, and --base was not given"])
     try:
-        changes = _git_log(args.root, *scan.LOG_OPTIONS, f"{base}..{args.head}", "--", *_owned_prefixes(document))
-        messages = _git_log(args.root, *scan.MESSAGE_OPTIONS, f"{base}..{args.head}", "--")
+        changes = _git_log(args.root, *scan.LOG_OPTIONS, f"{base}..{args.head}", paths=tuple(_owned_prefixes(document)))
+        messages = _git_log(args.root, *scan.MESSAGE_OPTIONS, f"{base}..{args.head}")
     except subprocess.CalledProcessError as error:
         return _fail("leak scan of commits", [f"git log failed: {error.stderr.decode('utf-8', 'replace').strip()}"])
     found = scan.scan_commits(changes, domains, lambda commit, path: _git_blob(args.root, commit, path)) + scan.scan_messages(messages, domains)
@@ -203,10 +227,17 @@ def cmd_leak_scan(args: argparse.Namespace) -> int:
     if args.commits:
         return _leak_scan_of_commits(args, document)
     domains = document.get("allowed_email_domains", [])
+    owned = tuple(document.get("owned", []))
     findings: list[str] = []
     names = _owned_files(args)
     for name in names:
-        findings += scan.scan_file(name, (args.root / name).read_bytes(), domains)
+        data = (args.root / name).read_bytes()
+        found = scan.scan_file(name, data, domains)
+        if found and b"\0" not in data and not provenance.is_owned(name, owned):
+            # A file of the base that the fork changed: what the base already said is not the fork's to take out.
+            base = _git_blob(args.root, document.get("base_commit", ""), name)
+            found = scan.scan_file(name, scan.without_lines_of(data, base), domains)
+        findings += found
     code = _fail("leak scan", findings)
     if code == 0:
         print(f"  {len(names)} file(s) scanned")
@@ -250,6 +281,12 @@ def cmd_refresh(args: argparse.Namespace) -> int:
     return _fail("docs numbers", figures.problems(args.root, figures.load(args.root)))
 
 
+def cmd_changelog(args: argparse.Namespace) -> int:
+    taken = lists.fold(args.root)
+    print("\n".join(taken) if taken else f"{lists.CHANGES} has nothing to move")
+    return 0
+
+
 def cmd_newest(args: argparse.Namespace) -> int:
     name, record = records.newest(args.root, args.kind, args.has)
     print(record["run"]["databaseId"] if args.run_number else f"{records.FOLDER}/{name}")
@@ -258,13 +295,20 @@ def cmd_newest(args: argparse.Namespace) -> int:
 
 def cmd_docs_check(args: argparse.Namespace) -> int:
     findings: list[str] = []
+    wide: list[str] = []
     names = [name for name in _owned_files(args) if name.endswith(".md")]
+    # A page of Rattle that the fork corrected keeps its form, so that it still compares with the page it came from.
+    changed = [item for item in _policy_document(args.root / args.policy).get("divergence", []) if item.get("kind") == "modified"]
+    of_rattle = {path for item in changed for path in provenance.paths_of(item)}
     for name in names:
         text = (args.root / name).read_text(encoding="utf-8", errors="replace")
         findings += scan.broken_links(name, text, lambda target: (args.root / target).exists())
+        if name not in of_rattle:
+            wide += tables.too_wide(name, text)
     code = _fail("docs links", findings)
     if code == 0:
         print(f"  {len(names)} Markdown file(s) checked")
+    code |= _fail("docs tables", wide)
     code |= _fail("docs numbers", figures.problems(args.root, figures.load(args.root)))
     behind = sorted(_written().behind(args.root))
     return code | _fail("docs pages", [f"{name} fell behind: python3 guizo/tools/run.py refresh writes it again" for name in behind])
@@ -660,6 +704,10 @@ def cmd_everyday(args: argparse.Namespace) -> int:
     return _fail("everyday programs", [f"{it.name}: {problem}" for it, _, problems in answers for problem in problems])
 
 
+def cmd_weakened(args: argparse.Namespace) -> int:
+    return weakened.main([args.base, args.head], str(args.root))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="guizo-tools", description=__doc__)
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="repository root")
@@ -690,6 +738,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("--markdown", help="write the results as a table here")
     sub.add_argument("--limit", type=int, default=1800, help="the seconds that one run of cargo may take")
     sub.set_defaults(run=cmd_corrections)
+
+    sub = commands.add_parser("corrections-news", help="say whether a run of the corrections would look at anything that BASE does not have")
+    sub.add_argument("--asks", choices=[corrections.CARGO, corrections.BAZEL], required=True, help="who runs the tests")
+    sub.add_argument("--base", required=True, help="a commit, such as origin/main")
+    sub.set_defaults(run=cmd_corrections_news)
 
     sub = commands.add_parser("corrections-record", help="put the parts of a run of the corrections into one record")
     sub.add_argument("part", nargs="+", type=Path, help="the part.json of one part")
@@ -725,13 +778,16 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("--base", help="the commit to start after; by default the base commit of the policy")
     sub.set_defaults(run=cmd_identity_check)
 
-    sub = commands.add_parser("docs-check", help="check the relative links of the project's Markdown files, and the numbers "
-                                                 "that pages repeat")
+    sub = commands.add_parser("docs-check", help="check the relative links of the project's Markdown files, the width "
+                                                 "of their tables, and the numbers that pages repeat")
     with_policy(sub)
     sub.set_defaults(run=cmd_docs_check)
 
     sub = commands.add_parser("refresh", help="write the pages again that say what other files of the repository say first")
     sub.set_defaults(run=cmd_refresh)
+
+    sub = commands.add_parser("changelog", help=f"move what {lists.CHANGES} has into {lists.CHANGELOG}, for a new version")
+    sub.set_defaults(run=cmd_changelog)
 
     sub = commands.add_parser("newest", help="name the last record of a kind, or the run that it is of")
     sub.add_argument("kind", help="the kind, such as antt-suite")
@@ -919,6 +975,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("--write", action="store_true", help="build the program with rustc, and write what it prints into its expected.txt")
     sub.add_argument("--markdown", type=Path, help="add a table of the answers to this file")
     sub.set_defaults(run=cmd_everyday)
+
+    sub = commands.add_parser("weakened", help="list what a change does that can make a proof or a test say less")
+    sub.add_argument("base", help="the commit before the change")
+    sub.add_argument("head", help="the commit with the change")
+    sub.set_defaults(run=cmd_weakened)
 
     args = parser.parse_args(argv)
     args.root = args.root.resolve()

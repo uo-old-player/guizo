@@ -1,0 +1,12 @@
+output to a file: Some(0) "to a file\n"
+output: "" "err\n" "out\n"
+input from a file: "from a file\n" ""
+twice: "line\nline\n"
+one file for both: "one\ntwo\nthree\n"
+trade places: Some(0) "err\n" "out\n"
+lowest: "descriptor 0: Some(0)\n" "from descriptor 0\n"
+from a child: "through\nmore\n" Some(0)
+from its error: "to the error\n" Some(0)
+into a child: Some(0) "into the input\n"
+missing: true true
+descriptors kept: true

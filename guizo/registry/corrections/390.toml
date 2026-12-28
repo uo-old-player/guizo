@@ -1,0 +1,19 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "312"
+fault = "Upstream issue 282, and upstream pull request 312."
+title = "A statement that a macro could not read"
+anchor = "macro-let-range"
+part = "The compiler, where a macro reads its input"
+base = "A macro can ask for a statement with `$s:stmt`. It refused `let ..=1 = 2`, whose pattern starts with `..=`, and said that a macro cannot handle these tokens yet. Rust takes it."
+here = "The macro takes it."
+credit = "The correction and its test are by sachinsharma3191, who brought them here from upstream pull request 312."
+author = "sachinsharma3191"
+from = ["https://github.com/anthropics/rattle/commit/6bce05d225657631b2f1f69d24e20de6182bd099"]
+patch_ids = ["2b620c352fd643edcf46f5999d7030ee06032a9d"]
+commit = "6bce05d225657631b2f1f69d24e20de6182bd099"
+asks = "bazel"
+tests = "//tests/language/macros/statement_fragments:statement_fragments_test"
+fails = ["//tests/language/macros/statement_fragments:statement_fragments_test a macro can't handle these tokens yet"]

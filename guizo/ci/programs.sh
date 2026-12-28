@@ -191,6 +191,9 @@ after_the_proof() {
   step vectors bazel test --disk_cache="$cache" --test_output=all //sha256:vectors ||
     fail "a test of the library sha256 failed"
   told "$out/vectors.out"
+  step version-tests bazel test --disk_cache="$cache" --test_output=errors //versions:versions_test ||
+    fail "a test of the library versions failed"
+  told "$out/version-tests.out"
   # The program in Rust is only here to compare. Cargo.lock has the digest of each crate that it takes.
   step sysinfo cargo build --release --locked --manifest-path "$programs/report_host/original/Cargo.toml" \
     --target-dir "$work/sysinfo" || fail "the program that asks sysinfo was not built"

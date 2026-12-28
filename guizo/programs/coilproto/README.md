@@ -2,14 +2,14 @@
 
 This library reads and writes the wire format of Protocol Buffers. It was written and proved in Rattle by another project. It is here as it was there, and [postcard](../postcard/README.md) uses its numbers: both formats write a number as the same varint, 7 bits in each byte, the lowest first.
 
-| | |
-|---|---|
-| Origin | [iluebbe/coilproto](https://github.com/iluebbe/coilproto) |
-| Commit | `d060e380b7cb191b413326cb5909b7e6d1b017b1` |
-| Licence | Apache-2.0, with the origin's own [LICENSE](LICENSE). Its NOTICE says: Copyright 2026 the coilproto authors. |
-| What was taken | The whole folder `coilproto` of the origin: `src`, `specs`, `proofs` and `BUILD.bazel`. Its command line program, its scripts and its tests in Python were left there. |
-| What was changed | Each file starts with a note that says where it came from. Without the note, each one has the bytes of the origin (VERIFIED, by a script that compared all 22 files). |
-| What was added | This page |
+<!-- A list, because a table of these cells is wider than the page. -->
+
+- **Origin**<br>[iluebbe/coilproto](https://github.com/iluebbe/coilproto)
+- **Commit**<br>`d060e380b7cb191b413326cb5909b7e6d1b017b1`
+- **Licence**<br>Apache-2.0, with the origin's own [LICENSE](LICENSE). Its NOTICE says: Copyright 2026 the coilproto authors.
+- **What was taken**<br>The whole folder `coilproto` of the origin: `src`, `specs`, `proofs` and `BUILD.bazel`. Its command line program, its scripts and its tests in Python were left there.
+- **What was changed**<br>Each file starts with a note that says where it came from. Without the note, each one has the bytes of the origin (VERIFIED, by a script that compared all 22 files).
+- **What was added**<br>This page
 
 ## What is proved
 

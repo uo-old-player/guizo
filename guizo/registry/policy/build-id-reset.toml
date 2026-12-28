@@ -1,0 +1,40 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/backend/link/BUILD.bazel",
+  "rattle/compiler/backend/link/src/elf.rt",
+  "rattle/compiler/backend/link/src/elf/build_id.rt",
+  "rattle/compiler/backend/link/src/relink.rt",
+  "rattle/compiler/backend/link/src/relink/image.rt",
+]
+kind = "modified"
+reason = "Correction build-id-reset of guizo/registry/corrections.toml: the build id is made with a hash that no value resets."
+
+[[divergence]]
+paths = [
+  "rattle/compiler/backend/link/lemmas/BuildId.antt",
+  "rattle/compiler/backend/link/specs/Internal/BuildId.antt",
+]
+kind = "added"
+reason = "Correction build-id-reset of guizo/registry/corrections.toml: the proofs that go with it."
+
+[[divergence]]
+paths = [
+  "rattle/compiler/backend/link/proofs/Answers/Elf/BuildId.antt",
+  "rattle/compiler/backend/link/proofs/Answers/Relink/Image.antt",
+  "rattle/compiler/backend/link/proofs/Invariants/Relink/Image.antt",
+  "rattle/compiler/backend/link/specs/Internal.antt",
+  "rattle/compiler/backend/link/specs/Lemmas.antt",
+]
+kind = "modified"
+reason = "Correction build-id-reset of guizo/registry/corrections.toml: the proofs that go with it."
+
+[[divergence]]
+paths = [
+  "rattle/compiler/backend/link/tests/src/file.rt",
+  "rattle/compiler/backend/link/tests/src/relink.rt",
+]
+kind = "modified"
+reason = "Correction build-id-reset of guizo/registry/corrections.toml: its tests."

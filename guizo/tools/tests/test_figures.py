@@ -70,6 +70,10 @@ class FiguresTest(unittest.TestCase):
             with self.subTest(figure):
                 self.assertEqual(figures.value(self.root, figure), number)
 
+    def test_a_list_is_counted_with_the_files_of_its_folder(self) -> None:
+        self.write("list/368.toml", '[[change]]\nkind = "added"\n')
+        self.assertEqual(figures.value(self.root, COUNTED), 4)
+
     def test_the_numbers_of_several_places_are_added(self) -> None:
         places = [{"file": "list.toml", "at": "change"}, {"file": "list.toml", "at": "change", "where": {"kind": "added"}}]
         self.assertEqual(figures.value(self.root, {"name": "all", "places": places}), 4)
@@ -169,7 +173,7 @@ class FiguresTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[3]
         page = (root / "guizo/docs/KNOWN_LIMITATIONS.md").read_text(encoding="utf-8")
         [row] = [line for line in page.splitlines() if "ways to a false statement that upstream's record lists are open here" in line]
-        named = re.findall(r"\b[A-Z]\d+\b", row.split("|")[1])
+        named = re.findall(r"\b[A-Z]\d+\b", row.split("<br>")[0])
         self.assertEqual(sorted(named), sorted(corrections.open_ways(root)))
 
 

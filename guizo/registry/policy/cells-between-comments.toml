@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/proving/prover/src/constants/scalars.rt",
+  "rattle/compiler/proving/prover/src/theorem/misread.rt",
+]
+kind = "modified"
+reason = "Correction cells-between-comments of guizo/registry/corrections.toml: comments of a contract are read as the logic reads them."
+
+[[divergence]]
+path = "rattle/tests/programs/BUILD.bazel"
+kind = "modified"
+reason = "Correction cells-between-comments of guizo/registry/corrections.toml: its test."
+
+[[divergence]]
+path = "rattle/tests/programs/between_comments.sh"
+kind = "added"
+reason = "Correction cells-between-comments of guizo/registry/corrections.toml: its test."

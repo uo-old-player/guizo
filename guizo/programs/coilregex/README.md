@@ -2,14 +2,14 @@
 
 This library finds the first match of a regular expression in a text, and its longest end. It was written and proved in Rattle by another project. It is here as it was there, and [`print_matching_lines`](../print_matching_lines/README.md) uses it.
 
-| | |
-|---|---|
-| Origin | [iluebbe/coilregex](https://github.com/iluebbe/coilregex) |
-| Commit | `5699f986b129d503f6bdb610dc2fe2850ac99053` |
-| Licence | Apache-2.0, with the origin's own [LICENSE](LICENSE). Its NOTICE says: Copyright 2026 the coilregex authors. |
-| What was taken | The whole folder `coilregex` of the origin: `src`, `specs`, `proofs` and `BUILD.bazel`. Its command line program, its scripts and its other tests were left there. |
-| What was changed | Each file starts with a note that says where it came from. Without the note, each one has the bytes of the origin (VERIFIED, by a script that compared all 24 files). |
-| What was added | This page |
+<!-- A list, because a table of these cells is wider than the page. -->
+
+- **Origin**<br>[iluebbe/coilregex](https://github.com/iluebbe/coilregex)
+- **Commit**<br>`5699f986b129d503f6bdb610dc2fe2850ac99053`
+- **Licence**<br>Apache-2.0, with the origin's own [LICENSE](LICENSE). Its NOTICE says: Copyright 2026 the coilregex authors.
+- **What was taken**<br>The whole folder `coilregex` of the origin: `src`, `specs`, `proofs` and `BUILD.bazel`. Its command line program, its scripts and its other tests were left there.
+- **What was changed**<br>Each file starts with a note that says where it came from. Without the note, each one has the bytes of the origin (VERIFIED, by a script that compared all 24 files).
+- **What was added**<br>This page
 
 ## What is proved
 

@@ -265,6 +265,8 @@ ask nothing 2 '`guizo check` writes no program' check -o "$work/program" "$split
 ask nothing 2 'takes the folder to make' new
 ask nothing 0 "Try: guizo run --proved $work/own/change" new "$work/own/change"
 if diff -r "$kit/new" "$work/own/change"; then ok "a new program is the one of the toolchain"; else bad "a new program is not the one of the toolchain"; fi
+ask nothing 2 'a crate of the library is called std: give the folder another name' new "$work/own/std"
+if [ -e "$work/own/std" ]; then bad "\`guizo new\` made a folder that it refused"; else ok "a name that is refused leaves no folder"; fi
 echo mine > "$work/own/change/src/main.rt"
 ask nothing 2 'there is something at' new "$work/own/change"
 if [ "$(cat "$work/own/change/src/main.rt")" = mine ]; then ok "a program that is there stays"; else bad "\`guizo new\` wrote over a program"; fi
@@ -440,6 +442,8 @@ for missing in avx2 movbe; do
 done
 echo "flags : fpu abm avx avx2 bmi1 bmi2 f16c fma movbe sse4_2" > "$work/cpuinfo"
 export GUIZO_ARCHIVE=$work/$name.tar.gz
+GUIZO_ARCHIVE=$work/none.tar.gz install 1 "guizo: $work/none.tar.gz is not a file. Nothing was installed."
+if grep -q sha256 "$work/log"; then bad "the sum of an archive that is not there was taken"; else ok "no sum is taken of an archive that is not there"; fi
 GUIZO_SHA256=$(printf '%064d' 1) install 1 'Nothing was installed.'
 if [ -e "$work/home" ]; then bad "an archive with another sum was installed"; else ok "an archive with another sum is not installed"; fi
 install 0 "Guizo is in $work/home."

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: correction c-enums of guizo/registry/corrections.toml.
 
 //! `extern "C" fn`, and the attribute that exports one.
 
@@ -58,9 +59,10 @@ pub(super) fn with_abi<'s>(
     Ok(signature)
 }
 
+/// On x86-64 Linux, `"system"` is C's ABI.
 pub(crate) fn check_abi(abi: LiteralToken<'_>) -> Outcome<()> {
     match abi.value() {
-        Ok(Literal::String("C")) => Ok(()),
+        Ok(Literal::String("C" | "system")) => Ok(()),
         _ => Err((abi.span(), Error::Unsupported(Feature::FunctionAbi))),
     }
 }

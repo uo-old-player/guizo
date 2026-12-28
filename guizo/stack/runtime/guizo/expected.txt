@@ -1,0 +1,7 @@
+a task waited for a signal while another served a socket
+a program gave its status and both outputs
+a program that never ends was gone after the limit
+a program that writes without end was stopped at the limit
+ten programs that sleep for a second ended together
+a megabyte went through the pipes of a child
+a child that was dropped is gone

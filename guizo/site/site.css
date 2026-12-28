@@ -93,6 +93,7 @@ button, input { font: inherit; color: inherit; }
 .act { position: relative; isolation: isolate; display: inline-block; padding: 0.62em 1.15em 0.66em; border: 0; background: none; color: var(--paper); font-weight: 700; line-height: 1.2; text-decoration: none; cursor: pointer; }
 .act::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--act, var(--text)); clip-path: polygon(0.6% 6%, 34% 0, 71% 5%, 99.4% 1%, 100% 93%, 62% 100%, 27% 95%, 0 99%); transition: clip-path 140ms ease-out; }
 .act:hover::before { clip-path: polygon(0 0, 34% 3%, 71% 0, 100% 5%, 99.2% 100%, 62% 95%, 27% 100%, 0.8% 94%); }
+.act:focus-visible { outline-color: var(--act, var(--text)); }
 .act:disabled { opacity: 0.5; cursor: default; }
 .cover .act { --act: var(--print); }
 a.plain { font-weight: 600; }
@@ -230,6 +231,7 @@ main > .demo { padding-top: clamp(2.4rem, 5vw, 4.2rem); }
 .byte { min-width: 1.85rem; padding: 0.2rem 0; border: 2px solid currentColor; background: var(--leaf); color: var(--text); border-color: var(--print); font: 0.84rem/1.35 var(--code); cursor: pointer; }
 .byte.size { background: none; color: inherit; }
 .byte[aria-pressed="true"] { background: var(--print); color: var(--paper); text-decoration: line-through; }
+.byte[aria-pressed="true"]:focus-visible { outline-color: var(--print); }
 ol.lines { min-height: 7.4rem; font: 0.8rem/1.55 var(--code); overflow-wrap: anywhere; }
 ol.lines li { padding: 0.15rem 0 0.15rem 0.7rem; border-left: 3px solid currentColor; }
 ol.lines li + li { margin-top: 0.3rem; }
@@ -258,6 +260,13 @@ ol.lines .bad { background: var(--print); color: var(--paper); }
 .bars span { font-size: 0.93rem; }
 .bars td > span { color: var(--quiet); }
 .bars:has([value="1"]:checked) [data-bars="2"], .bars:has([value="2"]:checked) [data-bars="1"] { display: none; }
+
+.sizes > p { max-width: 44rem; }
+.sizes table { width: 100%; max-width: 60rem; margin: 1.4rem 0; border-collapse: collapse; }
+.sizes th, .sizes td { padding: 0.5rem 0.6rem 0.5rem 0; border-bottom: 2px solid currentColor; text-align: left; vertical-align: top; }
+.sizes tbody th { width: 55%; font-weight: 400; }
+.sizes td:nth-child(n+3), .sizes thead th:nth-child(n+3) { padding-right: 0; padding-left: 0.5rem; text-align: right; }
+.sizes tbody tr:last-child > * { border-bottom: 0; font-weight: 600; }
 
 .version { max-width: 52rem; padding-top: 2.6rem; scroll-margin-top: 0; }
 .version:first-child { padding-top: 0; }
@@ -350,6 +359,7 @@ kbd { margin-left: 0.4rem; font-size: 0.78rem; opacity: 0.75; }
 .field { position: relative; min-width: 0; min-height: 0; }
 .field textarea, .paint { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0; padding: 0.9rem 1rem 0.9rem 0.35rem; font: inherit; letter-spacing: 0; tab-size: 2; white-space: pre; overflow-wrap: normal; }
 .field textarea { resize: none; outline-offset: -3px; background: none; color: transparent; caret-color: var(--text); overflow: auto; scrollbar-width: thin; }
+.field textarea:focus-visible { outline-color: var(--text); }
 .field textarea::selection { color: transparent; background: color-mix(in oklab, var(--tint) 60%, transparent); }
 .field textarea::placeholder { color: var(--quiet); }
 /* (more room at the end than the textarea has, so that its scroll position always exists here too) */
@@ -402,7 +412,7 @@ button.place:hover { background: var(--wash); }
 .messages[data-raw] > .raw { display: block; }
 .messages > button { margin-top: 0.5rem; font: 600 0.88rem/1.4 Archivo, sans-serif; }
 
-main:empty + .foot { padding-top: 2.2rem; }
+.edge + .foot { padding-top: 2.2rem; }
 .foot { padding: 0 var(--side) 3rem; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem var(--gap); font-size: 0.93rem; color: var(--quiet); }
 
 /* The rattle shakes: a short time, and quickly, as the animal does it. It turns about its root, which is the origin of the group. */

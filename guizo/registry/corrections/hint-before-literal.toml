@@ -1,0 +1,19 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "hint-before-literal"
+fault = "The commit that corrected it in the fork of zimkk (zimkk/rattle e5977f36dc6887d2a223185f783cd13d9fea23ce). No item of a tracker is known."
+title = "A hint before a letter"
+anchor = "hint-before-literal"
+part = "The compiler, where it reads a source file"
+base = "A hint such as `#[allow(unused)]` before a pattern like `'a'` was an error of syntax, though Rust takes it. Three forms that stand in the wrong place, such as an `async extern` function in a body, got an error about something else."
+here = "The hint is taken, and each of the three forms gets an error that says what is wrong."
+credit = "The correction, its proofs and its tests are by zimkk, in a fork of Rattle."
+author = "zimkk"
+from = ["https://github.com/zimkk/rattle/commit/e5977f36dc6887d2a223185f783cd13d9fea23ce"]
+patch_ids = ["9cdd6e57f6167157b5909fb0c1e9f54d5fd7e763"]
+commit = "fc2c8fffe6000f8fcd9108aa3248023893c69244"
+asks = "bazel"
+tests = "//compiler/syntax/tests:syntax_tests_run //tests/errors:messages/misplaced_test //tests/errors:messages/misplaced_ghost_test //tests/language/lexical:lexical_test"
+fails = ["//compiler/syntax/tests:syntax_tests_run a_hint_can_stand_before_a_literal", "//tests/errors:messages/misplaced_test error: expected another", "//tests/errors:messages/misplaced_ghost_test error: expected a", "//tests/language/lexical:lexical_test error"]

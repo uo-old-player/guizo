@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see guizo/registry/policy/next-if-map.toml.
 
 //! Total callers that compare spans of time, or convert them from floats.
 
@@ -21,6 +22,12 @@ pub fn is_same(nanos: u64) -> bool
     ensures { result ≡ true }
 {
     Duration::from_nanos(nanos) == Duration::from_nanos(nanos)
+}
+
+pub fn from_wide(secs: u64) -> u128
+    ensures { result ≡ secs * 10 ^ 9 }
+{
+    Duration::from_nanos_u128(secs as u128 * 1_000_000_000).as_nanos()
 }
 
 pub fn left(now: Duration, deadline: Duration) -> u128

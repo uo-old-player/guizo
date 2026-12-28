@@ -4,24 +4,90 @@ Changes of the Guizo fork. The base, Rattle, has no changelog and no release. Th
 
 ## Unreleased
 
+What came in after v0.1.0-alpha.7 stands in [guizo/changes](guizo/changes), a file for each change, and moves here with the next version.
+
+## 0.1.0-alpha.7, of 2026-12-28
+
+The seventh compiler to download, with 23 more corrections, 97 in all. Bindings to C can say `repr(C)` on an enum and `extern "system"`.
+
 ### Added
 
+- A program says how `rustc` looks up a method on a tuple of 13 fields, where Rattle answers otherwise. It has the mark `manual` until the two agree. By JAOUADERRADI, in [pull request 340](https://github.com/cfigueiroa/guizo/pull/340).
+- The compiler takes `#[repr(C)]` on an enum without fields, and `extern "system"`, which bindings to C use. By zimkk, in [pull request 318](https://github.com/cfigueiroa/guizo/pull/318).
 - Scripts that check a program you downloaded, with its proof, against a promise that you choose. They use the checker AnTT and not the compiler that made the program. [The page](rattle/bootstrap/recheck/DOWNLOADS.md) says how, and what it does not show. They work from a checkout, for programs published with their proof, and there is none here yet. Rishi Jindal wrote them, in rattlelang/rattle.
-- A program can open a socket between a virtual machine and its host, `AF_VSOCK`, and have a verdict. The base has the family in its model of Linux, and refused it above ([record 0013](guizo/docs/DECISIONS/0013-sockets-of-virtual-machines.md)). The compiler to download does not have it yet.
+- A library that serves a folder of files over HTTP, `files`, by contributors of Open Rattle. It is tested, not proved, and opens no socket ([page](guizo/stack/README.md)).
+- A program can open a socket between a virtual machine and its host, `AF_VSOCK`, and have a verdict. The base has the family in its model of Linux, and refused it above ([record 0013](guizo/docs/DECISIONS/0013-sockets-of-virtual-machines.md)).
+- `antt report --goals DIR` gives the open goals of a whole project in one JSON document, each with its place, context and expected type. Without the option it still counts them. By bayrameker, in [pull request 380](https://github.com/cfigueiroa/guizo/pull/380).
+- The library `json` writes a value with line breaks and spaces: `encode_pretty(value, indent)`. By uo-old-player, in [pull request 389](https://github.com/cfigueiroa/guizo/pull/389).
+- A client for HTTP/1.1, `client`, taken from Open Rattle and written by its contributors. It speaks over a plain TCP connection and has no TLS: an `https://` address is refused, and nothing is sent. It has a time limit, and limits on the size of an answer. It is tested, not proved ([page](https://github.com/cfigueiroa/guizo/blob/main/guizo/stack/README.md), [issue 350](https://github.com/cfigueiroa/guizo/issues/350)).
+- A library that writes the pages of a crate from its doc comments, `docs`, by noler-projects and Alec Fritsch, of Open Rattle. rr-develop brought it, in [pull request 412](https://github.com/cfigueiroa/guizo/pull/412).
+- The integers have `wrapping_div_euclid`, `wrapping_rem_euclid`, `overflowing_div_euclid` and `overflowing_rem_euclid`. By zimkk.
+- A library that reads and writes pictures in PNG, makes them smaller and turns their colours into sRGB, `image`, by contributors of Open Rattle. Its part for JPEG was not taken. It is tested, not proved ([page](https://github.com/cfigueiroa/guizo/blob/main/guizo/stack/README.md)).
+- Each issue has a label now, and a new one that comes without any gets `needs sorting`, by the workflow `issue-labels`.
+- [Learn to prove what your code does](https://github.com/cfigueiroa/guizo/blob/main/guizo/learn/README.md), eight short lessons for people who have never written a proof, with a check of each example, error and solution. The last three use the published compiler. By Rishi Jindal, from [rattlelang/rattle](https://github.com/rattlelang/rattle).
+- `VecDeque` has `push_front_mut`, `push_back_mut` and `insert_mut`, and `LinkedList` has the first two. By zimkk.
+- `Peekable` has `next_if_map` and `next_if_map_mut`, and `Duration` has `from_nanos_u128`. By zimkk.
+- The four normalization forms of Unicode, in [`normalization`](https://github.com/cfigueiroa/guizo/blob/main/guizo/stack/normalization/src/lib.rs), adapted from [unicode-normalization](https://github.com/unicode-rs/unicode-normalization) by its contributors. It gives NFC, NFD, NFKC and NFKD of a text, and says whether a text is in one. Its tables are those of Unicode 17.0.0. It is tested, not proved ([issue 347](https://github.com/cfigueiroa/guizo/issues/347)).
+- A library that describes a table as a struct, and reads and writes its rows with typed queries, `orm`, by Csaba Apagyi of Open Rattle. It works with the library `db`. It is tested, not proved ([page](https://github.com/cfigueiroa/guizo/blob/main/guizo/stack/README.md)).
+- Two forms of a path or of an `OsStr` can be put in order, such as a `&Path` and a `PathBuf`. By zimkk.
+- `RefMut::filter_map` narrows the mutable borrow of a `RefCell` to a part that may not be there. By zimkk.
+- The library `regex_lite` matches regular expressions and gives back their groups, in time that grows with the length of the pattern times the length of the text. Tested, not proved. It is regex-lite 0.1.9, by Andrew Gallant and the contributors of rust-lang/regex.
+- `guizo/repairs`: 35 broken programs, with a promise, a proof and 56 tempting wrong fixes, to measure whether an agent repairs code without weakening what it promises. It runs with the published compiler. No trial of agents was run in Guizo. By Rishi Jindal, of rattlelang/rattle.
+- In the library `runtime`, a task can wait on a Unix socket, a pipe or any other descriptor, and can run a program with a limit of time and of output. It is tested, not proved ([page](https://github.com/cfigueiroa/guizo/blob/main/guizo/stack/runtime/README.md), [issue 344](https://github.com/cfigueiroa/guizo/issues/344), [issue 356](https://github.com/cfigueiroa/guizo/issues/356)).
+- A web server for HTTP/1.1 and HTTP/2, `server`, by contributors of Open Rattle, and [an example](https://github.com/cfigueiroa/guizo/blob/main/guizo/stack/examples/serve_folder.rs) that serves a folder and answers a WebSocket. It has no TLS, and a function that panics ends the whole program. It is tested, not proved ([page](https://github.com/cfigueiroa/guizo/blob/main/guizo/stack/README.md), [issue 349](https://github.com/cfigueiroa/guizo/issues/349)).
+- A library that tells what a terminal shows after a program wrote to it, [`terminal`](https://github.com/cfigueiroa/guizo/blob/main/guizo/stack/terminal/src/lib.rs), adapted from [vt100](https://github.com/doy/vt100-rust) by Jesse Luehrs and [vte](https://github.com/alacritty/vte) by its contributors. It keeps the rows, the cursor, colours, the region that scrolls, the second screen and a limited history, takes a new size, and writes the screen as text with commands. It does not wrap lines again at a new size, and it was not compared with xterm. It is tested, not proved ([issue 353](https://github.com/cfigueiroa/guizo/issues/353)).
+- A library that tells when the files of a folder change, [`watch`](https://github.com/cfigueiroa/guizo/blob/main/guizo/stack/watch/src/lib.rs), with `inotify` of Linux. It has an event for lost events, and a reader of the records that does no IO and refuses a record that is cut short. It is tested, not proved ([issue 345](https://github.com/cfigueiroa/guizo/issues/345)).
 
 ### Changed
 
+- The `Bag` example in the README of AnTT, and its two pictures, write the list the way `antt fmt` does. By YourWisemaker, in [pull request 291](https://github.com/cfigueiroa/guizo/pull/291).
 - The README of the language says how much memory a build of the compiler from nothing takes, as it was measured, and that a machine with 16 GiB is enough if fewer jobs run at once. By Fernand0Devel0per, who allowed it in [issue 261](https://github.com/cfigueiroa/guizo/issues/261).
 - Two test crates of the refinement carry the copyright and license header that the other sources have. By salch-cred, in [pull request 265](https://github.com/cfigueiroa/guizo/pull/265).
 - The sample of the AnTT primer names no import that it does not use, so a check of it prints no warning. By BeastAyyG, in [pull request 250](https://github.com/cfigueiroa/guizo/pull/250).
+- The tables of text of the project's pages are lists where a phone cut them. The tables of numbers stay tables. The pages that came with Rattle keep their form.
+- The workflows `corrections` and `compiler-correction` do not measure a branch that has the sources, the tests and the corrections of the main branch. Each such run took an hour or more on three or four machines, and said what a run of the main branch says.
+- A new entry of the changelog, of the corrections and of the policy stands in a file of its own, so two pull requests that add one no longer conflict. `python3 guizo/tools/run.py changelog` moves the entries of `guizo/changes` into the changelog when a version comes out.
+- The tables of the project's pages that were wider than the page are lists now, so nothing is off the screen: 39 of them needed a scroll bar on a computer. `docs-check` refuses a table that is too wide. The pages that came with Rattle keep their form.
 
 ### Fixed
 
+- The library `files` ignores a byte range that runs backwards, however long its positions are. It answered one beyond 64 bits with a 416. By Sprayer115, in [pull request 370](https://github.com/cfigueiroa/guizo/pull/370).
+- Where a record and a module that is given arguments have one name, AnTT took one or the other by the order of the lines (fault E190 of the record of soundness). manelsen wrote the correction, in the repository of Open Rattle.
+- AnTT refuses a module that lies below a second project file. Such a file could mount another folder under a library's name, so a check of the folder and a command on the file read one text two ways (fault E288 of the record of soundness). By manelsen, in [pull request 332](https://github.com/cfigueiroa/guizo/pull/332).
+- The calendar of `ui-primitives` stays in December of the last year that a date can have, and in January of the first. The count of months overflowed there. By qsaiwolf, in [pull request 337](https://github.com/cfigueiroa/guizo/pull/337).
+- `antt-core` refuses a size with a plus in front, as `antt check` does. By snowmanjy, in [pull request 334](https://github.com/cfigueiroa/guizo/pull/334).
+- The library `http` matches the names of charsets in an `Accept` header without regard to case, as RFC 9110 says. By saromanov, in [pull request 335](https://github.com/cfigueiroa/guizo/pull/335).
+- Without a network, `x86-run` takes an address of length zero as no address, as Linux does, and no longer refuses to send. By arry043, in [pull request 333](https://github.com/cfigueiroa/guizo/pull/333).
 - The grammar of four READMEs is right. By qiqing-77, in [pull request 319](https://github.com/cfigueiroa/guizo/pull/319).
 - The summary of AnTT's cross benchmarks says "no baseline" when the baseline is missing or has no successful run. It gave the raw time as if a baseline had been taken off. By ranjith053, in [pull request 289](https://github.com/cfigueiroa/guizo/pull/289).
 - The project of the proofs of floating point, `rattle/logic/floats`, names the extensions that its modules need, so AnTT can check the whole folder. By 404khai, in [pull request 269](https://github.com/cfigueiroa/guizo/pull/269).
 - `recheck.sh`, which checks a proof again without the compiler, shows only plain text, so a proof cannot write codes to the terminal. And it no longer takes two lists that could not be made for equal ones. Rishi Jindal wrote it, in rattlelang/rattle.
 - A raw tab or line break in a character or byte literal is refused, as in Rust. The correction, its specification and its test are by archclx, in [pull request 246](https://github.com/cfigueiroa/guizo/pull/246).
+- The library refuses a DNS answer with a name whose label starts with a reserved prefix. It took such a label for a pointer to another name. By ScorpioNov2, in [pull request 368](https://github.com/cfigueiroa/guizo/pull/368).
+- A macro takes `let ..=1 = 2` where it asks for a statement, as in Rust. The compiler said that it cannot handle these tokens yet. By sachinsharma3191, in [pull request 390](https://github.com/cfigueiroa/guizo/pull/390).
+- AnTT refuses a stored char literal that is not one char. It kept the first of two chars, and stopped with a crash at none (item 1456 of Rattle's tracker). By Mohit Sharma, of Open Rattle.
+- `omega` works out a numeral divided by 0, so it no longer refuses a true goal with a product of two such (item 1756 of Rattle's tracker). By Vasileios Drosatos, of the Rattle Foundation's fork.
+- `antt interface` keeps a JSON file of another tool that stands where its record goes and has some keys of a record (part 2 of issue 1707 of Open Rattle). By Yang Jing, in Open Rattle.
+- AnTT refuses an operator between its arguments where a host lends a path of its name (fault E278 of the record of soundness). By Rishi Jindal, of the fork rattlelang/rattle.
+- AnTT lends no field under a name that the file declares further down and a `use *` line would bring (fault E281 of the record of soundness). By Rishi Jindal, of the fork rattlelang/rattle.
+- The build id changes when the contents change. One value in a program or a patch could set the hash back to zero. By Justin Leitgeb.
+- The compiler refuses a contract that compares what is inside a cell, also where the comparison stands between two line comments. By Rishi Jindal.
+- AnTT refuses a library that is mounted over a name in a module whose body does not parse. The mounted library stood for a block of that name, so an allowed axiom could read otherwise (a part of fault E291). By Rishi Jindal.
+- The compiler takes a hint such as `#[allow(unused)]` before a pattern like `'a'`, and three forms that stand in the wrong place get an error of their own. By zimkk.
+- When a checker’s worker fails on the first page, its box says “Could not run” and the note explains why. Press the same button to try again.
+- The runner of the tests of a crate runs the last test of a list that ends in no line break. It left that test out and said nothing. By THEMANnt.
+- The first compiler of `bootstrap.sh` can build the part that reads files again. It stopped at two statics in stage 1, as AlxcBTW found, who wrote the correction. No bootstrap from nothing was run here.
+- AnTT refuses a part of an operator that is also a name further down in the file, so that a text has one reading. Such a text passed before. By noler-projects, of Open Rattle.
+- The compiler takes `add(self, self.part(k))` where `add` is a closure, as it does where `add` is a function. By noler-projects, of Open Rattle.
+- AnTT finds how much memory it holds when its process is in several hundred groups. Its limit on memory did nothing there. By Md. Jehadur Rahman Emran.
+- `leak-scan` and `docs-check` run on Windows again. The policy had come to name more files than a command line of Windows can hold.
+- The check of Mathlib no longer passes some false theorems: a project could take a name of Mathlib, or write tables that the translator trusted, and a theorem over Sort u was not asked for in Prop. By Onyx Box (OnyxBoxApp/rattle). The workflow `mathlib-tools` compiles the translator and runs its tests with Lean, without Mathlib.
+- The compiler refuses a word NAME=PATH with a second equals sign, which could make it read another file than the one that was named. By Rishi Jindal.
+- A `Copy` field of a pinned value can be written without the bound `Unpin`. By Farouk Umar.
+- A block of `Global` that shrinks to no bytes is given back to the allocator. With some allocators it was lost. By Rishi Jindal.
+- AnTT accepts a call of a tactic in a type beside a field that no pattern names, where its readings agree. By manelsen, of Open Rattle.
+- AnTT keeps the limit of a container whose statistics on memory it cannot read. It left that limit out. By kawasaki345.
+- The compiler of this version was built twice, by two runs, with the same bytes ([record](guizo/measurements/compiler-correction-run-52233676589.json)). It has not been built from nothing.
 
 ## 0.1.0-alpha.6, of 2026-12-26
 

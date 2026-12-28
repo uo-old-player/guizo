@@ -3,7 +3,7 @@
 //
 // From Open Rattle, https://github.com/openrattleorg/rattle,
 // stack/runtime/src/reactor.rs, commit a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and nothing else changed.
+// Modified by the Guizo project: this note was added, and it says whether a descriptor is ready now.
 
 //! The reactor: one wait for the next timer, a ready socket or a wake from
 //! another thread.
@@ -232,6 +232,15 @@ mod sys {
 
 #[cfg(any(unix, windows))]
 pub(crate) use sys::{Notify, Raw};
+
+/// Whether `fd` is ready for `interest` now. It does not wait.
+#[cfg(unix)]
+pub(crate) fn is_ready(fd: Raw, interest: Interest) -> std::io::Result<bool> {
+    let events = if interest == Interest::Read { sys::POLLIN } else { sys::POLLOUT };
+    let mut fds = [sys::PollFd { fd, events, revents: 0 }];
+    sys::wait(&mut fds, 0)?;
+    Ok(fds[0].revents != 0)
+}
 
 #[cfg(not(any(unix, windows)))]
 pub(crate) struct Notify {

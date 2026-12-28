@@ -1,0 +1,46 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "antt/mathlib/tools/check.py",
+  "antt/mathlib/tools/run.sh",
+  "antt/mathlib/tools/translate/lean/Dump.lean",
+  "antt/mathlib/tools/translate/lean/dump.c",
+  "antt/mathlib/tools/translate/src/cases.rs",
+  "antt/mathlib/tools/translate/src/env.rs",
+  "antt/mathlib/tools/translate/src/level.rs",
+  "antt/mathlib/tools/translate/src/main.rs",
+  "antt/mathlib/tools/translate/src/run.rs",
+]
+kind = "modified"
+reason = "The corrections of Onyx Box to the check of Mathlib, from OnyxBoxApp/rattle (https://github.com/OnyxBoxApp/rattle): commits 7a131e890f541eb2831f0d63a08083577d73f2d5, 4a93d09cdc031a221fcb7dc1a9e9b0d0e052bd61 (with the two that correct its tests), 081c2fb9f68c4e6bf01e38c64be9cdfeeb18035d and d23666f0537efaa2a6c3a67dba9e9b2e0e48ac90. The check passed false theorems: a name of a project could take the meaning of Mathlib's, a theorem over Sort u was not asked for in Prop, and the translator trusted tables that the project writes. The workflow mathlib-tools compiles the translator and runs its tests with Lean, without Mathlib, so the targets of run.sh that need Mathlib are not run here. guizo/tools/tests/test_mathlib_check.py runs check.py alone, on drafts of its own."
+
+[[divergence]]
+paths = [
+  "antt/mathlib/tools/translate/base/MARKS.tsv",
+  "antt/mathlib/tools/translate/lean/Known.lean",
+  "antt/mathlib/tools/translate/src/marks.rs",
+  "antt/mathlib/tools/translate/tests/AtProp.lean",
+  "antt/mathlib/tools/translate/tests/Cheat.lean",
+  "antt/mathlib/tools/translate/tests/Honest.lean",
+  "antt/mathlib/tools/translate/tests/OwnFields.lean",
+  "antt/mathlib/tools/translate/tests/OwnName.lean",
+  "antt/mathlib/tools/translate/tests/OwnProj.lean",
+  "antt/mathlib/tools/translate/tests/OwnRecOn.lean",
+  "antt/mathlib/tools/translate/tests/OwnScopes.lean",
+  "antt/mathlib/tools/translate/tests/OwnSize.lean",
+  "antt/mathlib/tools/translate/tests/OwnSyntax.lean",
+  "antt/mathlib/tools/translate/tests/OwnText.lean",
+  "antt/mathlib/tools/translate/tests/OwnZero.lean",
+  "antt/mathlib/tools/translate/tests/mkdump.py",
+  "antt/mathlib/tools/translate/tests/run.sh",
+  "antt/mathlib/tools/translate/tests/test_meaning.py",
+]
+kind = "added"
+reason = "The corrections of Onyx Box to the check of Mathlib, from OnyxBoxApp/rattle (https://github.com/OnyxBoxApp/rattle): commits 7a131e890f541eb2831f0d63a08083577d73f2d5, 4a93d09cdc031a221fcb7dc1a9e9b0d0e052bd61 (with the two that correct its tests), 081c2fb9f68c4e6bf01e38c64be9cdfeeb18035d and d23666f0537efaa2a6c3a67dba9e9b2e0e48ac90. The check passed false theorems: a name of a project could take the meaning of Mathlib's, a theorem over Sort u was not asked for in Prop, and the translator trusted tables that the project writes. The workflow mathlib-tools compiles the translator and runs its tests with Lean, without Mathlib, so the targets of run.sh that need Mathlib are not run here. guizo/tools/tests/test_mathlib_check.py runs check.py alone, on drafts of its own."
+
+[[divergence]]
+path = "antt/mathlib/tools/translate/README.md"
+kind = "modified"
+reason = "The corrections of Onyx Box to the check of Mathlib, from OnyxBoxApp/rattle: a section on the marks of base/MARKS.tsv, written by the fork."

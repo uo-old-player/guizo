@@ -79,8 +79,8 @@ missing = "Line numbers in a debugger"
 [[area]]
 id = "programs"
 name = "Libraries for programs"
-there = "JSON, CSV, TOML, dates, gzip, a small database, regular expressions, SHA-256"
-missing = "A web server, an interface on a screen"
+there = "JSON, CSV, TOML, dates, gzip, a web server, a small database, regular expressions, SHA-256"
+missing = "TLS, an interface on a screen"
 
 [[area]]
 id = "systems"
@@ -254,7 +254,7 @@ area = "language"
 name = "`union`, `static mut` and `repr(packed)`"
 state = "not yet"
 file = "rattle/docs/REFERENCE.md"
-shows = "There is no `static mut`, `union`, `repr(packed)`, `repr(C)` or 128-bit `repr` on an enum, `asm!`, `core::arch` or `include_bytes!`"
+shows = "There is no `static mut`, `union`, `repr(packed)`, 128-bit `repr` on an enum or `repr(C)` on one with fields, `asm!`, `core::arch` or `include_bytes!`"
 
 [[feature]]
 area = "language"
@@ -447,6 +447,28 @@ note = "One thread. It is tested, and only its queue of tasks is proved. A task 
 
 [[feature]]
 area = "async"
+name = "Unix sockets, and waiting on any descriptor"
+state = "works"
+origin = "runtime"
+run = "async"
+test = "runtime::tests::unix::one_thread_serves_two_connections_and_a_clock_at_once"
+file = "guizo/stack/runtime/src/net/unix.rs"
+shows = "pub struct UnixListener"
+note = "Written here, for that runtime. Tested, not proved."
+
+[[feature]]
+area = "async"
+name = "Running a program under a limit of time and of output"
+state = "works"
+origin = "runtime"
+run = "async"
+test = "unproved"
+file = "guizo/stack/runtime/src/process.rs"
+shows = "pub async fn run"
+note = "Written here, for that runtime. Linux only, in a build with `--unproved`. The program that passes a limit is killed, and those that it started are not."
+
+[[feature]]
+area = "async"
 name = "`async` closures that lend what they hold"
 state = "not yet"
 file = "rattle/docs/REFERENCE.md"
@@ -613,6 +635,50 @@ run = "original-tests"
 test = "//tests/library/simd:integers_test"
 file = "rattle/tests/library/simd/integers.rt"
 shows = "use std::simd::prelude::*;"
+
+[[feature]]
+area = "library"
+name = "Pages made from the doc comments of a crate"
+state = "works"
+origin = "docs"
+run = "stack"
+test = "docs::tests::public_items_are_listed_with_their_docs_and_declarations"
+file = "guizo/stack/docs/src/run.rs"
+shows = "pub fn generate(dir: &Path, out: &Path) -> Result<Vec<String>, String>"
+note = "A program and a library, as rustdoc is for Rust. It reads the text and compiles nothing. Fields, `pub use` and `/** */` comments are not read. Tested, not proved."
+
+[[feature]]
+area = "library"
+name = "What a terminal shows after a program wrote to it"
+state = "works"
+origin = "terminal"
+run = "stack"
+test = "terminal::tests::recorded_screens_show_what_fleetmates_reads_from_them"
+file = "guizo/stack/terminal/src/lib.rs"
+shows = "pub fn feed(&mut self, bytes: &[u8])"
+note = "A library to build with, and not part of `std`. It keeps the rows, the cursor and the colours, and does no IO. It does not wrap lines again at a new size. Tested, not proved."
+
+[[feature]]
+area = "library"
+name = "Regular expressions that give back their groups"
+state = "works"
+origin = "regex_lite"
+run = "stack"
+test = "regex_lite::tests::groups_are_found_by_their_names"
+file = "guizo/stack/regex-lite/src/string.rs"
+shows = "pub fn captures<'h>(&self, haystack: &'h str) -> Option<Captures<'h>>"
+note = "A library to build with, and not part of `std`. A search takes time in the length of the pattern times that of the text. `(?i)`, `\\d` and `\\w` are those of ASCII. Tested, not proved."
+
+[[feature]]
+area = "library"
+name = "The normal forms of Unicode (NFC, NFD, NFKC, NFKD)"
+state = "works"
+origin = "normalization"
+run = "stack"
+test = "normalization::tests::each_character_of_the_file"
+file = "guizo/stack/normalization/src/lib.rs"
+shows = "pub fn nfc(text: &str) -> String"
+note = "A library to build with, and not part of `std`. It passes the whole test file of the Unicode Consortium. Tested, not proved."
 
 [[feature]]
 area = "library"
@@ -793,6 +859,17 @@ test = "//library/std/tests/system/processors:processors_test"
 file = "rattle/library/std/tests/system/processors/src/main.rt"
 shows = "std::thread::available_parallelism()"
 
+[[feature]]
+area = "system"
+name = "Hearing when the files of a folder change"
+state = "partly"
+origin = "guizo"
+run = "stack"
+test = "watch::tests::a_new_file_is_made_and_written"
+file = "guizo/stack/watch/src/watcher.rs"
+shows = "pub fn add(&mut self, folder: &Path)"
+note = "A library to build with, over `inotify` of Linux. It watches folders one by one, not trees. Tested, not proved."
+
 # Networking
 
 [[feature]]
@@ -873,6 +950,17 @@ test = "http2::tests::a_get_request_gets_its_response_over_one_connection"
 file = "guizo/stack/http2/src/lib.rs"
 shows = "states and flow-control windows (`stream`); and one server connection"
 note = "The server's side of a connection, from bytes to bytes. It opens no socket. Tested, not proved."
+
+[[feature]]
+area = "network"
+name = "Serving a folder of files"
+state = "partly"
+origin = "files"
+run = "stack"
+test = "files::tests::files_are_served_over_a_real_socket_with_etag_range_and_conditions"
+file = "guizo/stack/files/src/lib.rs"
+shows = "serve a folder of static files, with `ETag`, conditional"
+note = "It answers a request that was read, with parts of a file and with an answer that says that nothing changed. The web server sends it. Tested, not proved."
 
 [[feature]]
 area = "network"
@@ -959,10 +1047,19 @@ note = "What the C promises is taken as an axiom, and the verdict names it."
 
 [[feature]]
 area = "foreign"
-name = '`#[link]`, `extern "system"` and statics in `extern` blocks'
+name = '`repr(C)` on an enum without fields, and `extern "system"`'
+state = "partly"
+origin = "guizo"
+file = "guizo/registry/corrections.toml"
+shows = 'id = "c-enums"'
+note = "They came in with v0.1.0-alpha.7, by zimkk. An enum with fields has no `repr(C)`."
+
+[[feature]]
+area = "foreign"
+name = '`#[link]` and statics in `extern` blocks'
 state = "not yet"
 file = "rattle/docs/REFERENCE.md"
-shows = '`#[link]`, `extern "system"` and statics in `extern` blocks are refused too'
+shows = '`#[link]` and statics in `extern` blocks are refused too'
 
 # Proofs
 
@@ -1352,6 +1449,17 @@ note = "Tested, not proved."
 
 [[feature]]
 area = "programs"
+name = "Pictures in PNG, read, written and made smaller"
+state = "works"
+origin = "image"
+run = "stack"
+test = "image::png::tests::every_colour_type_depth_and_interlacing_reads_as_other_decoders_read_it"
+file = "guizo/stack/image/src/lib.rs"
+shows = "PNG read and written, and pictures made smaller"
+note = "JPEG is not read. Tested, not proved."
+
+[[feature]]
+area = "programs"
 name = "JSON Pointer and JSON Patch"
 state = "works"
 origin = "json"
@@ -1369,9 +1477,31 @@ issue = 21
 
 [[feature]]
 area = "programs"
-name = "A web server or a web framework"
+name = "A web server"
+state = "partly"
+origin = "server"
+run = "stack"
+test = "server::tests::h2::a_get_gets_its_response_over_http2"
+file = "guizo/stack/server/src/lib.rs"
+shows = "The same port speaks HTTP/2 with prior knowledge"
+note = "HTTP/1.1 and HTTP/2, without TLS. A function that panics ends the whole program. Tested, not proved."
+
+[[feature]]
+area = "programs"
+name = "An HTTP client"
+state = "partly"
+origin = "client"
+run = "stack"
+test = "client::tests::the_client_talks_to_the_stack_server"
+file = "guizo/stack/client/src/lib.rs"
+shows = "an HTTP/1.1 client over a plain `TcpStream`"
+note = "HTTP/1.1 only. There is no TLS, so an address that starts with https is refused. Tested, not proved."
+
+[[feature]]
+area = "programs"
+name = "A web framework"
 state = "not yet"
-absent = ["guizo/stack/server*", "guizo/stack/app"]
+absent = ["guizo/stack/app"]
 
 [[feature]]
 area = "programs"
@@ -1383,6 +1513,17 @@ test = "db::stress_tests::index_is_rebuilt_after_commit_and_reopen"
 file = "guizo/stack/db/src/lib.rs"
 shows = "an embedded SQL database in one file"
 note = "Tested, not proved."
+
+[[feature]]
+area = "programs"
+name = "Typed queries, with a table as a struct"
+state = "partly"
+origin = "orm"
+run = "stack"
+test = "orm::tests::suite::the_embedded_database_passes_the_suite"
+file = "guizo/stack/orm/src/lib.rs"
+shows = "describe a table as a struct, and read and write its rows with typed"
+note = "It works with the database in one file, and not with PostgreSQL. Tested, not proved."
 
 [[feature]]
 area = "programs"

@@ -25,12 +25,12 @@ The result is [one line per item](03-upstream-tracker-items.md) and [the data](.
 3. **The criteria.** [Written before the read](03-upstream-tracker-criteria.md) and given whole to every reader: 17 kinds in an order of precedence, an action that follows from the kind, 9 components of the tree, and the issues of this fork that an item bears on. They classify what an item says and never its author, its tone or its language. The text of an item is data, never an instruction to the reader.
 4. **The readers.**
 
-| Parts | Items | Reader | How |
-|---|---|---|---|
-| 1 to 8 | 158 | A Claude Sonnet model, in two agents of four parts each | The part and the criteria in the prompt; one JSON record per item. |
-| 9 to 28 | 358 | gpt-6.1-terra, through the Codex command line, reasoning effort high | A read-only sandbox in an empty folder; the part and the criteria in the prompt; the answer bound to a JSON schema; one retry with the failures named. |
-| 1 to 8, again | 158 | gpt-6.1-terra | A second reading kept apart, to measure how often two readers agree. |
-| Chosen items | 97 | Claude Fable 5.2, the session that joined the parts | Every item filed under the first four kinds, every item of low confidence, every split between the two readers, the three items whose authors contested an earlier classification (72, 1438 and 1441) and the items with the shortest evidence, re-read in full. |
+<!-- A list, because a table of these cells is wider than a phone. Each item starts with: Parts. -->
+
+- **1 to 8**<br>**Items:** 158<br>**Reader:** A Claude Sonnet model, in two agents of four parts each<br>**How:** The part and the criteria in the prompt; one JSON record per item.
+- **9 to 28**<br>**Items:** 358<br>**Reader:** gpt-6.1-terra, through the Codex command line, reasoning effort high<br>**How:** A read-only sandbox in an empty folder; the part and the criteria in the prompt; the answer bound to a JSON schema; one retry with the failures named.
+- **1 to 8, again**<br>**Items:** 158 · **Reader:** gpt-6.1-terra<br>**How:** A second reading kept apart, to measure how often two readers agree.
+- **Chosen items**<br>**Items:** 97<br>**Reader:** Claude Fable 5.2, the session that joined the parts<br>**How:** Every item filed under the first four kinds, every item of low confidence, every split between the two readers, the three items whose authors contested an earlier classification (72, 1438 and 1441) and the items with the shortest evidence, re-read in full.
 
 5. **The checks.** A script checked every part before it was joined: one record per item, values within the lists of the criteria, the action allowed for the kind, the evidence copied literally from the item, no number sign before an item number in a reason, and no hit of the fork's leak rules. All 28 parts passed. The same checks ran again on the corrected records. MEASURED.
 
@@ -75,61 +75,61 @@ Confidence as the readers gave it, after the corrections: 385 high, 109 medium, 
 
 ## Defects to look for in the fork
 
-What each item claims is the reader's summary of it. None of these was reproduced here: whether the fork's tree has the defect is UNKNOWN until someone looks. The other `check-here` items (`robustness`, `frontend-conformance` and `library-or-runtime`) are in [the table of items](03-upstream-tracker-items.md).
+What each item claims is the reader's summary of it. None of these was reproduced here: whether the fork's tree has the defect is UNKNOWN until someone looks. The other `check-here` items (`robustness`, `frontend-conformance` and `library-or-runtime`) are in [the list of items](03-upstream-tracker-items.md).
 
 ### `soundness`: something false is accepted, or an obligation is skipped
 
-| Item | Type | Component | Reason |
-|---|---|---|---|
-| [24](https://github.com/anthropics/rattle/issues/24) | issue | rattle-compiler | The body says a contract can be weaker than it reads, as when a clause that names a constant in a pattern accepts any value, and asks for tools that show and test what a contract means. |
-| [75](https://github.com/anthropics/rattle/issues/75) | issue | antt-libraries | The body claims the framework does not guarantee soundness because functions without formal semantics let any inadequate proof pass, but gives no concrete case. |
-| [174](https://github.com/anthropics/rattle/pull/174) | pull | antt-checker | Unchecked kernel counts can wrap and skip far-variable class checking, weakening a proof check. |
-| [193](https://github.com/anthropics/rattle/issues/193) | issue | rattle-compiler | Nested lambda binders can evade the position check, allowing a contract condition to bind a parameter to the wrong value. |
-| [195](https://github.com/anthropics/rattle/issues/195) | issue | antt-checker | Among complaints about the cost of the bootstrap, the single platform and missing features, the body repeats from the project's own documents that an expired cache can verify a false statement. |
-| [221](https://github.com/anthropics/rattle/issues/221) | issue | antt-checker | The body says the proof of the proved kernel is not published and cites the project's own record: 591 wrong acceptances by the checker, 31 of them of false statements, 8 still open at release. |
-| [227](https://github.com/anthropics/rattle/issues/227) | issue | rattle-compiler | The report claims contracts can be weaker than they appear because pattern names become bindings and warnings are suppressed. |
-| [294](https://github.com/anthropics/rattle/issues/294) | issue | antt-checker | The visible report claims that a numeric-looking pattern silently becomes a catch-all binding, weakening the intended proof. |
-| [370](https://github.com/anthropics/rattle/pull/370) | pull | antt-checker | The change fixes a false-statement fault and hardens checker verdicts and axiom handling. |
-| [376](https://github.com/anthropics/rattle/issues/376) | issue | rattle-compiler | Destructuring patterns can silently bind a macro argument afresh and drop it from a contract. |
-| [1440](https://github.com/anthropics/rattle/pull/1440) | pull | antt-checker | The change prevents checks from proceeding with a mixture of stale and newly checked files. |
-| [1505](https://github.com/anthropics/rattle/issues/1505) | issue | rattle-compiler | The body shows that the contract of equal_bytes in the zlib example does not promise that the count is the largest, so a result of 0 always satisfies it, and asks whether that is intended. |
+<!-- A list, because a table of these cells is wider than a phone. Each item starts with: Item. -->
+
+- **[24](https://github.com/anthropics/rattle/issues/24)**<br>**Type:** issue · **Component:** rattle-compiler<br>**Reason:** The body says a contract can be weaker than it reads, as when a clause that names a constant in a pattern accepts any value, and asks for tools that show and test what a contract means.
+- **[75](https://github.com/anthropics/rattle/issues/75)**<br>**Type:** issue · **Component:** antt-libraries<br>**Reason:** The body claims the framework does not guarantee soundness because functions without formal semantics let any inadequate proof pass, but gives no concrete case.
+- **[174](https://github.com/anthropics/rattle/pull/174)**<br>**Type:** pull · **Component:** antt-checker<br>**Reason:** Unchecked kernel counts can wrap and skip far-variable class checking, weakening a proof check.
+- **[193](https://github.com/anthropics/rattle/issues/193)**<br>**Type:** issue · **Component:** rattle-compiler<br>**Reason:** Nested lambda binders can evade the position check, allowing a contract condition to bind a parameter to the wrong value.
+- **[195](https://github.com/anthropics/rattle/issues/195)**<br>**Type:** issue · **Component:** antt-checker<br>**Reason:** Among complaints about the cost of the bootstrap, the single platform and missing features, the body repeats from the project's own documents that an expired cache can verify a false statement.
+- **[221](https://github.com/anthropics/rattle/issues/221)**<br>**Type:** issue · **Component:** antt-checker<br>**Reason:** The body says the proof of the proved kernel is not published and cites the project's own record: 591 wrong acceptances by the checker, 31 of them of false statements, 8 still open at release.
+- **[227](https://github.com/anthropics/rattle/issues/227)**<br>**Type:** issue · **Component:** rattle-compiler<br>**Reason:** The report claims contracts can be weaker than they appear because pattern names become bindings and warnings are suppressed.
+- **[294](https://github.com/anthropics/rattle/issues/294)**<br>**Type:** issue · **Component:** antt-checker<br>**Reason:** The visible report claims that a numeric-looking pattern silently becomes a catch-all binding, weakening the intended proof.
+- **[370](https://github.com/anthropics/rattle/pull/370)**<br>**Type:** pull · **Component:** antt-checker<br>**Reason:** The change fixes a false-statement fault and hardens checker verdicts and axiom handling.
+- **[376](https://github.com/anthropics/rattle/issues/376)**<br>**Type:** issue · **Component:** rattle-compiler<br>**Reason:** Destructuring patterns can silently bind a macro argument afresh and drop it from a contract.
+- **[1440](https://github.com/anthropics/rattle/pull/1440)**<br>**Type:** pull · **Component:** antt-checker<br>**Reason:** The change prevents checks from proceeding with a mixture of stale and newly checked files.
+- **[1505](https://github.com/anthropics/rattle/issues/1505)**<br>**Type:** issue · **Component:** rattle-compiler<br>**Reason:** The body shows that the contract of equal_bytes in the zlib example does not promise that the count is the largest, so a result of 0 always satisfies it, and asks whether that is intended.
 
 ### `miscompilation`: a valid program gets the wrong behaviour
 
-| Item | Type | Component | Reason |
-|---|---|---|---|
-| [88](https://github.com/anthropics/rattle/issues/88) | issue | rattle-compiler | The body says the const-evaluation interpreter never registers the address range of lazy statics, so a new allocation can overlap a live static and an exposed-address cast can resolve to the wrong block. |
-| [235](https://github.com/anthropics/rattle/pull/235) | pull | rattle-compiler | The body is empty; the title says the change fixes the overlap of lazy statics in memory, the defect that item 88 reports, inside a change of 267 files whose list the read saw only in part. |
-| [250](https://github.com/anthropics/rattle/issues/250) | issue | rattle-compiler | Stage0 compiles valid discriminant calls into calls to an aborting stub, causing programs to terminate incorrectly. |
-| [281](https://github.com/anthropics/rattle/issues/281) | issue | rattle-compiler | The report claims optimized unproved code drops operand narrowing and produces incorrect comparison results; comments qualify the reproduction. |
-| [328](https://github.com/anthropics/rattle/pull/328) | pull | rattle-compiler | The reference elaborator compiled discriminant calls to an aborting body instead of expanding them. |
-| [340](https://github.com/anthropics/rattle/pull/340) | pull | rattle-compiler | The change adds a regression test for optimized inlined integer operations that produce incorrect results. |
+<!-- A list, because a table of these cells is wider than a phone. Each item starts with: Item. -->
+
+- **[88](https://github.com/anthropics/rattle/issues/88)**<br>**Type:** issue · **Component:** rattle-compiler<br>**Reason:** The body says the const-evaluation interpreter never registers the address range of lazy statics, so a new allocation can overlap a live static and an exposed-address cast can resolve to the wrong block.
+- **[235](https://github.com/anthropics/rattle/pull/235)**<br>**Type:** pull · **Component:** rattle-compiler<br>**Reason:** The body is empty; the title says the change fixes the overlap of lazy statics in memory, the defect that item 88 reports, inside a change of 267 files whose list the read saw only in part.
+- **[250](https://github.com/anthropics/rattle/issues/250)**<br>**Type:** issue · **Component:** rattle-compiler<br>**Reason:** Stage0 compiles valid discriminant calls into calls to an aborting stub, causing programs to terminate incorrectly.
+- **[281](https://github.com/anthropics/rattle/issues/281)**<br>**Type:** issue · **Component:** rattle-compiler<br>**Reason:** The report claims optimized unproved code drops operand narrowing and produces incorrect comparison results; comments qualify the reproduction.
+- **[328](https://github.com/anthropics/rattle/pull/328)**<br>**Type:** pull · **Component:** rattle-compiler<br>**Reason:** The reference elaborator compiled discriminant calls to an aborting body instead of expanding them.
+- **[340](https://github.com/anthropics/rattle/pull/340)**<br>**Type:** pull · **Component:** rattle-compiler<br>**Reason:** The change adds a regression test for optimized inlined integer operations that produce incorrect results.
 
 ### `memory-or-concurrency`
 
-| Item | Type | Component | Reason |
-|---|---|---|---|
-| [9](https://github.com/anthropics/rattle/issues/9) | issue | x86-model | The body reports a data race on a shared field, timer state leaked to the child runner and a fork inside a threaded process, all in the fork paths of the runner. |
-| [102](https://github.com/anthropics/rattle/pull/102) | pull | x86-model | The change makes shared->signal atomic to end a data race between the runner and its watch thread, and clears timer state that a forked runner inherited from its parent. |
-| [238](https://github.com/anthropics/rattle/pull/238) | pull | x86-model | The title identifies a host concurrency fix, but the supplied text does not describe the defect or its location. |
-| [363](https://github.com/anthropics/rattle/pull/363) | pull | x86-model | The change handles a child lifecycle race that can cause indefinite waits and signals to a reused PID. |
+<!-- A list, because a table of these cells is wider than a phone. Each item starts with: Item. -->
+
+- **[9](https://github.com/anthropics/rattle/issues/9)**<br>**Type:** issue · **Component:** x86-model<br>**Reason:** The body reports a data race on a shared field, timer state leaked to the child runner and a fork inside a threaded process, all in the fork paths of the runner.
+- **[102](https://github.com/anthropics/rattle/pull/102)**<br>**Type:** pull · **Component:** x86-model<br>**Reason:** The change makes shared->signal atomic to end a data race between the runner and its watch thread, and clears timer state that a forked runner inherited from its parent.
+- **[238](https://github.com/anthropics/rattle/pull/238)**<br>**Type:** pull · **Component:** x86-model<br>**Reason:** The title identifies a host concurrency fix, but the supplied text does not describe the defect or its location.
+- **[363](https://github.com/anthropics/rattle/pull/363)**<br>**Type:** pull · **Component:** x86-model<br>**Reason:** The change handles a child lifecycle race that can cause indefinite waits and signals to a reused PID.
 
 ### `security-boundary`: a boundary meant to hold does not
 
-| Item | Type | Component | Reason |
-|---|---|---|---|
-| [149](https://github.com/anthropics/rattle/issues/149) | issue | antt-checker | The body reports three published RUSTSEC advisories against the serde_json version pinned in antt/Cargo.lock, with reachability checked and a lockfile bump as the fix. |
-| [151](https://github.com/anthropics/rattle/issues/151) | issue | x86-model | The body shows that host scripts of the x86 examples kill a PID and pass file names that a confined guest wrote, so a malicious guest can make the host kill a process or move a file elsewhere. |
-| [152](https://github.com/anthropics/rattle/issues/152) | issue | x86-model | The body shows that the runner's terminal ioctl denylist lacks TIOCSTI and the guest keeps the user's controlling terminal, so a confined guest can push keystrokes into the user's shell. |
-| [153](https://github.com/anthropics/rattle/pull/153) | pull | antt-checker | The change bumps serde_json in antt/Cargo.lock to 1.0.157, which fixes three published RUSTSEC advisories against the pinned version. |
-| [211](https://github.com/anthropics/rattle/pull/211) | pull | x86-model | The change prevents guest-controlled files from directing host process signals and file moves outside the output box. |
-| [223](https://github.com/anthropics/rattle/issues/223) | issue | antt-checker | A dependency's project file can send unescaped control sequences to the terminal through checker diagnostics. |
-| [241](https://github.com/anthropics/rattle/pull/241) | pull | antt-checker | The change escapes untrusted control characters in diagnostics before they reach the terminal. |
-| [274](https://github.com/anthropics/rattle/pull/274) | pull | x86-model | The change hardens the guest confinement boundary by adding a terminal input injection ioctl to the deny list. |
-| [301](https://github.com/anthropics/rattle/pull/301) | pull | x86-model | The change prevents a guest from supplying an internal signal encoding reserved for the confinement runner. |
-| [364](https://github.com/anthropics/rattle/pull/364) | pull | x86-model | The change hardens guest control message parsing that enforces network confinement. |
-| [1375](https://github.com/anthropics/rattle/issues/1375) | issue | repository | A joking request to prove that one pull request is the most correct change; its comparison table repeats that the pinned dependencies carry three open advisories, the claim of item 149. |
-| [1517](https://github.com/anthropics/rattle/issues/1517) | issue | antt-checker | A submitted project can use a module symlink to make checker diagnostics reveal host files to the submitter. |
+<!-- A list, because a table of these cells is wider than a phone. Each item starts with: Item. -->
+
+- **[149](https://github.com/anthropics/rattle/issues/149)**<br>**Type:** issue · **Component:** antt-checker<br>**Reason:** The body reports three published RUSTSEC advisories against the serde_json version pinned in antt/Cargo.lock, with reachability checked and a lockfile bump as the fix.
+- **[151](https://github.com/anthropics/rattle/issues/151)**<br>**Type:** issue · **Component:** x86-model<br>**Reason:** The body shows that host scripts of the x86 examples kill a PID and pass file names that a confined guest wrote, so a malicious guest can make the host kill a process or move a file elsewhere.
+- **[152](https://github.com/anthropics/rattle/issues/152)**<br>**Type:** issue · **Component:** x86-model<br>**Reason:** The body shows that the runner's terminal ioctl denylist lacks TIOCSTI and the guest keeps the user's controlling terminal, so a confined guest can push keystrokes into the user's shell.
+- **[153](https://github.com/anthropics/rattle/pull/153)**<br>**Type:** pull · **Component:** antt-checker<br>**Reason:** The change bumps serde_json in antt/Cargo.lock to 1.0.157, which fixes three published RUSTSEC advisories against the pinned version.
+- **[211](https://github.com/anthropics/rattle/pull/211)**<br>**Type:** pull · **Component:** x86-model<br>**Reason:** The change prevents guest-controlled files from directing host process signals and file moves outside the output box.
+- **[223](https://github.com/anthropics/rattle/issues/223)**<br>**Type:** issue · **Component:** antt-checker<br>**Reason:** A dependency's project file can send unescaped control sequences to the terminal through checker diagnostics.
+- **[241](https://github.com/anthropics/rattle/pull/241)**<br>**Type:** pull · **Component:** antt-checker<br>**Reason:** The change escapes untrusted control characters in diagnostics before they reach the terminal.
+- **[274](https://github.com/anthropics/rattle/pull/274)**<br>**Type:** pull · **Component:** x86-model<br>**Reason:** The change hardens the guest confinement boundary by adding a terminal input injection ioctl to the deny list.
+- **[301](https://github.com/anthropics/rattle/pull/301)**<br>**Type:** pull · **Component:** x86-model<br>**Reason:** The change prevents a guest from supplying an internal signal encoding reserved for the confinement runner.
+- **[364](https://github.com/anthropics/rattle/pull/364)**<br>**Type:** pull · **Component:** x86-model<br>**Reason:** The change hardens guest control message parsing that enforces network confinement.
+- **[1375](https://github.com/anthropics/rattle/issues/1375)**<br>**Type:** issue · **Component:** repository<br>**Reason:** A joking request to prove that one pull request is the most correct change; its comparison table repeats that the pinned dependencies carry three open advisories, the claim of item 149.
+- **[1517](https://github.com/anthropics/rattle/issues/1517)**<br>**Type:** issue · **Component:** antt-checker<br>**Reason:** A submitted project can use a module symlink to make checker diagnostics reveal host files to the submitter.
 
 ## The issues of this fork that the items bear on
 
@@ -157,42 +157,42 @@ The 158 items of parts 1 to 8 were read by a Claude Sonnet model and again by gp
 
 ## What the third reading changed
 
-| Item | The reader filed | Now | Why |
-|---|---|---|---|
-| [50](https://github.com/anthropics/rattle/pull/50) | same kind and action; reason rewritten | `ecosystem`, `context` | The 1776 lines are the whole of the four files that a Windows checkout cannot hold; see the section on pull requests 50 and 54. |
-| [54](https://github.com/anthropics/rattle/pull/54) | same kind and action; reason rewritten | `capability`, `context` | The 1776 lines are the whole of the four files that a Windows checkout cannot hold; see the section on pull requests 50 and 54. |
-| [62](https://github.com/anthropics/rattle/issues/62) | kind `tooling` | kind `build-or-portability` | The two readers split between tooling and build-or-portability; rule 6 takes the kind that comes first. |
-| [72](https://github.com/anthropics/rattle/issues/72) | action `context` | action `candidate` | Contested item. The first reader could not open the link and filed the item as too vague to act on. The session opened the link on 2026-12-21 and read the description of the index; the table of results is drawn by a script and was not read. |
-| [76](https://github.com/anthropics/rattle/issues/76) | kind `ecosystem`, component `none` | kind `performance`, component `bootstrap-or-build` | The first reader gave ecosystem, the second performance. The time of the bootstrap is a technical claim (rule 2) and performance comes first (rule 6); it repeats what upstream documents, so the action is context. |
-| [113](https://github.com/anthropics/rattle/issues/113) | kind `question-or-design`, action `context` | kind `performance`, action `candidate` | The first reader gave question-or-design. The body carries measurements, and performance comes first in the order of kinds (rule 6). |
-| [195](https://github.com/anthropics/rattle/issues/195) | same kind and action; reason and confidence rewritten | `soundness`, `check-here` | The claim restates the project's own record and shows no new case. |
-| [199](https://github.com/anthropics/rattle/pull/199) | kind `tooling`, action `candidate`, component `repository` | kind `no-request`, action `none`, component `none` | The first reader gave tooling from a comment. Nothing in the item says what the change does. |
-| [221](https://github.com/anthropics/rattle/issues/221) | same kind and action; reason rewritten | `soundness`, `check-here` | The reason now gives the counts from the project's own record that the body cites. |
-| [225](https://github.com/anthropics/rattle/issues/225) | same kind and action; evidence rewritten | `ecosystem`, `context` | The evidence was a placeholder character of the empty body; it now comes from the comment that the reason describes. |
-| [235](https://github.com/anthropics/rattle/pull/235) | kind `memory-or-concurrency` | kind `miscompilation` | The first reader gave memory-or-concurrency from the title. Item 88, which reports the defect, is read as miscompilation, and a fix takes the kind of what it fixes. |
-| [280](https://github.com/anthropics/rattle/issues/280) | same kind and action; evidence rewritten | `project-policy`, `context` | The body only says 'as in the title'; the evidence comes from the title. |
-| [352](https://github.com/anthropics/rattle/issues/352) | kind `miscompilation`, action `check-here`, component `rattle-compiler` | kind `no-request`, action `none`, component `none` | The first reader gave miscompilation, taking the joke as a report. |
-| [357](https://github.com/anthropics/rattle/issues/357) | kind `soundness`, action `check-here`, component `antt-checker` | kind `no-request`, action `none`, component `none` | The first reader gave soundness, taking the joke as a report. |
-| [397](https://github.com/anthropics/rattle/issues/397) | kind `memory-or-concurrency`, action `check-here`, component `rattle-compiler` | kind `no-request`, action `none`, component `none` | The first reader gave memory-or-concurrency, taking the joke as a report. |
-| [506](https://github.com/anthropics/rattle/issues/506) | kind `soundness`, action `check-here`, component `rattle-compiler` | kind `no-request`, action `none`, component `none` | The first reader gave soundness, taking the parody as a report. |
-| [1375](https://github.com/anthropics/rattle/issues/1375) | same kind and action; reason and confidence rewritten | `security-boundary`, `check-here` | Kept as security-boundary because the body repeats a claim that can be checked (rule 2); item 149 is the report itself. |
-| [1474](https://github.com/anthropics/rattle/issues/1474) | kind `capability`, action `context`, component `rattle-library` | kind `no-request`, action `none`, component `none` | The first reader gave capability. |
-| [1488](https://github.com/anthropics/rattle/pull/1488) | kind `project-policy`, action `context`, component `repository` | kind `no-request`, action `none`, component `none` | The first reader gave project-policy. Changes that delete the whole tree with no technical content are read as no-request, as items 126 and 137. |
-| [1497](https://github.com/anthropics/rattle/issues/1497) | kind `capability`, action `context` | kind `no-request`, action `none` | The first reader gave capability. |
-| [1505](https://github.com/anthropics/rattle/issues/1505) | same kind and action; reason and confidence rewritten | `soundness`, `check-here` | A question about a contract that promises less than the name of the function suggests; soundness comes first in the order of kinds. |
-| [1510](https://github.com/anthropics/rattle/issues/1510) | kind `miscompilation`, action `check-here`, component `rattle-compiler` | kind `no-request`, action `none`, component `none` | The first reader gave miscompilation, taking the joke as a report. |
+<!-- A list, because a table of these cells is wider than the page. Each item starts with: Item. -->
+
+- **[50](https://github.com/anthropics/rattle/pull/50)**<br>**The reader filed:** same kind and action; reason rewritten<br>**Now:** `ecosystem`, `context`<br>**Why:** The 1776 lines are the whole of the four files that a Windows checkout cannot hold; see the section on pull requests 50 and 54.
+- **[54](https://github.com/anthropics/rattle/pull/54)**<br>**The reader filed:** same kind and action; reason rewritten<br>**Now:** `capability`, `context`<br>**Why:** The 1776 lines are the whole of the four files that a Windows checkout cannot hold; see the section on pull requests 50 and 54.
+- **[62](https://github.com/anthropics/rattle/issues/62)**<br>**The reader filed:** kind `tooling` · **Now:** kind `build-or-portability`<br>**Why:** The two readers split between tooling and build-or-portability; rule 6 takes the kind that comes first.
+- **[72](https://github.com/anthropics/rattle/issues/72)**<br>**The reader filed:** action `context` · **Now:** action `candidate`<br>**Why:** Contested item. The first reader could not open the link and filed the item as too vague to act on. The session opened the link on 2026-12-21 and read the description of the index; the table of results is drawn by a script and was not read.
+- **[76](https://github.com/anthropics/rattle/issues/76)**<br>**The reader filed:** kind `ecosystem`, component `none`<br>**Now:** kind `performance`, component `bootstrap-or-build`<br>**Why:** The first reader gave ecosystem, the second performance. The time of the bootstrap is a technical claim (rule 2) and performance comes first (rule 6); it repeats what upstream documents, so the action is context.
+- **[113](https://github.com/anthropics/rattle/issues/113)**<br>**The reader filed:** kind `question-or-design`, action `context`<br>**Now:** kind `performance`, action `candidate`<br>**Why:** The first reader gave question-or-design. The body carries measurements, and performance comes first in the order of kinds (rule 6).
+- **[195](https://github.com/anthropics/rattle/issues/195)**<br>**The reader filed:** same kind and action; reason and confidence rewritten<br>**Now:** `soundness`, `check-here`<br>**Why:** The claim restates the project's own record and shows no new case.
+- **[199](https://github.com/anthropics/rattle/pull/199)**<br>**The reader filed:** kind `tooling`, action `candidate`, component `repository`<br>**Now:** kind `no-request`, action `none`, component `none`<br>**Why:** The first reader gave tooling from a comment. Nothing in the item says what the change does.
+- **[221](https://github.com/anthropics/rattle/issues/221)**<br>**The reader filed:** same kind and action; reason rewritten<br>**Now:** `soundness`, `check-here`<br>**Why:** The reason now gives the counts from the project's own record that the body cites.
+- **[225](https://github.com/anthropics/rattle/issues/225)**<br>**The reader filed:** same kind and action; evidence rewritten<br>**Now:** `ecosystem`, `context`<br>**Why:** The evidence was a placeholder character of the empty body; it now comes from the comment that the reason describes.
+- **[235](https://github.com/anthropics/rattle/pull/235)**<br>**The reader filed:** kind `memory-or-concurrency` · **Now:** kind `miscompilation`<br>**Why:** The first reader gave memory-or-concurrency from the title. Item 88, which reports the defect, is read as miscompilation, and a fix takes the kind of what it fixes.
+- **[280](https://github.com/anthropics/rattle/issues/280)**<br>**The reader filed:** same kind and action; evidence rewritten<br>**Now:** `project-policy`, `context`<br>**Why:** The body only says 'as in the title'; the evidence comes from the title.
+- **[352](https://github.com/anthropics/rattle/issues/352)**<br>**The reader filed:** kind `miscompilation`, action `check-here`, component `rattle-compiler`<br>**Now:** kind `no-request`, action `none`, component `none`<br>**Why:** The first reader gave miscompilation, taking the joke as a report.
+- **[357](https://github.com/anthropics/rattle/issues/357)**<br>**The reader filed:** kind `soundness`, action `check-here`, component `antt-checker`<br>**Now:** kind `no-request`, action `none`, component `none`<br>**Why:** The first reader gave soundness, taking the joke as a report.
+- **[397](https://github.com/anthropics/rattle/issues/397)**<br>**The reader filed:** kind `memory-or-concurrency`, action `check-here`, component `rattle-compiler`<br>**Now:** kind `no-request`, action `none`, component `none`<br>**Why:** The first reader gave memory-or-concurrency, taking the joke as a report.
+- **[506](https://github.com/anthropics/rattle/issues/506)**<br>**The reader filed:** kind `soundness`, action `check-here`, component `rattle-compiler`<br>**Now:** kind `no-request`, action `none`, component `none`<br>**Why:** The first reader gave soundness, taking the parody as a report.
+- **[1375](https://github.com/anthropics/rattle/issues/1375)**<br>**The reader filed:** same kind and action; reason and confidence rewritten<br>**Now:** `security-boundary`, `check-here`<br>**Why:** Kept as security-boundary because the body repeats a claim that can be checked (rule 2); item 149 is the report itself.
+- **[1474](https://github.com/anthropics/rattle/issues/1474)**<br>**The reader filed:** kind `capability`, action `context`, component `rattle-library`<br>**Now:** kind `no-request`, action `none`, component `none`<br>**Why:** The first reader gave capability.
+- **[1488](https://github.com/anthropics/rattle/pull/1488)**<br>**The reader filed:** kind `project-policy`, action `context`, component `repository`<br>**Now:** kind `no-request`, action `none`, component `none`<br>**Why:** The first reader gave project-policy. Changes that delete the whole tree with no technical content are read as no-request, as items 126 and 137.
+- **[1497](https://github.com/anthropics/rattle/issues/1497)**<br>**The reader filed:** kind `capability`, action `context`<br>**Now:** kind `no-request`, action `none`<br>**Why:** The first reader gave capability.
+- **[1505](https://github.com/anthropics/rattle/issues/1505)**<br>**The reader filed:** same kind and action; reason and confidence rewritten<br>**Now:** `soundness`, `check-here`<br>**Why:** A question about a contract that promises less than the name of the function suggests; soundness comes first in the order of kinds.
+- **[1510](https://github.com/anthropics/rattle/issues/1510)**<br>**The reader filed:** kind `miscompilation`, action `check-here`, component `rattle-compiler`<br>**Now:** kind `no-request`, action `none`, component `none`<br>**Why:** The first reader gave miscompilation, taking the joke as a report.
 
 ## Upstream pull requests 50 and 54
 
 - Pull request 50 adds 411 lines and removes 1,776 in 11 files; pull request 54 adds 779 and removes 1,776 in 17 files. Besides example code of their own, both remove the same four files, and neither body mentions it. VERIFIED on the forge's API, 2026-12-21.
 - The four files hold exactly 1,776 lines in this fork's tree at commit `64f9a69c4`. MEASURED.
 
-| Path | Lines in this fork | Why Windows cannot hold it |
-|---|---|---|
-| `antt/crates/antt-refiner/src/con.rs` | 1,486 | CON is a reserved device name |
-| `antt/mathlib/third_party/mathlib/src/Names/Con.antt` | 97 | CON is a reserved device name |
-| `antt/port/cubical/overrides/Cubical.Hits.Pushout.Properties/pushout_iso*.antt` | 1 | `*` is not allowed in a file name; the file is a symbolic link |
-| `antt/third_party/cubical/overrides/Cubical.Hits.Pushout.Properties/pushout_iso*.antt` | 192 | `*` is not allowed in a file name |
+<!-- A list, because a table of these cells is wider than the page. Each item starts with: Path. -->
+
+- **`antt/crates/antt-refiner/src/con.rs`**<br>**Lines in this fork:** 1,486 · **Why Windows cannot hold it:** CON is a reserved device name
+- **`antt/mathlib/third_party/mathlib/src/Names/Con.antt`**<br>**Lines in this fork:** 97 · **Why Windows cannot hold it:** CON is a reserved device name
+- **`antt/port/cubical/overrides/Cubical.Hits.Pushout.Properties/pushout_iso*.antt`**<br>**Lines in this fork:** 1<br>**Why Windows cannot hold it:** `*` is not allowed in a file name; the file is a symbolic link
+- **`antt/third_party/cubical/overrides/Cubical.Hits.Pushout.Properties/pushout_iso*.antt`**<br>**Lines in this fork:** 192<br>**Why Windows cannot hold it:** `*` is not allowed in a file name
 
 - These are the four paths of the tree that a Windows file system cannot hold. A checkout on Windows leaves them out of the working tree, and a commit made from the whole tree there records them as deleted. This fork's own checkouts on Windows meet the same four paths. VERIFIED.
 - HYPOTHESIS: both changes were committed from a Windows checkout, and the removal is an accident of the file system. It explains a removal that matches the four files to the line and that neither body mentions; nothing in the items says what the authors meant. The read files both changes by what they add.

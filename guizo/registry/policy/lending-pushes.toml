@@ -1,0 +1,15 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/library/std/proofs/Collections/Deque/Answers.antt",
+  "rattle/library/std/proofs/Collections/Linked/Answers.antt",
+  "rattle/library/std/src/collections/linked_list.rt",
+  "rattle/library/std/tests/deque_edits/BUILD.bazel",
+  "rattle/library/std/tests/deque_edits/src/main.rt",
+  "rattle/library/third_party/rust/std/src/collections/vec_deque.rt",
+  "rattle/library/third_party/rust/std/src/collections/vec_deque/editing.rt",
+]
+kind = "modified"
+reason = "By zimkk, in a fork of Rattle (zimkk/rattle, commit ab5e8c8c61f8da468d479e496c0668a22d9f4790): push_front_mut, push_back_mut and insert_mut."

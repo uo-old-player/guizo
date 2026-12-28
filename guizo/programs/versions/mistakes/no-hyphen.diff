@@ -1,0 +1,14 @@
+A mistake: a name may not have a `-`.
+Refused with: `read-is_letter` has goals that its tactic doesn't prove
+
+--- a/src/read.rt
++++ b/src/read.rt
+@@ -154,7 +154,7 @@
+ fn is_letter(b: u8) -> bool
+     ensures { result ≡ specs.is_letter b }
+ {
+-    b'0' <= b && b <= b'9' || b'A' <= b && b <= b'Z' || b'a' <= b && b <= b'z' || b == b'-'
++    b'0' <= b && b <= b'9' || b'A' <= b && b <= b'Z' || b'a' <= b && b <= b'z'
+ }
+ 
+ /// Whether each name is one that may stand there. There is always at least one name, which may be

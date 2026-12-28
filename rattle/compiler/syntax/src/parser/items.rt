@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: correction hint-before-literal of guizo/registry/corrections.toml.
 
 //! Items.
 
@@ -196,7 +197,8 @@ pub(super) fn at_item(parser: &Parser<'_>) -> bool
 {
     parser.at(Pound)
         || parser.at(Pub)
-        || (parser.at(Async) && (parser.second_is(Fn) || parser.second_is(Unsafe)))
+        || (parser.at(Async)
+            && (parser.second_is(Fn) || parser.second_is(Unsafe) || parser.second_is(Extern)))
         || (parser.at(Const) && !super::blocks::at_const_block(parser))
         || parser.at(Final)
         || (parser.at(Unsafe) && !parser.second_is(OpenBrace) && !parser.second_is(OpenBlock))

@@ -1,0 +1,18 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "1756"
+fault = "Upstream issue 1756."
+title = "A numeral divided by 0 in `omega`"
+anchor = "divided-by-zero"
+part = "The tactic `omega`"
+base = "`omega` took a numeral divided by 0 for an unknown number. A product of two of them was then a product of unknowns, so a true goal such as `(1 / 0) * (1 % 0) ≤ 0` was refused."
+here = "It is worked out: `n / 0` is 0 and `n % 0` is `n`, as `Prim.Native.Nat` defines them. The kernel judges the proof as before."
+credit = "The correction and its test are by Vasileios Drosatos, of the Rattle Foundation's fork."
+author = "Vasileios Drosatos"
+from = ["https://github.com/rattle-foundation/rattle/commit/b3d70a46f71f55c3c0bd9ad35cd5eb620430a046"]
+patch_ids = ["61be581b99ee55b115357f8a45d44cc906c1f410"]
+commit = "49a69c4085b8f6d062fe30d4dc99c490e8dd684c"
+tests = "-p antt --test omega by_zero"
+fails = ["a_numeral_divided_by_zero_is_a_numeral"]

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by the Guizo project: correction unnamed-variable of guizo/registry/corrections.toml.
 
 mod ABlankBehindAllThatIsMatchedNeedNotBeRead
 mod ABlankIsDecidedThroughAComponentOfAFieldsCurrentValue
@@ -22,6 +23,7 @@ mod ACallChangesTheFieldOnWhichATuplesTypeHangs
 mod ACallChangesTheFieldOnWhichATuplesTypeHangsTwin
 mod ACallInAMutualBlockDependsOnALaterArgumentThroughAnEquation
 mod ACallInAMutualBlockDependsOnALaterArgumentThroughAnEquationTwin
+mod ACallInATypeGivesOneTermAtAFieldWithNoName
 mod ACallInATypeNamesABinderOfTheTypesOwn
 mod ACallInATypeThatAnElimsMotiveAbstracts
 mod ACallInsideACallsArgumentNamesTheScrutineeWhereItsOwnHypothesisKeepsIt

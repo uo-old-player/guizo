@@ -295,10 +295,38 @@ files = [
 ]
 
 [[tests]]
+text = "The `Bag` example in the README of AnTT, and its two pictures, write the list the way `antt fmt` does. By YourWisemaker, in [pull request 291](https://github.com/cfigueiroa/guizo/pull/291)."
+files = [
+  "antt/docs/images/example-dark.svg",
+  "antt/docs/images/example-light.svg",
+]
+
+[[tests]]
 text = "The grammar of four READMEs is right. By qiqing-77, in [pull request 319](https://github.com/cfigueiroa/guizo/pull/319)."
 files = [
   "README.md",
   "rattle/examples/exprc/README.md",
   "rattle/examples/ray_tracer/README.md",
   "rattle/examples/zlib/README.md",
+]
+
+[[tests]]
+text = "Without a network, `x86-run` takes an address of length zero as no address, as Linux does, and no longer refuses to send. By arry043, in [pull request 333](https://github.com/cfigueiroa/guizo/pull/333)."
+files = [
+  "x86-model/x86-run/confine.c",
+]
+
+[[tests]]
+text = "`antt-core` refuses a size with a plus in front, as `antt check` does. By snowmanjy, in [pull request 334](https://github.com/cfigueiroa/guizo/pull/334)."
+files = [
+  "antt/crates/antt-core/tests/core/honest.rs",
+]
+
+[[tests]]
+text = "A program says how `rustc` looks up a method on a tuple of 13 fields, where Rattle answers otherwise. It has the mark `manual` until the two agree. By JAOUADERRADI, in [pull request 340](https://github.com/cfigueiroa/guizo/pull/340)."
+files = [
+  "rattle/tests/dialect/README.md",
+  "rattle/tests/dialect/tuple_lookup/BUILD.bazel",
+  "rattle/tests/dialect/tuple_lookup/expected.txt",
+  "rattle/tests/dialect/tuple_lookup/src/main.rt",
 ]

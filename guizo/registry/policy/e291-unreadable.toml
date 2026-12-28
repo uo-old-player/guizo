@@ -1,0 +1,7 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "antt/crates/antt-elab/tests/unreadable_module_paths.rs"
+kind = "added"
+reason = "Correction e291-unreadable of guizo/registry/corrections.toml: its tests."

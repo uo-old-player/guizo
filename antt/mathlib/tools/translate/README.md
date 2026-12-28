@@ -1,3 +1,5 @@
+<!-- Modified by the Guizo project: the corrections of Onyx Box, from OnyxBoxApp/rattle. -->
+
 # The translator
 
 It reads a dump of compiled Lean declarations and writes AnTT source, one module for each Lean module, with every argument written out.
@@ -27,6 +29,10 @@ AnTT's kernel reads and types each declaration on its own, so the text is shaped
 - **Statement and proof.** Where a theorem is an `abbrev`, both begin with the same binders and lets, which the kernel then types once. For that, all theorems but the final ones have explicit binders. Proofs that take long stay shut, so that nothing waits for them.
 - **Closed terms** that many declarations repeat get a name, `closed-…`, after the last declaration that they mention.
 
+## Names that are held to a mark
+
+The base and the passes find constants of Lean and Mathlib by name, and a project may declare another constant of such a name. `base/MARKS.tsv` has a SHA-256 mark of each known constant, over its kind, type, value and all that these use. Where a dump declares a known name with another mark, nothing is translated. So another version of Lean or Mathlib is refused too, until `run.sh marks CHECKOUT WORK` has written the table anew; run `run.sh base` after it.
+
 ## The files
 
 | file | what it does |
@@ -41,6 +47,7 @@ AnTT's kernel reads and types each declaration on its own, so the text is shaped
 | `prune.rs` | after all is translated: unused codes go, and a proof that Lean took out of a definition (`_proof_1`) goes back if it has one use |
 | `stated.rs`, `closed.rs` | the types that lets state, and names for closed terms that many declarations repeat |
 | `out.rs`, `print.rs`, `names.rs` | AnTT's terms, their text with shared parts under `let`, and names |
+| `marks.rs` | the marks of the known constants |
 | `run.rs`, `sigs.rs` | the passes, and the check of the base against Lean's types |
 | `base/` | the table of constants that the base stands for, other proofs of a few lemmas, and the declarations that get casts |
 

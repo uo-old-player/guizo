@@ -62,7 +62,11 @@ async function ask() {
     provenance.textContent = `What each checker printed just now on your machine, in ${took.join(" and ")}.`;
     note.textContent = "Nothing was sent anywhere.";
   } catch (thrown) {
-    note.textContent = thrown.message;
+    for (const place of Object.values(answers)) {
+      const verdict = place.querySelector(".verdict");
+      if (verdict.textContent === "Asking") verdict.textContent = "Could not run";
+    }
+    note.textContent = `Press the button to try again. ${thrown.message}`;
   }
   button.disabled = false;
 }

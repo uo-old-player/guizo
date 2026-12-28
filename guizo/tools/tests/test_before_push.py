@@ -23,12 +23,12 @@ THREE = Step("three", ("three.py",))
 
 
 def commands_of_the_workflow() -> set[str]:
-    """What the workflow runs with Python, but for the runs of the mutations and the question to the proved program."""
+    """What the workflow runs with Python, but for the runs of the mutations, the question to the proved program and the script taken from the base."""
     text = (ROOT / ".github/workflows/guizo-checks.yml").read_text(encoding="utf-8")
     found = set()
     for line in re.findall(r"(?m)^\s*(?:run: )?python3 (.+)$", text):
         line = line.split(" | ")[0].strip()
-        if "--program" in line or "--markdown" in line:
+        if "--program" in line or "--markdown" in line or "$RUNNER_TEMP" in line:
             continue
         found.add(re.sub(r' (?:-v|--head (?:HEAD|"\$HEAD_SHA"))$', "", line))
     return found

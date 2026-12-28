@@ -1,0 +1,13 @@
+# Copyright 2026 Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+sh_test(
+    name = "one_equals_test",
+    size = "small",
+    srcs = ["one_equals.sh"],
+    args = ["$(rootpath //bazel:rattle)"],
+    data = ["//bazel:rattle"],
+    target_compatible_with = ["@platforms//os:linux"],
+)

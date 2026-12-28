@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by the Guizo project: correction unnamed-variable of guizo/registry/corrections.toml.
 
 mod ABlankAtAPretypeIsNotPassedOver
 mod ABlankBeforeAnAbsurdSplitIsNotPassedOver
@@ -17,6 +18,8 @@ mod ACallChangesAnArgumentToWhatHoldsAnOpenBlank
 mod ACallChangesWhatABlockShares
 mod ACallDependsOnAModulesParameterThatAnElimTakesApart
 mod ACallInABindersAnnotationDoesNotDescend
+mod ACallInATypeGivesTwoTerms
+mod ACallInATypeGivesTwoTermsAtFieldsWithNoName
 mod ACallInATypeThatAMotiveAbstractsDoesNotDescend
 mod ACallLeavesACofibrationOut
 mod ACallNamesTheScrutineeInACaseBesideOneThatNamesItsHypothesis

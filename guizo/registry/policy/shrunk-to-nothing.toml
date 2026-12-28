@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/library/third_party/rust/alloc/src/alloc.rt"
+kind = "modified"
+reason = "Correction shrunk-to-nothing of guizo/registry/corrections.toml: a block that shrinks to no bytes is given back."
+
+[[divergence]]
+path = "rattle/library/alloc/proofs/Alloc/Global.antt"
+kind = "modified"
+reason = "Correction shrunk-to-nothing of guizo/registry/corrections.toml: the proof that goes with it."
+
+[[divergence]]
+paths = [
+  "rattle/library/std/tests/alloc/to_nothing/BUILD.bazel",
+  "rattle/library/std/tests/alloc/to_nothing/src/main.rt",
+]
+kind = "added"
+reason = "Correction shrunk-to-nothing of guizo/registry/corrections.toml: its test."

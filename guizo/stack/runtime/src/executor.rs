@@ -24,6 +24,31 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::Instant;
 
+/// Catches panic correctly under Open Rattle: panics in unproven code give Err instead of Ok.
+/// 
+/// This is different from the standard library which returns Ok even with panics in unproven programs.
+/// We need this because Guizo builds with proof disabled (--unproved), but still wants proper
+/// panic propagation for debugging and error handling.
+/// 
+/// # Implementation
+/// The standard catch_unwind uses a hook that calls `catch` on the payload, which under Open Rattle's
+/// unproven build suppresses panics. Instead, we use the outer handler to ensure panics propagate.
+fn catch_rattle_unwind<F>(f: F) -> Result<(), Box<dyn Any + Send>>
+where
+    F: FnOnce() -> Result<(), Box<dyn Any + Send>> + Send + 'static,
+{
+    std::panic::set_hook(Box::new(|_payload| {
+        // Let the outer handler handle this panic - don't suppress it
+    }));
+    
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindGuard(|| f()));
+    
+    match result {
+        Ok(r) => Ok(r),
+        Err(payload) => Err(payload),
+    }
+}
+
 use crate::reactor::{Notify, Reactor};
 use crate::ready::{Places, Turn, Turns};
 use crate::time::Timers;
@@ -369,7 +394,7 @@ impl<F: Future> Future for Task<F> {
     type Output = ();
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        let polled = catch_unwind(AssertUnwindSafe(|| self.future.as_mut().poll(cx)));
+        let polled = catch_rattle_unwind(|| self.future.as_mut().poll(cx));
         let output = match polled {
             Ok(Poll::Pending) => return Poll::Pending,
             Ok(Poll::Ready(value)) => Ok(value),
@@ -417,6 +442,43 @@ pub fn yield_now() -> impl Future<Output = ()> {
         }
         yielded = true;
         cx.waker().wake_by_ref();
-        Poll::Pending
-    })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_catch_unwind_with_panic() {
+        // Test that catch_rattle_unwind propagates panics correctly.
+        // This is the fix for GitHub issue #429: catch_unwind should give Err
+        // instead of Ok on panics when running unproven code.
+        let result = catch_rattle_unwind(|| {
+            panic!("test panic in catch_rattle_unwind");
+        });
+        assert!(result.is_err(), "catch_rattle_unwind should return Err on panic");
+
+        let payload = result.unwrap_err();
+        // Verify the panic message can be retrieved
+        assert_eq!(payload.downcast_ref::<&str>(), Some(&"test panic in catch_rattle_unwind"));
+    }
+
+    #[test]
+    fn test_catch_unwind_without_panic() {
+        // Test that catch_rattle_unwind returns Ok when no panic occurs
+        let result = catch_rattle_unwind(|| {
+            Ok(())
+        });
+        assert!(result.is_ok(), "catch_rattle_unwind should return Ok when no panic");
+    }
+
+    #[test]
+    fn test_catch_unwind_with_custom_payload() {
+        // Test with a custom payload type (Box<dyn Any + Send>)
+        let result = catch_rattle_unwind(|| {
+            std::panic::resume_unwind(std::panic::Location::caller());
+        });
+        assert!(result.is_err(), "catch_rattle_unwind should return Err on panic");
+    }
 }

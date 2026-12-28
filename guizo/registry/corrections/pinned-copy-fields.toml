@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "pinned-copy-fields"
+fault = "The commit that corrected it in rattlelang (rattlelang/rattle 4afe6d3ea15e9f045c172991d61befb84f910e88)."
+title = "A pinned field that can be copied"
+anchor = "pinned-copy-fields"
+part = "The compiler, where it writes the proofs"
+base = "A field of a pinned value could not be written where its type was `Copy`, unless the type also had the bound `Unpin`. Pinning changes nothing for such a type."
+here = "The field can be written. A value that is not `Copy` still cannot be moved out."
+credit = "The correction and its tests are by Farouk Umar, in the repository rattlelang/rattle."
+author = "Farouk Umar"
+from = ["https://github.com/rattlelang/rattle/commit/4afe6d3ea15e9f045c172991d61befb84f910e88", "https://github.com/rattlelang/rattle/commit/2cac1a8853c25f0137826b2f3c6979b92133a25d"]
+patch_ids = ["f0d45e48d783172052af068d15be096667cd7165", "ccc9b70e472c5b72bfa45ba2f79077272e5d57e3"]
+changed = "The two commits are one here, and a test target names the proof of the crate that shows the fault."
+commit = "ee3a561cb083a76e2e673e89314f7a832f583ad1"
+asks = "bazel"
+tests = "//compiler/proving/proof-terms/tests/examples/resources/pins/unpin:unpin_test"
+fails = ["//compiler/proving/proof-terms/tests/examples/resources/pins/unpin:unpin_test a use of a pinned place"]

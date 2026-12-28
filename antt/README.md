@@ -1,4 +1,4 @@
-<!-- Modified by the Guizo project: pull request 205, by 4lxn. -->
+<!-- Modified by the Guizo project: pull request 205, by 4lxn, and pull request 291, by YourWisemaker. -->
 # AnTT
 
 Research preview. Not maintained and not accepting contributions.
@@ -47,7 +47,7 @@ sum (x ∷ xs) = x + sum xs
 -- add_left_comm      : (n m k : ℕ) → n + (m + k) ≡ m + (n + k)
 sum (swap x y xs i) = add_left_comm x y (sum xs) i
 
-total : sum (7 ∷ 8 ∷ 9 ∷ []) ≡ 24
+total : sum [ 7, 8, 9 ] ≡ 24
 -- `sum` is opaque to the normalizer unless we ask to unfold it
 unfolding sum
 total = refl

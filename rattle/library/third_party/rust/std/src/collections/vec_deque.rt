@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Modified by the Guizo project: see guizo/registry/policy/lending-pushes.toml.
 
 //! A queue. A contract sees the list of its elements, from the front.
 
@@ -183,6 +184,15 @@ impl<T> VecDeque<T> {
     }
 
     #[inline]
+    pub fn push_front_mut(&mut self, value: T) -> &mut T
+        ensures value { result.old ≡ value }
+        ensures writes_back { self.new ≡ result.new ∷ self.old }
+    {
+        self.push_front(value);
+        at_mut(self, 0)
+    }
+
+    #[inline]
     pub fn push_back(&mut self, value: T)
         ensures { self.new ≡ self.old ++ [ value ] }
     {
@@ -190,6 +200,16 @@ impl<T> VecDeque<T> {
         let end = position(self.slots.capacity(), self.head, self.len);
         self.len += 1;
         self.slots.put(end, value);
+    }
+
+    #[inline]
+    pub fn push_back_mut(&mut self, value: T) -> &mut T
+        ensures value { result.old ≡ value }
+        ensures writes_back { self.new ≡ self.old ++ [ result.new ] }
+    {
+        let last = self.len;
+        self.push_back(value);
+        at_mut(self, last)
     }
 
     #[inline]

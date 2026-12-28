@@ -60,7 +60,28 @@ What continuous integration did with the three programs, and what that shows, is
 
 ## Running it
 
-It needs Linux on x86-64, Bazel, and the Rattle compiler at `rattle/build/rattle`, which takes [hours to build](../../../rattle/README.md#building-from-source). In the folder `guizo/examples`:
+There are two ways to run it, and the slow source build is optional.
+
+Without Bazel, install the prebuilt compiler. The installer needs Linux on x86-64, with a processor of the x86-64-v3 level, which has AVX2, and it stops when `/proc/cpuinfo` lacks a feature that it checks. It is described on [the toolchain page](../../toolchain/README.md), and it puts `guizo` in `~/.guizo`:
+
+```sh
+export PATH="$HOME/.guizo/bin:$PATH"
+guizo run --proved ~/.guizo/examples/installments 10000 3
+```
+
+This proves the program, writes it, and splits 10,000 cents in three.
+
+To see the refusal, put a common mistake in a copy of the example. It forgets what is left when a price does not divide evenly:
+
+```sh
+cp -r ~/.guizo/examples/installments .
+sed -i 's/total % count/0/' installments/src/main.rt
+guizo prove installments
+```
+
+With Bazel, there are two ways to get the compiler. With the installed `guizo`, `guizo bazel CHECKOUT` prepares a checkout of Guizo and puts the installed compiler at `rattle/build/rattle` in it, so that Bazel can use it without rebuilding it. Bazel reuses the recorded proofs only when the checkout's sources match the ones they were made from, and `guizo bazel` downloads them then. When they do not match, `guizo bazel` says that the checkout has other sources, and Bazel checks the library again.
+
+Without the installer, the compiler is built from source, which takes [hours](../../../rattle/README.md#building-from-source). That build is optional. Either way, Bazel uses the compiler at `rattle/build/rattle`. In the folder `guizo/examples`:
 
 ```sh
 bazel run //installments -- 10000 3

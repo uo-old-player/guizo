@@ -6,10 +6,13 @@
 from __future__ import annotations
 
 import re
-import tomllib
+import sys
 from datetime import date
 from html import escape
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+from guizo_tools import lists  # noqa: E402
 
 FORGE = "https://github.com/cfigueiroa/guizo"
 
@@ -21,7 +24,8 @@ class Unfit(Exception):
 
 
 def load(path: Path) -> dict:
-    return tomllib.loads(path.read_text(encoding="utf-8"))
+    """A file of TOML, with the files of the folder beside it that has its name."""
+    return lists.read(path)
 
 
 def typeset(text: str) -> str:

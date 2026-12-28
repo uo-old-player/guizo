@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project: see guizo/registry/policy/last-line-of-tests.toml.
 
 # run_tests.sh HARNESS IO_HARNESS LIST [SECONDS]: runs each test in a process of its own.
 set -eu
@@ -38,7 +39,7 @@ errors=$(mktemp)
 trap 'rm "$errors"' EXIT
 
 passed=0 failed=0
-while read -r id name expected text; do
+while read -r id name expected text || [[ -n $id ]]; do
   if [ "$expected" = ignored ]; then
     echo "ignored $name"
     continue

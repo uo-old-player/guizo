@@ -203,9 +203,9 @@ class Group:
 
 
 def table(root: Path = ROOT) -> dict[tuple[str, ...], tuple[str, str]]:
-    """The programs of the table of guizo/programs/README.md: what they do, and what they are compared with."""
+    """The programs of the list of guizo/programs/README.md: what they do, and what they are compared with."""
     text = (root / "guizo/programs/README.md").read_text(encoding="utf-8")
-    rows = re.findall(r"^\| (\[`.+?) \| (.+?) \| (.+?) \|$", text, re.M)
+    rows = re.findall(r"^- \*\*(\[`.+?)\*\*<br>(.+?)<br>\*\*Compared with:\*\* (.+)$", text, re.M)
     return {tuple(re.findall(r"\[`(\w+)`\]", names)): (does, with_) for names, does, with_ in rows}
 
 
@@ -218,7 +218,7 @@ def groups(root: Path = ROOT) -> list[Group]:
     if untold := {it.parent.parent.name for it in (root / "guizo/programs").glob("*/src/main.rt")} ^ set(named):
         raise Unfit(f"programs.toml and guizo/programs do not have the same programs: {sorted(untold)}")
     if untold := set(named) ^ {it for names in rows for it in names}:
-        raise Unfit(f"programs.toml and the table of guizo/programs/README.md do not have the same programs: {sorted(untold)}")
+        raise Unfit(f"programs.toml and the list of guizo/programs/README.md do not have the same programs: {sorted(untold)}")
     for group in told:
         own = tuple((names, *said) for names, said in rows.items() if set(names) <= set(group["programs"]))
         listed.append(Group(group["kind"], group["paper"], own, sum(map(count, group["compared"])), group["of"], count(group["refused"])))

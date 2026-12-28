@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Modified by the Guizo project: correction E172 of guizo/registry/corrections.toml.
+// Modified by the Guizo project: corrections E172 and later-name of guizo/registry/corrections.toml.
 
 //! The scope's other name-binding layers — block frames, the pending members of the group being
 //! scoped, the imports — each read as a slice or by name and changed only through methods that
@@ -569,6 +569,15 @@ impl<'a> Frames<'a> {
             named |= f.block.is_some() && !(f.below.is_empty() && f.blocks.is_empty());
         }
         waits
+    }
+
+    /// Whether a block around, the file included, declares `name` further down, nearer than any block that has it.
+    pub(super) fn declares_below(&self, name: &str) -> bool {
+        (self.outward())
+            .take_while(|(_, f)| !f.names.contains_key(name))
+            .any(|(_, f)| {
+                (f.below.get(name)).is_some_and(|all| all.iter().any(|it| it.1.declares()))
+            })
     }
 
     /// From now on the block `at` takes these names further down.

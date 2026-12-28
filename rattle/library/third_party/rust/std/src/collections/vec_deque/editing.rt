@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Modified by the Guizo project: see guizo/registry/policy/lending-pushes.toml.
 
 //! The methods that move elements. Each moves those on the shorter side.
 
@@ -21,6 +22,15 @@ impl<T> VecDeque<T> {
         let at = position(self.slots.capacity(), self.head, index);
         self.slots.put(at, value);
         self.len += 1;
+    }
+
+    pub fn insert_mut(&mut self, index: usize, value: T) -> &mut T
+        ensures value { result.old ≡ value }
+        ensures writes_back { self.new ≡ take index self.old ++ (result.new ∷ drop index self.old) }
+        panics_only_if { length self.old < index }
+    {
+        self.insert(index, value);
+        &mut self[index]
     }
 
     pub fn remove(&mut self, index: usize) -> Option<T>

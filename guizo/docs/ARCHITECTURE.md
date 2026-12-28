@@ -49,24 +49,25 @@ Upstream documents six stages (INVENTORY, [inventory/03-backend-bootstrap-tcb.md
 
 ## The fork's own parts
 
-| Path | Role |
-|---|---|
-| `guizo/docs/` | Charter, status, roadmap, decisions, policies, inventory and research. |
-| `guizo/registry/policy.toml` | The base commit, the owned paths and every declared divergence. |
-| `guizo/registry/upstreams.toml`, `guizo/registry/followed.toml` | The projects the fork follows. Those whose commits are read one by one, with what was read and not taken. |
-| `guizo/registry/snapshots/` | What the forge said about those projects at the last review, and how far their commits were read. |
-| `guizo/registry/corrections.toml`, `guizo/registry/ports.toml` | Where each correction, and each component from another project, was taken from. |
-| `guizo/registry/figures.toml`, `guizo/registry/advisories.toml` | The numbers that pages repeat, with the place that each comes from. The published advisories that fit a package of the tree and do no harm here. |
-| `guizo/tools/` | The guards: registries, provenance, leaks, identities, links and numbers of the pages, citations, Windows paths, the files of a checkout, advisories, the upstream watch and the reading list. The programs that read what a run left into a record. The comparisons of a program in Guizo with the one that it replaces. |
-| `guizo/ci/` | Scripts the workflows run, each with a test of its own, and the tables of mutations that test those tests. |
-| `guizo/programs/`, `guizo/examples/` | Programs with a contract and a proof, and the library that came from another project. |
-| `guizo/everyday/` | Ordinary programs in Rust, written by whoever wants to. They are built with `rustc` and with Guizo, and have to print the same. |
-| `guizo/proofs/` | A proof about a model, with the broken versions that must be refused. |
-| `guizo/measurements/` | The record of each run that a page cites. |
-| `guizo/site/` | The site, and the checker as WebAssembly that its pages run. |
-| `guizo/toolchain/` | The compiler as a download: how it is packed, installed and tried, and the command `guizo`, which proves a program without Bazel. |
-| `.devcontainer/` | A machine in the browser with `rustc` and the published compiler, for whoever wants to install nothing. |
-| `.github/workflows/` | 28 workflows. On a change of what they are about: `guizo-checks`, on every one, and `antt-alone`, `antt-arm64`, `antt-build`, `antt-recheck`, `antt-suite`, `async`, `cargo`, `compiler-correction`, `corrections`, `devcontainer`, `everyday`, `first-pull-request`, `installments`, `programs`, `recheck`, `site`, `small-program`, `stack`, `systems` and `upstream-tests`. Each day or week: `advisories`, `published` and `upstream-watch`. By hand: `bootstrap-probe`, `original-tests` and `toolchain`. [TESTING.md](TESTING.md) says what they check. |
+<!-- A list, because a table of these cells is wider than the page. Each item starts with: Path. -->
+
+- **`guizo/docs/`**<br>**Role:** Charter, status, roadmap, decisions, policies, inventory and research.
+- **`guizo/registry/policy.toml`**<br>**Role:** The base commit, the owned paths and every declared divergence, with the files of the folder `policy`.
+- **`guizo/changes`**<br>**Role:** What came in since the last version, a file for each change. `run.py changelog` moves it into `CHANGELOG.md`.
+- **`guizo/registry/upstreams.toml`, `guizo/registry/followed.toml`**<br>**Role:** The projects the fork follows. Those whose commits are read one by one, with what was read and not taken.
+- **`guizo/registry/snapshots/`**<br>**Role:** What the forge said about those projects at the last review, and how far their commits were read.
+- **`guizo/registry/corrections.toml`, `guizo/registry/ports.toml`**<br>**Role:** Where each correction, and each component from another project, was taken from.
+- **`guizo/registry/figures.toml`, `guizo/registry/advisories.toml`**<br>**Role:** The numbers that pages repeat, with the place that each comes from. The published advisories that fit a package of the tree and do no harm here.
+- **`guizo/tools/`**<br>**Role:** The guards: registries, provenance, leaks, identities, links and numbers of the pages, citations, Windows paths, the files of a checkout, advisories, the upstream watch and the reading list. The programs that read what a run left into a record. The comparisons of a program in Guizo with the one that it replaces.
+- **`guizo/ci/`**<br>**Role:** Scripts the workflows run, each with a test of its own, and the tables of mutations that test those tests.
+- **`guizo/programs/`, `guizo/examples/`**<br>**Role:** Programs with a contract and a proof, and the library that came from another project.
+- **`guizo/everyday/`**<br>**Role:** Ordinary programs in Rust, written by whoever wants to. They are built with `rustc` and with Guizo, and have to print the same.
+- **`guizo/proofs/`**<br>**Role:** A proof about a model, with the broken versions that must be refused.
+- **`guizo/measurements/`**<br>**Role:** The record of each run that a page cites.
+- **`guizo/site/`**<br>**Role:** The site, and the checker as WebAssembly that its pages run.
+- **`guizo/toolchain/`**<br>**Role:** The compiler as a download: how it is packed, installed and tried, and the command `guizo`, which proves a program without Bazel.
+- **`.devcontainer/`**<br>**Role:** A machine in the browser with `rustc` and the published compiler, for whoever wants to install nothing.
+- **`.github/workflows/`**<br>**Role:** 32 workflows. On a change of what they are about: `guizo-checks`, on every one, and `antt-alone`, `antt-arm64`, `antt-build`, `antt-recheck`, `antt-suite`, `async`, `cargo`, `compiler-correction`, `corrections`, `course`, `devcontainer`, `everyday`, `first-pull-request`, `installments`, `mathlib-tools`, `programs`, `recheck`, `repairs`, `site`, `small-program`, `stack`, `systems` and `upstream-tests`. Each day or week: `advisories`, `published` and `upstream-watch`. When an issue is opened or gets a label: `issue-labels`. By hand: `bootstrap-probe`, `original-tests` and `toolchain`. [TESTING.md](TESTING.md) says what they check.
 
 None of the fork's own parts decides whether a proof is accepted. Whoever uses the download also trusts how it was packed, which [its page](../toolchain/README.md#how-it-was-made) tells. See [DECISIONS/0004-tools-in-python-for-now.md](DECISIONS/0004-tools-in-python-for-now.md).
 

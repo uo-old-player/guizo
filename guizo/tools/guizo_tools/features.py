@@ -276,13 +276,15 @@ def anchor(heading: str) -> str:
 
 
 def summary(areas: list[Area], rows: list[Feature]) -> str:
-    """The table of the page of the repository, with a row for each area. Its links start at .github/."""
-    lines = ["| | Works today | Not there | Rows that work |", "|---|---|---|---|"]
+    """The list of the page of the repository, with an item for each area. Its links start at .github/.
+
+    A list and not a table: on a phone the forge cuts a table of four columns, and the counts were off the screen."""
+    lines = []
     for area in areas:
         size = sum(it.area == area.id for it in rows)
         name = f"[**{area.name}**](../{PAGE}#{anchor(area.name)})"
-        lines.append(f"| {name} | {area.there or 'Nothing yet'} | {area.missing or 'Nothing on the list'} | "
-                     f"{count(rows, 'works', area.id)} of {size} |")
+        lines.append(f"- {name}: {count(rows, 'works', area.id)} of {size} rows<br>**Works:** {area.there or 'Nothing yet'}"
+                     f"<br>**Not there:** {area.missing or 'Nothing on the list'}")
     return "\n".join(lines)
 
 
@@ -298,8 +300,11 @@ def _shown_by(it: Feature) -> str:
 
 
 def _row(it: Feature, origins: dict[str, str]) -> str:
-    cells = (it.name, it.state, _shown_by(it), origins[it.origin], it.note)
-    return "|" + "".join(f" {bars} |" if (bars := cell.replace("|", "\\|")) else " |" for cell in cells)
+    """An item of a list and not a row of a table: the names of the tests made most of the tables wider than the page."""
+    parts = [f"- **{it.name}**: {it.state}", f"**Shown by:** {_shown_by(it)}"]
+    if origins[it.origin]:
+        parts.append(f"**From:** {origins[it.origin]}")
+    return "<br>".join(parts + [it.note] * bool(it.note))
 
 
 def page(areas: list[Area], rows: list[Feature], ran: dict[str, Run], ports: Iterable[Port], repos: dict[str, str]) -> str:
@@ -327,7 +332,7 @@ def page(areas: list[Area], rows: list[Feature], ran: dict[str, Run], ports: Ite
         "[What is guaranteed](GUARANTEES.md) says what is proved and what is only tested.",
         "",
         f"Most of this is not our work. Of the {len(works)} that work, {rattle} came with Rattle, which Anthropic wrote, "
-        f"{own} were made here, and {len(works) - rattle - own} came from other projects. The column **From** says it for "
+        f"{own} were made here, and {len(works) - rattle - own} came from other projects. **From** says it for "
         "each row.",
         "",
         "`registry-check` compares this list with the tree on every change. It fails when a file that a row names is gone or "
@@ -339,6 +344,6 @@ def page(areas: list[Area], rows: list[Feature], ran: dict[str, Run], ports: Ite
         *(f"| [{kind}]({ran[kind].url}) | {what}. [Record](../measurements/{ran[kind].record}) |" for kind, what in RUNS.items() if any(it.run == kind for it in rows)),
     ]
     for area in areas:
-        lines += ["", f"## {area.name}", "", "| What | State | Shown by | From | Note |", "|---|---|---|---|---|"]
+        lines += ["", f"## {area.name}", ""]
         lines += [_row(it, origins) for it in sorted(rows, key=lambda it: STATES.index(it.state)) if it.area == area.id]
     return "\n".join(lines) + "\n"

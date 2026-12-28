@@ -26,19 +26,19 @@ This page is about the fork as a project: its source, its claims and what it pub
 
 ## What exists today
 
-| Threat | Mitigation | Limit |
-|---|---|---|
-| Silent change to upstream files, lost notices | The provenance guard on every change. | It compares text. It cannot judge intent. |
-| Compromised action | Actions pinned by commit hash. Workflows start from read only permissions. | The pinned code itself is not audited. |
-| Secrets in the repository | The leak scan on every change. Workflows use no secret besides the forge's own job token. | Generic patterns only. |
-| Forged cache | Caches are keyed by the hash of the source they came from, and a cached result is never evidence for a claim. | The forge's cache is still trusted for speed. |
-| Hostile upstream change | `upstream-main` only moves forward, and the watch fails the day upstream moves, so a person reads the change before it is merged. | Reading is manual. |
-| Overstated claims | Every fact carries a label. A status page that says what is not done. The numbers that pages repeat are compared with the records that they come from. | Labels are only as honest as their author. |
-| A changed archive | The installer has the SHA-256 of each archive written in it, and stops at any other. The forge signs a statement of the run and the commit that made an archive, which [anyone can check](../toolchain/README.md#how-it-was-made). | The installer and the archives stand behind one account, which can change both. Only the statement tells, to whoever asks for it. |
-| A changed installer | The workflow `published` installs each week what the site offers, by the line of its page, and compares the installer of the site with that of the release. | Once a week, and from the same account. |
-| A dependency with a known hole | The workflow `advisories` asks each week which published advisories fit the Rust packages that the tree pins. | It finds what others have published. No one here has audited those packages. |
-| A proof that attacks the page that checks it | The page loads nothing from elsewhere, and its policy lets it connect to its own address alone. The checker is WebAssembly in a worker, with no file and no network. What a reader writes is not sent anywhere. | A proof can keep the browser busy until its reader stops it. |
-| A proof or a program that makes a false statement pass | Corrections of the faults that are known, each with a test that fails without it. | More are known and open ([KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)). A verdict on the work of someone who may want to deceive is not enough. |
+<!-- A list, because a table of these cells is wider than the page. Each item starts with: Threat. -->
+
+- **Silent change to upstream files, lost notices**<br>**Mitigation:** The provenance guard on every change.<br>**Limit:** It compares text. It cannot judge intent.
+- **Compromised action**<br>**Mitigation:** Actions pinned by commit hash. Workflows start from read only permissions.<br>**Limit:** The pinned code itself is not audited.
+- **Secrets in the repository**<br>**Mitigation:** The leak scan on every change. Workflows use no secret besides the forge's own job token.<br>**Limit:** Generic patterns only.
+- **Forged cache**<br>**Mitigation:** Caches are keyed by the hash of the source they came from, and a cached result is never evidence for a claim.<br>**Limit:** The forge's cache is still trusted for speed.
+- **Hostile upstream change**<br>**Mitigation:** `upstream-main` only moves forward, and the watch fails the day upstream moves, so a person reads the change before it is merged.<br>**Limit:** Reading is manual.
+- **Overstated claims**<br>**Mitigation:** Every fact carries a label. A status page that says what is not done. The numbers that pages repeat are compared with the records that they come from.<br>**Limit:** Labels are only as honest as their author.
+- **A changed archive**<br>**Mitigation:** The installer has the SHA-256 of each archive written in it, and stops at any other. The forge signs a statement of the run and the commit that made an archive, which [anyone can check](../toolchain/README.md#how-it-was-made).<br>**Limit:** The installer and the archives stand behind one account, which can change both. Only the statement tells, to whoever asks for it.
+- **A changed installer**<br>**Mitigation:** The workflow `published` installs each week what the site offers, by the line of its page, and compares the installer of the site with that of the release.<br>**Limit:** Once a week, and from the same account.
+- **A dependency with a known hole**<br>**Mitigation:** The workflow `advisories` asks each week which published advisories fit the Rust packages that the tree pins.<br>**Limit:** It finds what others have published. No one here has audited those packages.
+- **A proof that attacks the page that checks it**<br>**Mitigation:** The page loads nothing from elsewhere, and its policy lets it connect to its own address alone. The checker is WebAssembly in a worker, with no file and no network. What a reader writes is not sent anywhere.<br>**Limit:** A proof can keep the browser busy until its reader stops it.
+- **A proof or a program that makes a false statement pass**<br>**Mitigation:** Corrections of the faults that are known, each with a test that fails without it.<br>**Limit:** More are known and open ([KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)). A verdict on the work of someone who may want to deceive is not enough.
 
 ## Not mitigated yet
 

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Modified by the Guizo project: correction E307 of guizo/registry/corrections.toml.
+// Modified by the Guizo project: corrections E307, later-name and E281 of guizo/registry/corrections.toml.
 
 //! Named blocks in the scope check: names, tables, lines, types beside a block, and applying (docs/elaborator/s3-scope-and-resolution.md).
 
@@ -1172,6 +1172,155 @@ mod X where
   q n = record { f = record { it = n } ; g = refl }
   t : Id N it it
   t = (q (s it)).g
+### part-that-the-block-declares-below no both a name and a part
+== P
+from L.O use N, z
+infixr 4 ◌⊢◌
+abbrev pub ◌⊢◌ : N → N → N
+a ⊢ b = b
+infixr 4 ◌⊢◌!◌
+abbrev pub ◌⊢◌!◌ : N → (N → N → N) → N → N
+a ⊢ f ! c = z
+abbrev pub k : N → N → N
+k x y = y
+== A
+from L.O use N, z, one
+from L.P use k, ◌⊢◌, ◌⊢◌!◌
+mod X where
+  t : Id N (z ⊢ k ! one) z
+  t = refl
+  ! : N
+  ! = z
+### part-that-the-file-declares-below no both a name and a part
+== P
+from L.O use N, z
+infixr 4 ◌⊢◌
+abbrev pub ◌⊢◌ : N → N → N
+a ⊢ b = b
+infixr 4 ◌⊢◌!◌
+abbrev pub ◌⊢◌!◌ : N → (N → N → N) → N → N
+a ⊢ f ! c = z
+abbrev pub k : N → N → N
+k x y = y
+== A
+from L.O use N, z, one
+from L.P use k, ◌⊢◌, ◌⊢◌!◌
+t : Id N (z ⊢ k ! one) z
+t = refl
+! : N
+! = z
+### part-that-the-file-declares-below-a-block no both a name and a part
+== P
+from L.O use N, z
+infixr 4 ◌⊢◌
+abbrev pub ◌⊢◌ : N → N → N
+a ⊢ b = b
+infixr 4 ◌⊢◌!◌
+abbrev pub ◌⊢◌!◌ : N → (N → N → N) → N → N
+a ⊢ f ! c = z
+abbrev pub k : N → N → N
+k x y = y
+== A
+from L.O use N, z, one
+from L.P use k, ◌⊢◌, ◌⊢◌!◌
+mod X where
+  t : Id N (z ⊢ k ! one) z
+  t = refl
+! : N
+! = z
+### part-that-a-block-around-declares-below no both a name and a part
+== P
+from L.O use N, z
+infixr 4 ◌⊢◌
+abbrev pub ◌⊢◌ : N → N → N
+a ⊢ b = b
+infixr 4 ◌⊢◌!◌
+abbrev pub ◌⊢◌!◌ : N → (N → N → N) → N → N
+a ⊢ f ! c = z
+abbrev pub k : N → N → N
+k x y = y
+== A
+from L.O use N, z, one
+from L.P use k, ◌⊢◌, ◌⊢◌!◌
+mod X where
+  mod Y where
+    t : Id N (z ⊢ k ! one) z
+    t = refl
+  ! : N
+  ! = z
+### part-that-is-a-constructor-below no both a name and a part
+== P
+from L.O use N, z
+infixr 4 ◌⊢◌
+abbrev pub ◌⊢◌ : N → N → N
+a ⊢ b = b
+infixr 4 ◌⊢◌!◌
+abbrev pub ◌⊢◌!◌ : N → (N → N → N) → N → N
+a ⊢ f ! c = z
+abbrev pub k : N → N → N
+k x y = y
+== A
+from L.O use N, z, one
+from L.P use k, ◌⊢◌, ◌⊢◌!◌
+t : Id N (z ⊢ k ! one) z
+t = refl
+data D : Type 0 where
+  ! : D
+### part-that-a-block-below-keeps-to-itself ok
+== P
+from L.O use N, z
+infixr 4 ◌⊢◌
+abbrev pub ◌⊢◌ : N → N → N
+a ⊢ b = b
+infixr 4 ◌⊢◌!◌
+abbrev pub ◌⊢◌!◌ : N → (N → N → N) → N → N
+a ⊢ f ! c = z
+abbrev pub k : N → N → N
+k x y = y
+== A
+from L.O use N, z, one
+from L.P use k, ◌⊢◌, ◌⊢◌!◌
+t : Id N (z ⊢ k ! one) z
+t = refl
+mod X where
+  ! : N
+  ! = z
+### operator-in-front-above-the-name-of-a-part ok
+== P
+from L.O use N, z
+infixr 4 ◌⊢◌
+abbrev pub ◌⊢◌ : N → N → N
+a ⊢ b = b
+infixr 4 ◌⊢◌!◌
+abbrev pub ◌⊢◌!◌ : N → (N → N → N) → N → N
+a ⊢ f ! c = z
+abbrev pub k : N → N → N
+k x y = y
+== A
+from L.O use N, z, one
+from L.P use k, ◌⊢◌, ◌⊢◌!◌
+t : Id N (◌⊢◌!◌ z k one) z
+t = refl
+! : N
+! = z
+### part-above-another-name ok
+== P
+from L.O use N, z
+infixr 4 ◌⊢◌
+abbrev pub ◌⊢◌ : N → N → N
+a ⊢ b = b
+infixr 4 ◌⊢◌!◌
+abbrev pub ◌⊢◌!◌ : N → (N → N → N) → N → N
+a ⊢ f ! c = z
+abbrev pub k : N → N → N
+k x y = y
+== A
+from L.O use N, z, one
+from L.P use k, ◌⊢◌, ◌⊢◌!◌
+t : Id N (z ⊢ k ! one) z
+t = refl
+!! : N
+!! = z
 ### restated-above-a-line-that-waits ok
 == M
 mod M (n : L.O.N) where
@@ -1434,7 +1583,7 @@ data M : Type 0 where
 == B
 pub data T : Type 0 where
   nil one : T
-### part-above-a-name ok
+### part-above-a-name no both a name and a part
 == A
 from L.O use N, z
 record R : Type 0 where
@@ -2203,6 +2352,51 @@ mod X where
 pub from X use k
 h : Id N k (s z)
 h = refl
+== A.K
+from L.O use N, z
+pub k : N
+k = z
+### glob-covered-by-a-later-name-is-not-lent no further down
+== A
+from L.O use N, z, Box
+mod K
+from K use *
+record Z : Type 0 where
+  b : Box N
+  open b use *
+  p : Id N it z
+pub it : N
+it = z
+== A.K
+from L.O use N, z
+pub it : N
+it = z
+### glob-covered-by-a-later-name-and-the-field-is-listed ok
+== A
+from L.O use N, z, Box
+mod K
+from K use *
+record Z : Type 0 where
+  b : Box N
+  open b use it
+  p : Id N it z
+pub it : N
+it = z
+== A.K
+from L.O use N, z
+pub it : N
+it = z
+### a-field-is-still-lent-beside-a-glob-of-other-names ok
+== A
+from L.O use N, z, s, Box
+mod K
+from K use *
+record Z : Type 0 where
+  b : Box N
+  open b use *
+  p : Id N it z
+pub other : N
+other = k
 == A.K
 from L.O use N, z
 pub k : N

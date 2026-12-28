@@ -15,3 +15,5 @@ enum Either {
 
 #[repr(transparent, align(8))]
 struct Both(u8);
+
+// Modified by the Guizo project: correction c-enums of guizo/registry/corrections.toml.

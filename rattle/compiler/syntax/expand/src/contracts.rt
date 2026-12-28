@@ -97,15 +97,20 @@ impl Constant {
     }
 }
 
-/// In decimal or hexadecimal, with no suffix.
+/// In decimal or hexadecimal (binary and octal are also supported).
 fn number(spelling: &str) -> Option<u128> {
     let (digits, radix) = match spelling.strip_prefix("0x") {
         Some(digits) => (digits, 16u128),
-        None => (spelling, 10u128),
+        None => match spelling.strip_prefix("0b") {
+            Some(digits) => (digits, 2u128),
+            None => match spelling.strip_prefix("0o") {
+                Some(digits) => (digits, 8u128),
+                None => (spelling, 10u128),
+            },
+        },
     };
-
+    let digits = digits.trim_start_matches('_');
     let mut value = None;
-    for &byte in digits.as_bytes() {
         let digit = match byte {
             b'_' if value.is_some() => continue,
             b'0'..=b'9' => byte.wrapping_sub(b'0'),

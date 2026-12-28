@@ -1,0 +1,6 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "The runner of the tests of a crate runs the last test of a list that ends in no line break. By THEMANnt, of [Open Rattle](https://github.com/openrattleorg/rattle/commit/3151b9050022232bb2343fd2a7924b9688e7661e)."
+files = ["rattle/bazel/run_tests.sh"]

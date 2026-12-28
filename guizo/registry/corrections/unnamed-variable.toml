@@ -1,0 +1,19 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "unnamed-variable"
+fault = "The commit that corrected it in Open Rattle (openrattleorg/rattle bbf144448b40f0b1ae1019e1bec09ff76bceb2ed), for item 1826 of its tracker."
+title = "A call in a type beside a field without a name"
+anchor = "unnamed-variable"
+part = "The checker"
+base = "Some clauses of a function are read more than once, and a call of a tactic in a type there has to give the same term each time. A variable that the text does not name had nothing to be compared by. So a text whose readings agree was refused."
+here = "Such a variable is compared by its place in the patterns. Readings that differ are refused as before."
+credit = "The correction and its tests are by manelsen, of Open Rattle."
+author = "manelsen"
+from = ["https://github.com/openrattleorg/rattle/commit/bbf144448b40f0b1ae1019e1bec09ff76bceb2ed"]
+patch_ids = ["9d26f08a0e305ee6633bdf4806196090500a3919"]
+changed = "The tests are a commit of their own here, the one after it."
+commit = "0b94eeee6f25bc33b0b50c5cdd17815eb9ec9a58"
+tests = "-p antt --test fixture_gate surface_fixture_gate"
+fails = ["surface_fixture_gate"]

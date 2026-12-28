@@ -3,7 +3,7 @@
 
 extern "C" {}
 
-unsafe extern "system" {}
+unsafe extern "stdcall" {}
 
 extern "Rust" {}
 
@@ -49,3 +49,5 @@ safe fn outside() {}
 
 #[link_name = "other"]
 fn linked() {}
+
+// Modified by the Guizo project: correction c-enums of guizo/registry/corrections.toml.

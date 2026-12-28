@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by the Guizo project: correction hint-before-literal of guizo/registry/corrections.toml.
 
 -- Where an item in a body ends. It is skipped there, as a body is in a file, and is parsed apart.
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
@@ -21,6 +22,7 @@ after_tree input = past (get_or (group_len input) (token_len input)) input
 abbrev pub ends_in_semicolon : Test
 ends_in_semicolon =
     next "use"
+    or next "ghost"
     or next "type"
     or next "static"
     or next "const" and (second_is Identifier or second "_")
