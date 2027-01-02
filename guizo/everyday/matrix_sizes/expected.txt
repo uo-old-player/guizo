@@ -1,0 +1,22 @@
+a, 2 by 3:
+[    1    2    3]
+[    4    5    6]
+b, 3 by 2:
+[    7    8]
+[    9   10]
+[   11   12]
+a times b, 2 by 2:
+[   58   64]
+[  139  154]
+a transposed, 3 by 2:
+[    1    4]
+[    2    5]
+[    3    6]
+a times b transposed, 2 by 2:
+[   58  139]
+[   64  154]
+b transposed, 2 by 3:
+[    7    9   11]
+[    8   10   12]
+a times b times the identity is unchanged: true
+transposing twice gives back a: true

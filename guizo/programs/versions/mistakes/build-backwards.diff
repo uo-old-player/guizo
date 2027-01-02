@@ -1,0 +1,14 @@
+A mistake: the names of the build metadata are compared the other way round.
+Refused with: `compare` has goals that its tactic doesn't prove
+
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -47,7 +47,7 @@
+     // A release comes after its pre-releases.
+     let release = a.pre.is_empty().cmp(&b.pre.is_empty());
+     let pre = order::names(a.pre, b.pre);
+-    let build = order::names(a.build, b.build);
++    let build = order::names(b.build, a.build);
+     numbers.then(release).then(pre).then(build)
+ }
+ 

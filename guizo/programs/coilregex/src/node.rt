@@ -2,7 +2,7 @@
 //
 // From iluebbe/coilregex, coilregex/src/node.rt, commit
 // 5699f986b129d503f6bdb610dc2fe2850ac99053, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and nothing else changed.
+// Modified by the Guizo project: `left_of`, `copies` and `up_to` were added, for counts.
 
 //! An expression that remembers how far a text got in it.
 //!
@@ -13,6 +13,8 @@ use crate::set::Set;
 
 ghost { use Rattle.coilregex.specs.Machine as machine };
 ghost { use Rattle.coilregex.specs.Meaning as meaning };
+ghost { use Rattle.coilregex.specs.Reading as reading };
+ghost { use Rattle.coilregex.specs.Syntax as syntax };
 
 /// No start.
 pub(crate) const NEVER: usize = usize::MAX;
@@ -118,6 +120,53 @@ impl Node {
                 Node::Repeat { node: Box::new(node.copy()), can_be_empty: *can_be_empty, ends: *ends }
             }
         }
+    }
+
+    /// How many sets of bytes are left of `room` after those in here, or `None` if there are more.
+    pub(crate) fn left_of(&self, room: usize) -> Option<usize>
+        ensures { result ≡ reading.left_of room (machine.meaning self.now) }
+    {
+        match self {
+            Node::Empty => Some(room),
+            Node::One { .. } => if room == 0 { None } else { Some(room - 1) },
+            Node::Sequence { first, second, .. } => {
+                let room = first.left_of(room)?;
+                second.left_of(room)
+            }
+            Node::Either { first, second, .. } => {
+                let room = first.left_of(room)?;
+                second.left_of(room)
+            }
+            Node::Repeat { node, .. } => node.left_of(room),
+        }
+    }
+
+    /// So many copies, one after the other.
+    pub(crate) fn copies(&self, count: usize) -> Node
+        requires { machine.IsFresh self.now }
+        ensures {
+            machine.IsFresh result
+            × machine.meaning result ≡ syntax.copies (machine.meaning self.now) count
+        }
+    {
+        if count == 0 {
+            return Node::Empty;
+        }
+        Node::sequence(self.copy(), self.copies(count - 1))
+    }
+
+    /// No more copies than so many.
+    pub(crate) fn up_to(&self, count: usize) -> Node
+        requires { machine.IsFresh self.now }
+        ensures {
+            machine.IsFresh result
+            × machine.meaning result ≡ syntax.up_to (machine.meaning self.now) count
+        }
+    {
+        if count == 0 {
+            return Node::Empty;
+        }
+        Node::either(Node::sequence(self.copy(), self.up_to(count - 1)), Node::Empty)
     }
 
     /// Reads a byte. A match may also begin before it, with this start. Gives the first start that is still within

@@ -1,0 +1,2 @@
+the third point is left of the line
+the fourth point is inside the circle

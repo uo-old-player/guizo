@@ -3,7 +3,7 @@
 //
 // From Open Rattle, https://github.com/openrattleorg/rattle,
 // stack/runtime/src/time.rs, commit a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and nothing else changed.
+// Modified by the Guizo project: this note was added, and the time is that of the run, which can be simulated.
 
 //! Timers: `sleep`, `sleep_until` and `timeout`.
 //!
@@ -87,9 +87,17 @@ pub struct Sleep {
     key: Option<u64>,
 }
 
+/// The time of this thread's runtime: that of the system, or that of a simulated run. Outside of a run it is that of the
+/// system.
+pub fn now() -> Instant {
+    let mut time = None;
+    crate::executor::with_current(|core| time = core.simulated.get());
+    time.unwrap_or_else(Instant::now)
+}
+
 /// Ends `duration` from now.
 pub fn sleep(duration: Duration) -> Sleep {
-    sleep_until(Instant::now() + duration)
+    sleep_until(now() + duration)
 }
 
 /// Ends at `at`, or at once if it has passed.
@@ -101,7 +109,7 @@ impl Future for Sleep {
     type Output = ();
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        if Instant::now() >= self.at {
+        if now() >= self.at {
             self.forget();
             return Poll::Ready(());
         }

@@ -1,0 +1,590 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! Finds the generic calls that need a larger type each time, which rustc refuses to build. Only a `.rs` file is
+//! held to that. A `.rt` file may have them, since an instance's types come from tables.
+//!
+//! Each parameter of each function is a node. A call leads from a parameter of its caller to one of its callee
+//! when that is given the first, alone or inside a larger type. A cycle with a call of the second kind has no
+//! last type. So a crate has a finite number of instances only if there is no such cycle that its code reaches.
+//!
+//! This may miss a cycle, but refuses nothing that rustc builds. So it follows only the calls whose callee is
+//! known and is the crate's own. As in rustc, it makes no difference whether a branch with a call is ever taken.
+
+use crate::Session;
+use crate::checked::Checked;
+use crate::error::{Error, Failure};
+use base::ItemId;
+use mir::{
+    Body, Declaration, Function, FunctionRef, GenericArg, Generics, List, PackedDeclaration, Rvalue,
+    Statement, Term, TermIndex, Ty,
+};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+/// Which parameters of its function a term is made of.
+#[derive(Clone, Drop)]
+struct Held {
+    /// The term is just this one.
+    same: Option<u32>,
+    /// They are inside the term, which is larger.
+    inside: Vec<u32>,
+}
+
+impl Held {
+    /// A part of a parameter may be smaller than it, so it counts as nothing.
+    fn nothing() -> Held {
+        Held {
+            same: None,
+            inside: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, part: &Held) {
+        self.inside.extend(part.same);
+        self.inside.extend(part.inside.iter().copied());
+    }
+
+    fn end(mut self) -> Held {
+        self.inside.sort_unstable();
+        self.inside.dedup();
+        self
+    }
+
+    /// This, where the parameters are these.
+    fn given(&self, arguments: &[Held]) -> Held {
+        if let Some(parameter) = self.same {
+            return match arguments.get(parameter as usize) {
+                Some(argument) => argument.clone(),
+                None => Held::nothing(),
+            };
+        }
+        let mut all = Held::nothing();
+        for &parameter in &self.inside {
+            if let Some(argument) = arguments.get(parameter as usize) {
+                all.add(argument);
+            }
+        }
+        all.end()
+    }
+}
+
+/// The parameters and terms of a function or an impl.
+#[derive(Drop)]
+struct Terms<'m> {
+    parameter_count: u32,
+    written: List<'m, Term<'m>>,
+    held: Vec<Held>,
+}
+
+impl<'m> Terms<'m> {
+    fn new(generics: &Generics<'m>) -> Self {
+        let mut terms = Terms {
+            parameter_count: generics.parameter_count,
+            written: generics.terms.clone(),
+            held: Vec::new(),
+        };
+        for parameter in 0..generics.parameter_count {
+            terms.held.push(Held {
+                same: Some(parameter),
+                inside: Vec::new(),
+            });
+        }
+        for term in generics.terms.clone() {
+            let held = terms.held_by(&term);
+            terms.held.push(held);
+        }
+        terms
+    }
+
+    fn held_by(&self, term: &Term<'_>) -> Held {
+        let mut all = Held::nothing();
+        match term {
+            Term::Type(Ty::Term(same)) => return self.at(*same),
+            Term::FixedArray(Ty::Term(part), _)
+            | Term::FixedSimd(Ty::Term(part), _)
+            | Term::MaybeUninit(Ty::Term(part)) => all.add(&self.at(*part)),
+            Term::Named(_, parts) | Term::Impl(_, parts) => {
+                for part in parts.clone() {
+                    all.add(&self.at(part));
+                }
+            }
+            Term::Array(part, other) | Term::Simd(part, other) => {
+                all.add(&self.at(*part));
+                all.add(&self.at(*other));
+            }
+            _ => {}
+        }
+        all.end()
+    }
+
+    /// The terms of an opened `dyn` come after these, and hold nothing.
+    fn at(&self, index: TermIndex) -> Held {
+        match self.held.get(index as usize) {
+            Some(held) => held.clone(),
+            None => Held::nothing(),
+        }
+    }
+
+    fn all_at(&self, indices: List<'_, TermIndex>) -> Vec<Held> {
+        indices.map(|it| self.at(it)).collect()
+    }
+
+    fn arguments(&self, arguments: List<'_, GenericArg>) -> Vec<Held> {
+        let mut all = Vec::new();
+        for argument in arguments {
+            all.push(match argument {
+                GenericArg::Known(term) => self.at(term),
+                _ => Held::nothing(),
+            });
+        }
+        all
+    }
+
+    /// Whether this is `!`, so that a call which gives it never ends.
+    fn is_never(&self, ty: Ty) -> bool {
+        let Ty::Term(index) = ty else {
+            return false;
+        };
+        match index.checked_sub(self.parameter_count) {
+            Some(position) => matches!(
+                self.written.clone().nth(position as usize),
+                Some(Term::Named(id, _)) if id == ItemId::root("{never}")
+            ),
+            None => false,
+        }
+    }
+
+    fn impl_at(&self, index: TermIndex) -> Option<(ItemId, Vec<Held>)> {
+        let position = index.checked_sub(self.parameter_count)?;
+        match self.written.clone().nth(position as usize)? {
+            Term::Impl(id, arguments) => Some((id, self.all_at(arguments))),
+            _ => None,
+        }
+    }
+}
+
+type Impls<'m> = HashMap<ItemId, &'m PackedDeclaration>;
+
+#[derive(Drop)]
+struct Call {
+    callee: ItemId,
+    arguments: Vec<Held>,
+}
+
+impl Call {
+    fn of(function: &FunctionRef<'_>, terms: &Terms<'_>, impls: &Impls<'_>) -> Option<Call> {
+        match function {
+            FunctionRef::Function(callee, arguments) => Some(Call {
+                callee: *callee,
+                arguments: terms.arguments(arguments.clone()),
+            }),
+            FunctionRef::Method(GenericArg::Known(witness), trait_id, index, own) => {
+                let (id, given) = terms.impl_at(*witness)?;
+                let Declaration::Impl(it) = impls.get(&id)?.get() else {
+                    return None;
+                };
+                if it.trait_id != *trait_id {
+                    return None;
+                }
+                let (inner, method) = (
+                    Terms::new(&it.generics),
+                    it.methods.clone().nth(*index as usize)?,
+                );
+                let mut arguments = Vec::new();
+                for argument in method.arguments {
+                    arguments.push(inner.at(argument).given(&given));
+                }
+                arguments.extend(terms.arguments(own.clone()));
+                Some(Call {
+                    callee: method.function,
+                    arguments,
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// A body that a walk is in, or has yet to enter.
+#[derive(Drop)]
+struct Part<'m> {
+    rest: Body<'m>,
+    /// Where the part around it is.
+    outer: usize,
+    kind: PartKind,
+    /// Whether what is left of it may run.
+    is_live: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PartKind {
+    Block,
+    Loop,
+    /// An exit doesn't count it.
+    Other,
+}
+
+#[derive(Drop)]
+struct Parts<'m>(Vec<Part<'m>>);
+
+impl<'m> Parts<'m> {
+    /// The bodies are of one statement of the innermost part. What follows it runs if one of them ends.
+    fn enter(&mut self, bodies: Vec<Body<'m>>, kind: PartKind) {
+        let Some(outer) = self.0.len().checked_sub(1) else {
+            return;
+        };
+        let is_live = self.set_live(outer, false);
+        for rest in bodies {
+            self.0.push(Part {
+                rest,
+                outer,
+                kind,
+                is_live,
+            });
+        }
+    }
+
+    /// Gives what it was before.
+    fn set_live(&mut self, index: usize, is_live: bool) -> bool {
+        match self.0.get_mut(index) {
+            Some(part) => std::mem::replace(&mut part.is_live, is_live),
+            None => false,
+        }
+    }
+
+    fn set_last_live(&mut self, is_live: bool) -> bool {
+        match self.0.len().checked_sub(1) {
+            Some(last) => self.set_live(last, is_live),
+            None => false,
+        }
+    }
+
+    /// The end of a block leads to what is after it, and the top of a loop to nothing new.
+    fn exit(&mut self, mut count: u32) {
+        let Some(mut index) = self.0.len().checked_sub(1) else {
+            return;
+        };
+        while let Some(part) = self.0.get(index) {
+            let outer = part.outer;
+            if part.kind != PartKind::Other {
+                if count == 0 {
+                    if part.kind == PartKind::Block {
+                        self.set_live(outer, true);
+                    }
+                    return;
+                }
+                count = count.saturating_sub(1);
+            }
+            if index == 0 {
+                return;
+            }
+            index = outer;
+        }
+    }
+}
+
+/// Those in code that nothing leads to are left out, as rustc never makes that.
+fn calls_of(function: &Function<'_>, impls: &Impls<'_>) -> Vec<Call> {
+    let (terms, mut calls) = (Terms::new(&function.generics), Vec::new());
+    let mut types = Vec::new();
+    types.extend(function.parameters.clone());
+    types.extend(function.variables.clone());
+    let mut parts = Parts(vec![Part {
+        rest: function.body.clone(),
+        outer: 0,
+        kind: PartKind::Other,
+        is_live: true,
+    }]);
+    while let Some(part) = parts.0.last_mut() {
+        let Some(statement) = part.rest.next() else {
+            if let Some(ended) = parts.0.pop()
+                && ended.is_live
+            {
+                parts.set_live(ended.outer, true);
+            }
+            continue;
+        };
+        let is_live = part.is_live;
+        match statement {
+            Statement::Call(result, callee, _) if is_live => {
+                calls.extend(Call::of(&callee, &terms, impls));
+                if matches!(types.get(result as usize), Some(it) if terms.is_never(*it)) {
+                    parts.set_last_live(false);
+                }
+            }
+            Statement::Assign(_, Rvalue::FunctionPointer(callee)) if is_live => {
+                calls.extend(Call::of(&callee, &terms, impls));
+            }
+            Statement::Block(inner) => parts.enter(vec![inner], PartKind::Block),
+            Statement::Loop(inner) => parts.enter(vec![inner], PartKind::Loop),
+            Statement::WithStorage(_, _, inner) | Statement::WithWitness(.., inner) =>
+                parts.enter(vec![inner], PartKind::Other),
+            Statement::Cond(_, on_true, on_false) =>
+                parts.enter(vec![on_true, on_false], PartKind::Other),
+            Statement::Switch(_, arms, last) => {
+                let mut bodies = vec![last];
+                for arm in arms {
+                    bodies.push(arm.body);
+                }
+                parts.enter(bodies, PartKind::Other);
+            }
+            Statement::Exit(count) => {
+                if is_live {
+                    parts.exit(count);
+                }
+                parts.set_last_live(false);
+            }
+            Statement::Return(_) | Statement::Abort(_) | Statement::Unreachable => {
+                parts.set_last_live(false);
+            }
+            // A coroutine goes on from here.
+            Statement::Label(_) => {
+                parts.set_last_live(true);
+            }
+            _ => {}
+        }
+    }
+    calls
+}
+
+#[derive(Drop)]
+struct Caller {
+    id: ItemId,
+    /// The item that the function is written in.
+    owner: ItemId,
+    /// The node of its first parameter.
+    start: usize,
+    parameter_count: u32,
+    calls: Vec<Call>,
+}
+
+/// A call that gives a parameter to one of the callee.
+#[derive(Clone, Copy)]
+struct Edge {
+    to: usize,
+    grows: bool,
+    caller: usize,
+    callee: usize,
+}
+
+#[derive(Drop)]
+struct Graph {
+    callers: Vec<Caller>,
+    by_id: HashMap<ItemId, usize>,
+    /// The edges from each node.
+    edges: Vec<Vec<Edge>>,
+}
+
+impl Graph {
+    fn new(batches: &[Arc<Checked>]) -> Graph {
+        let mut impls = HashMap::new();
+        for batch in batches {
+            for declaration in batch.unit.declarations() {
+                impls.insert(declaration.id(), declaration.item());
+            }
+        }
+
+        let mut graph = Graph {
+            callers: Vec::new(),
+            by_id: HashMap::new(),
+            edges: Vec::new(),
+        };
+        for batch in batches {
+            for (owner, functions) in batch.functions_by_item() {
+                for function in functions {
+                    let (body, start) = (function.item().get(), graph.edges.len());
+                    graph.add(Caller {
+                        id: function.id(),
+                        owner,
+                        start,
+                        parameter_count: body.generics.parameter_count,
+                        calls: calls_of(&body, &impls),
+                    });
+                }
+            }
+        }
+        graph.connect();
+        graph
+    }
+
+    fn add(&mut self, caller: Caller) {
+        self.by_id.insert(caller.id, self.callers.len());
+        for _ in 0..caller.parameter_count {
+            self.edges.push(Vec::new());
+        }
+        self.callers.push(caller);
+    }
+
+    fn connect(&mut self) {
+        let mut found = Vec::new();
+        for (index, caller) in self.callers.iter().enumerate() {
+            for call in &caller.calls {
+                let Some(&callee) = self.by_id.get(&call.callee) else {
+                    continue;
+                };
+                let Some(target) = self.callers.get(callee) else {
+                    continue;
+                };
+                for (position, held) in call.arguments.iter().enumerate() {
+                    if position >= target.parameter_count as usize {
+                        break;
+                    }
+                    let edge = Edge {
+                        to: target.start.saturating_add(position),
+                        grows: false,
+                        caller: index,
+                        callee,
+                    };
+                    for &from in held.same.iter() {
+                        found.push((caller.start.saturating_add(from as usize), edge));
+                    }
+                    for &from in &held.inside {
+                        let edge = Edge { grows: true, ..edge };
+                        found.push((caller.start.saturating_add(from as usize), edge));
+                    }
+                }
+            }
+        }
+        for (from, edge) in found {
+            if let Some(edges) = self.edges.get_mut(from) {
+                edges.push(edge);
+            }
+        }
+    }
+
+    /// The calls that make a type larger on a cycle, each as its caller and its callee.
+    fn growing(&self) -> Vec<(usize, usize)> {
+        let (groups, mut calls) = (self.groups(), Vec::new());
+        for (from, edges) in self.edges.iter().enumerate() {
+            for edge in edges {
+                if edge.grows && groups.get(from) == groups.get(edge.to) {
+                    calls.push((edge.caller, edge.callee));
+                }
+            }
+        }
+        calls.sort_unstable();
+        calls.dedup();
+        calls
+    }
+
+    /// A number for each node. Two have the same if each leads to the other. This is Tarjan's algorithm.
+    fn groups(&self) -> Vec<usize> {
+        let count = self.edges.len();
+        let (mut order, mut lowest) = (vec![usize::MAX; count], vec![usize::MAX; count]);
+        let (mut groups, mut waiting) = (vec![usize::MAX; count], Vec::new());
+        let mut next = 0usize;
+        for root in 0..count {
+            if order.get(root) != Some(&usize::MAX) {
+                continue;
+            }
+            let mut open = vec![(root, 0usize)];
+            while let Some((node, done)) = open.pop() {
+                if done == 0 {
+                    set(&mut order, node, next);
+                    set(&mut lowest, node, next);
+                    next = next.saturating_add(1);
+                    waiting.push(node);
+                }
+                if let Some(edge) = self.edges.get(node).and_then(|it| it.get(done)) {
+                    open.push((node, done.saturating_add(1)));
+                    if at(&order, edge.to) == usize::MAX {
+                        open.push((edge.to, 0));
+                    }
+                    continue;
+                }
+
+                // Every node that this one leads to is done.
+                let mut low = at(&lowest, node);
+                if let Some(edges) = self.edges.get(node) {
+                    for edge in edges {
+                        if at(&groups, edge.to) == usize::MAX {
+                            low = low.min(at(&lowest, edge.to));
+                        }
+                    }
+                }
+                set(&mut lowest, node, low);
+                if low == at(&order, node) {
+                    while let Some(member) = waiting.pop() {
+                        set(&mut groups, member, node);
+                        if member == node {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        groups
+    }
+
+    /// These functions, and all that they lead to.
+    fn reached(&self, roots: &[usize]) -> HashSet<usize> {
+        let (mut reached, mut open) = (HashSet::new(), roots.to_vec());
+        while let Some(index) = open.pop() {
+            if !reached.insert(index) {
+                continue;
+            }
+            if let Some(caller) = self.callers.get(index) {
+                for call in &caller.calls {
+                    open.extend(self.by_id.get(&call.callee).copied());
+                }
+            }
+        }
+        reached
+    }
+
+    /// What rustc makes code for without being asked: `main`, or else what other crates can name.
+    fn roots(&self, session: &Session) -> Vec<usize> {
+        let main = ItemId::root(session.name.as_str()).child("main");
+        if let Some(&index) = self.by_id.get(&main) {
+            return vec![index];
+        }
+        let mut roots = Vec::new();
+        for id in session.passes.scope.definitions.exported_values() {
+            if let Some(&index) = self.by_id.get(&id)
+                && matches!(self.callers.get(index), Some(it) if it.parameter_count == 0)
+            {
+                roots.push(index);
+            }
+        }
+        roots
+    }
+}
+
+fn at(all: &[usize], index: usize) -> usize {
+    all.get(index).copied().unwrap_or(usize::MAX)
+}
+
+fn set(all: &mut [usize], index: usize, value: usize) {
+    if let Some(place) = all.get_mut(index) {
+        *place = value;
+    }
+}
+
+/// The batches are all of the crate's.
+pub fn endless_calls(session: &Session, batches: &[Arc<Checked>]) -> Vec<Failure> {
+    let definitions = &session.passes.scope.definitions;
+    if !definitions.has_rs_file() {
+        return Vec::new();
+    }
+    let graph = Graph::new(batches);
+    let growing = graph.growing();
+    if growing.is_empty() {
+        return Vec::new();
+    }
+
+    let reached = graph.reached(&graph.roots(session));
+    let (mut failures, mut failed) = (Vec::new(), HashSet::new());
+    for (caller, callee) in growing {
+        if let Some(from) = graph.callers.get(caller)
+            && let Some(to) = graph.callers.get(callee)
+            && reached.contains(&caller)
+            && definitions.is_in_rs_file(from.owner)
+            && failed.insert(from.owner)
+        {
+            let name = crate::checked::name_of(session.items(), &[], to.owner);
+            failures.push(Failure::at_item(from.owner, Error::EndlessTypes(name)));
+        }
+    }
+    failures
+}

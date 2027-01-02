@@ -1,0 +1,15 @@
+Rattle VCDIFF native preview
+Copyright 2026 Rattle VCDIFF contributors
+
+This program uses a Rust translation of the project's Rattle decoder.
+It includes the Rust standard library. The standard library copyright
+and license notices are in notices/rust/ in each binary archive.
+
+The command-line program maps files through memmap2 0.9.12 and, on
+Unix, libc 0.2.192. Their MIT license texts are in notices/. The Adler-32
+implementation adapts Anthropic PBC's Rattle example under Apache-2.0,
+as credited in src/core.rs.
+
+The Windows build links the Microsoft C runtime statically.
+This independent project does not distribute the other patch decoders
+used for comparison.

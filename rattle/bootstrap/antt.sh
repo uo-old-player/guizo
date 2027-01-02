@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 Anthropic PBC
+# Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
 # Builds antt as stage 0 of ../bootstrap.sh does, and antt-core beside it, and prints their SHA-256

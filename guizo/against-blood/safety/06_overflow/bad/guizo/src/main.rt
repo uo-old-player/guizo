@@ -1,0 +1,16 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! Adds one to the largest number of 32 bits.
+
+#![targets("x86_64-linux")]
+
+fn add(balance: u32, deposit: u32) -> u32 {
+    balance + deposit
+}
+
+#[unconfined]
+fn main() {
+    let deposit = if std::env::args().count() > 0 { 1 } else { 2 };
+    println!("{}", add(4_294_967_295, deposit));
+}

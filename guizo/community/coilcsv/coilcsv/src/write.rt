@@ -1,0 +1,64 @@
+//! Writes records, with quotes only where they are needed.
+
+ghost { use Rattle.coilcsv.specs.Csv as csv };
+
+/// The text of the records, with CR and LF after each.
+pub fn write(records: &[Vec<Vec<u8>>], separator: u8) -> Vec<u8>
+    requires { csv.IsSeparator separator }
+    ensures text { result ≡ csv.written separator records.now }
+    ensures reads { csv.HaveFields records.now → csv.IsCsv separator result records.now }
+{
+    let mut text = Vec::new();
+    for row in records {
+        write_record(&mut text, row, separator);
+    }
+    text
+}
+
+fn write_record(text: &mut Vec<u8>, row: &[Vec<u8>], separator: u8)
+    ensures { text.new ≡ text.old ++ csv.record_text separator row.now ++ [ 13, 10 ] }
+{
+    if row.len() == 1 && row[0].is_empty() {
+        text.push(b'"');
+        text.push(b'"');
+    } else {
+        let mut is_first = true;
+        for field in row {
+            if !is_first {
+                text.push(separator);
+            }
+            is_first = false;
+            write_field(text, field, separator);
+        }
+    }
+    text.push(b'\r');
+    text.push(b'\n');
+}
+
+fn write_field(text: &mut Vec<u8>, field: &[u8], separator: u8)
+    ensures { text.new ≡ text.old ++ csv.field_text separator field.now }
+{
+    if !has_special(field, separator) {
+        text.extend_from_slice(field);
+        return;
+    }
+    text.push(b'"');
+    for &byte in field {
+        if byte == b'"' {
+            text.push(b'"');
+        }
+        text.push(byte);
+    }
+    text.push(b'"');
+}
+
+fn has_special(field: &[u8], separator: u8) -> bool
+    ensures { result ≡ csv.has_special separator field.now }
+{
+    for &byte in field {
+        if byte == separator || byte == b'"' || byte == b'\r' || byte == b'\n' {
+            return true;
+        }
+    }
+    false
+}

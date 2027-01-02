@@ -1,0 +1,11 @@
+2 * (3 + 4) - -1 = 15
+10 / (5 - 5) : division by zero at character 4
+2 * (3 + : a number is missing at character 9
+2 * (3 + 4 : a ')' is missing at character 11
+(1 + 2)) * 3 : unexpected ')' at character 8
+2 + x : unexpected 'x' at character 5
+7 / -2 = -3
+100 - 7 - 3 * 4 / 2 = 87
+9223372036854775807 + 1 : the number is too large at character 21
+9223372036854775808 : the number is too large at character 19
+((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((( : nested too deep at character 101

@@ -1,0 +1,32 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// The types that fit a register are Rust's, and an `asm!` needs `unsafe`.
+
+use core::arch::asm;
+
+fn needs_unsafe() {
+    asm!("nop");
+}
+
+unsafe fn takes_a_byte_in_a_word(value: u8) {
+    unsafe { asm!("inc {}", in(reg) value) };
+}
+
+unsafe fn takes_a_word_in_a_byte(value: u32) {
+    unsafe { asm!("inc {}", in(reg_byte) value) };
+}
+
+unsafe fn takes_a_struct(value: (u64, u64)) {
+    unsafe { asm!("inc {}", in(reg) value) };
+}
+
+unsafe fn takes_a_reference(value: &u64) {
+    unsafe { asm!("inc {}", in(reg) value) };
+}
+
+unsafe fn gives_another_size(value: u64) -> u32 {
+    let result: u32;
+    unsafe { asm!("inc {}", inout(reg) value => result) };
+    result
+}

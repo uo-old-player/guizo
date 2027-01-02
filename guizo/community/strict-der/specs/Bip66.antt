@@ -1,0 +1,374 @@
+-- Exact Bitcoin BIP-66 Strict DER Signature Specification (`IsValidSignatureEncoding`).
+-- Format: `0x30 [total-len] 0x02 [lenR] [R] 0x02 [lenS] [S] [sighash]` (`9..=73` bytes).
+-- `R`, `S` are canonical non-negative DER integers (allowing `[0x00]`); empty `[]` is
+-- exempted by `check_bip66_signature_encoding` (matching Bitcoin Core's `CheckSignatureEncoding`).
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.strict_der.specs.Ecdsa use EcdsaSig, ValidEcdsaSig, decode_ecdsa, ecdsa_roundtrip
+from Rattle.strict_der.specs.Length use MAX_DER_LEN, encode_length
+from Rattle.strict_der.specs.Parser use
+    IsByte, IsBytes, Parser, all_of, all_of_consumed, all_of_roundtrip, and_then, and_then_some,
+    if_some, if◌then◌else◌, is_bytes_append, is_bytes_drop, is_bytes_take, option_bind_some,
+    option_map, option_map_some_inv, ◌==◌, ◌<?◌, ◌≤?◌
+from Rattle.strict_der.specs.Primitives use
+    IsCanonicalNonnegInt, be_nat, is_canonical_nonneg_int, is_canonical_pos_int,
+    nonneg_int_canonical, nonneg_int_positive_is_pos, nonneg_int_roundtrip,
+    nonneg_int_semantic_injective, normalize_pos_int, normalize_pos_int_valid,
+    parse_nonneg_int_content, pos_int_is_nonneg_int
+from Rattle.strict_der.specs.Tlv use
+    TAG_INTEGER, TAG_SEQUENCE, encode_tlv, encode_tlv_len_ge, parse_tagged_tlv, parse_tlv,
+    tagged_tlv_canonical, tagged_tlv_roundtrip, tlv_canonical, tlv_roundtrip
+from native.List use
+    drop, elements, ext_get_or, get_or, get_or-append, get_or-drop, get_or-take, length,
+    length-append, length-drop, length-take_of_le, lengths, take
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub BIP66_MIN_LEN : ℕ
+BIP66_MIN_LEN = 9
+
+abbrev pub BIP66_MAX_LEN : ℕ
+BIP66_MAX_LEN = 73
+
+pub record Bip66Sig : Type 0 where
+  pub r : List ℕ
+  pub s : List ℕ
+  pub sighash : ℕ
+
+abbrev pub ValidBip66Sig : Bip66Sig → Type 0
+ValidBip66Sig sig =
+    IsCanonicalNonnegInt sig.r × IsCanonicalNonnegInt sig.s
+    × (length sig.r + length sig.s + 7 ≤ BIP66_MAX_LEN) × IsByte sig.sighash
+
+abbrev pub encode_bip66 : Bip66Sig → List ℕ
+encode_bip66 sig =
+    encode_tlv TAG_SEQUENCE (encode_tlv TAG_INTEGER sig.r ++ encode_tlv TAG_INTEGER sig.s) ++ [ sig.sighash ]
+
+abbrev pub make_bip66 : List ℕ → List ℕ → ℕ → Option Bip66Sig
+make_bip66 r s sighash =
+    if is_canonical_nonneg_int r && is_canonical_nonneg_int s
+       && (length r + length s + 7 ≤? BIP66_MAX_LEN) then
+      some (record { r = r; s = s; sighash = sighash })
+    else none
+
+abbrev pub make_bip66_unsigned : List ℕ → List ℕ → ℕ → Option Bip66Sig
+make_bip66_unsigned r_be s_be sighash =
+    elim (normalize_pos_int r_be) [
+      | none ↦ none
+      | some r ↦
+          elim (normalize_pos_int s_be) [
+            | none ↦ none
+            | some s ↦
+                if length r + length s + 7 ≤? BIP66_MAX_LEN then
+                  some (record { r = r; s = s; sighash = sighash })
+                else none
+          ]
+    ]
+
+pub make_bip66_unsigned_sound : (r_be s_be : List ℕ) (sighash : ℕ) (sig : Bip66Sig)
+    → IsBytes r_be → IsBytes s_be → IsByte sighash → make_bip66_unsigned r_be s_be sighash ≡ some sig
+    → ValidBip66Sig sig × (be_nat sig.r ≡ be_nat r_be) × (be_nat sig.s ≡ be_nat s_be) × (sig.sighash ≡ sighash)
+make_bip66_unsigned_sound r_be s_be sighash sig hr hs hsh h =
+    let pr = option_bind_some (normalize_pos_int r_be) _ sig h in
+    let ps = option_bind_some (normalize_pos_int s_be) _ sig pr.2 in
+    let vr = normalize_pos_int_valid r_be pr.0 hr pr.1 in
+    let vs = normalize_pos_int_valid s_be ps.0 hs ps.1 in
+    let hl = if_some (length pr.0 + length ps.0 + 7 ≤? BIP66_MAX_LEN) _ sig ps.2 in
+    let sigeq : record { r = pr.0; s = ps.0; sighash = sighash } ≡ sig = grind_qf only (hl.1) in
+    rw (sym sigeq) ((pos_int_is_nonneg_int pr.0 vr.0, pos_int_is_nonneg_int ps.0 vs.0, grind only (hl.0), hsh), vr.1, vs.1, refl)
+
+abbrev pub bip66_from_ecdsa : EcdsaSig → ℕ → Option Bip66Sig
+bip66_from_ecdsa sig sighash =
+    if length sig.r + length sig.s + 7 ≤? BIP66_MAX_LEN then
+      some (record { r = sig.r; s = sig.s; sighash = sighash })
+    else none
+
+abbrev pub bip66_to_ecdsa : Bip66Sig → Option EcdsaSig
+bip66_to_ecdsa sig =
+    if is_canonical_pos_int sig.r && is_canonical_pos_int sig.s then
+      some (record { r = sig.r; s = sig.s })
+    else none
+
+-- Verbatim index-by-index Bitcoin Core BIP-66 `IsValidSignatureEncoding`.
+abbrev pub is_valid_bip66_encoding : List ℕ → Bool
+is_valid_bip66_encoding sig =
+    let n = length sig in
+    if (n <? BIP66_MIN_LEN) || (BIP66_MAX_LEN <? n) then false
+    else if not (get_or sig 0 0 == TAG_SEQUENCE) then false
+    else if not (get_or sig 1 0 == n - 3) then false
+    else
+      let lenR = get_or sig 3 0 in
+      if not (5 + lenR <? n) then false
+      else
+        let lenS = get_or sig (5 + lenR) 0 in
+        if not (lenR + lenS + 7 == n) then false
+        else if not (get_or sig 2 0 == TAG_INTEGER) then false
+        else if lenR == 0 then false
+        else if not (get_or sig 4 0 <? 128) then false
+        else if (1 <? lenR) && (get_or sig 4 0 == 0) && (get_or sig 5 0 <? 128) then false
+        else if not (get_or sig (lenR + 4) 0 == TAG_INTEGER) then false
+        else if lenS == 0 then false
+        else if not (get_or sig (lenR + 6) 0 <? 128) then false
+        else if (1 <? lenS) && (get_or sig (lenR + 6) 0 == 0) && (get_or sig (lenR + 7) 0 <? 128) then false
+        else true
+
+abbrev pub check_bip66_signature_encoding : List ℕ → Bool
+check_bip66_signature_encoding sig = if length sig == 0 then true else is_valid_bip66_encoding sig
+
+-- Structured BIP-66 parser.
+abbrev pub parse_nonneg_int_tlv : Parser (List ℕ)
+parse_nonneg_int_tlv = parse_tagged_tlv TAG_INTEGER parse_nonneg_int_content
+
+abbrev pub parse_bip66_pair : Parser (List ℕ × List ℕ)
+parse_bip66_pair bs =
+    and_then {X = (List ℕ × List ℕ) × List ℕ} (parse_nonneg_int_tlv bs) λ r after_r.
+      and_then {X = (List ℕ × List ℕ) × List ℕ} (parse_nonneg_int_tlv after_r) λ s after_s.
+        some ((r, s), after_s)
+
+abbrev pub parse_bip66_body : List ℕ → Option (List ℕ × List ℕ)
+parse_bip66_body = all_of {A = List ℕ × List ℕ} parse_bip66_pair
+
+abbrev pub decode_bip66 : List ℕ → Option Bip66Sig
+decode_bip66 bs =
+    if (length bs <? BIP66_MIN_LEN) || (BIP66_MAX_LEN <? length bs) then none
+    else
+      and_then {X = Bip66Sig} (parse_tlv bs) λ tv rest.
+        if tv.0 == TAG_SEQUENCE then
+          elim rest [
+            | [ sighash ] ↦ option_map (λ rs. record { r = rs.0; s = rs.1; sighash = sighash }) (parse_bip66_body tv.1)
+            | _ ↦ none
+          ]
+        else none
+
+-- ---- Structural Helpers
+
+nonneg_nonempty : (xs : List ℕ) → IsCanonicalNonnegInt xs → 1 ≤ length xs
+nonneg_nonempty [] h = absurd (grind_qf only (h.1))
+nonneg_nonempty (_ ∷ _) _ = omega
+
+pub bip66_wire_expand : (sig : Bip66Sig) → ValidBip66Sig sig
+    → encode_bip66 sig
+      ≡ TAG_SEQUENCE ∷ (length sig.r + length sig.s + 4)
+        ∷ TAG_INTEGER ∷ length sig.r ∷ (sig.r ++ (TAG_INTEGER ∷ length sig.s ∷ (sig.s ++ [ sig.sighash ])))
+bip66_wire_expand sig h =
+    let hr : length sig.r < 128 = omega h.2 in
+    let hs : length sig.s < 128 = omega h.2 in
+    let er : encode_length (length sig.r) ≡ [ length sig.r ] = grind (hr) in
+    let es : encode_length (length sig.s) ≡ [ length sig.s ] = grind (hs) in
+    let body = encode_tlv TAG_INTEGER sig.r ++ encode_tlv TAG_INTEGER sig.s in
+    let blen : length body ≡ length sig.r + length sig.s + 4 =
+      rw (er, es) (omega (length-append sig.r (TAG_INTEGER ∷ length sig.s ∷ sig.s))) in
+    let hb : length body < 128 = omega (blen, h.2) in
+    let eb : encode_length (length body) ≡ [ length body ] = grind (hb) in
+    rw (eb, blen, er, es) (
+      ap (λ x. TAG_SEQUENCE ∷ (length sig.r + length sig.s + 4) ∷ TAG_INTEGER ∷ length sig.r ∷ x)
+        (append_assoc sig.r (TAG_INTEGER ∷ length sig.s ∷ sig.s) [ sig.sighash ])
+    )
+
+pub bip66_wire_len : (sig : Bip66Sig) → ValidBip66Sig sig → length (encode_bip66 sig) ≡ length sig.r + length sig.s + 7
+bip66_wire_len sig h =
+    ap length (bip66_wire_expand sig h) ∙ omega lengths
+
+pub bip66_body_len_ok : (r s : List ℕ) → length r + length s + 7 ≤ BIP66_MAX_LEN
+    → length (encode_tlv TAG_INTEGER r ++ encode_tlv TAG_INTEGER s) < MAX_DER_LEN
+bip66_body_len_ok r s h =
+    let hr : length r < 128 = omega h in
+    let hs : length s < 128 = omega h in
+    let er : encode_length (length r) ≡ [ length r ] = grind (hr) in
+    let es : encode_length (length s) ≡ [ length s ] = grind (hs) in
+    rw (er, es) (omega (h, length-append r (TAG_INTEGER ∷ length s ∷ s)))
+
+-- ---- Round-Trip, Canonicality, & Semantic Non-Malleability
+
+pub bip66_roundtrip : (sig : Bip66Sig) → ValidBip66Sig sig → decode_bip66 (encode_bip66 sig) ≡ some sig
+bip66_roundtrip sig h =
+    let b_ok : ((length (encode_bip66 sig) <? BIP66_MIN_LEN) || (BIP66_MAX_LEN <? length (encode_bip66 sig))) ≡ false =
+      grind (bip66_wire_len sig h, nonneg_nonempty sig.r h.0, nonneg_nonempty sig.s h.1, h.2) in
+    let body = encode_tlv TAG_INTEGER sig.r ++ encode_tlv TAG_INTEGER sig.s in
+    let htlv = tlv_roundtrip TAG_SEQUENCE body [ sig.sighash ] refl (bip66_body_len_ok sig.r sig.s h.2) in
+    let pr = tagged_tlv_roundtrip TAG_INTEGER parse_nonneg_int_content sig.r (encode_tlv TAG_INTEGER sig.s) sig.r
+      refl (omega h.2) (nonneg_int_roundtrip sig.r h.0) in
+    let ps = ap parse_nonneg_int_tlv (sym (append-nil (encode_tlv TAG_INTEGER sig.s)))
+             ∙ tagged_tlv_roundtrip TAG_INTEGER parse_nonneg_int_content sig.s [] sig.s
+                 refl (omega h.2) (nonneg_int_roundtrip sig.s h.1) in
+    let body_eq = all_of_roundtrip {A = List ℕ × List ℕ} parse_bip66_pair body (sig.r, sig.s) (rw (pr, ps) refl) in
+    rw (b_ok, htlv, body_eq) refl
+
+pub bip66_canonical : (bs : List ℕ) (sig : Bip66Sig) → IsBytes bs → decode_bip66 bs ≡ some sig
+    → ValidBip66Sig sig × (encode_bip66 sig ≡ bs)
+bip66_canonical bs sig hbs h =
+    elim ((length bs <? BIP66_MIN_LEN) || (BIP66_MAX_LEN <? length bs))
+      as (λ b. ((length bs <? BIP66_MIN_LEN) || (BIP66_MAX_LEN <? length bs)) ≡ b
+          → ValidBip66Sig sig × (encode_bip66 sig ≡ bs)) [
+      | true ↦ λ bt. absurd (grind_qf only (rw bt at h))
+      | false ↦ λ bf.
+          let hlen_le : length bs ≤ BIP66_MAX_LEN = grind only (bf) in
+          let p = and_then_some (parse_tlv bs) _ sig (rw bf at h) in
+          let tc = tlv_canonical bs p.0.0 p.0.1 p.1 hbs p.2 in
+          let qt = if_some (p.0.0 == TAG_SEQUENCE) _ sig p.3 in
+          let teq : p.0.0 ≡ TAG_SEQUENCE = grind only (qt.0) in
+          elim p.1 as (λ rm. IsBytes rm → bs ≡ encode_tlv p.0.0 p.0.1 ++ rm
+              → ◌≡◌ {A = Option Bip66Sig}
+                  (elim rm [ [ sh ] ↦ option_map (λ rs. record { r = rs.0; s = rs.1; sighash = sh }) (parse_bip66_body p.0.1) | _ ↦ none ])
+                  (some sig)
+              → ValidBip66Sig sig × (encode_bip66 sig ≡ bs)) [
+            | [ sh ] ↦ λ hrm hbs_eq e1.
+                let mb = option_map_some_inv (λ rs. record { r = rs.0; s = rs.1; sighash = sh }) (parse_bip66_body p.0.1) sig e1 in
+                let pr = and_then_some (parse_nonneg_int_tlv p.0.1) _ (mb.0, [])
+                  (all_of_consumed {A = List ℕ × List ℕ} parse_bip66_pair p.0.1 mb.0 mb.1) in
+                let cr = tagged_tlv_canonical TAG_INTEGER parse_nonneg_int_content p.0.1 pr.0 pr.1 tc.1 pr.2 in
+                let vr = nonneg_int_canonical cr.0 pr.0 cr.1 cr.3 in
+                let ps = and_then_some (parse_nonneg_int_tlv pr.1) _ (mb.0, []) pr.3 in
+                let cs = tagged_tlv_canonical TAG_INTEGER parse_nonneg_int_content pr.1 ps.0 ps.1 cr.5 ps.2 in
+                let vs = nonneg_int_canonical cs.0 ps.0 cs.1 cs.3 in
+                let aseq : ps.1 ≡ [] = grind_qf only (ps.3) in
+                let rseq : (pr.0, ps.0) ≡ mb.0 = grind_qf only (ps.3) in
+                let cont_eq : p.0.1 ≡ encode_tlv TAG_INTEGER pr.0 ++ encode_tlv TAG_INTEGER ps.0 =
+                  cr.4 ∙ ap (λ x. encode_tlv TAG_INTEGER x ++ pr.1) vr.1
+                       ∙ ap (λ tl. encode_tlv TAG_INTEGER pr.0 ++ tl)
+                           (cs.4 ∙ ap (λ x. encode_tlv TAG_INTEGER x ++ ps.1) vs.1
+                                 ∙ ap (λ tl. encode_tlv TAG_INTEGER ps.0 ++ tl) aseq ∙ append-nil _) in
+                let bs_eq : bs ≡ encode_tlv TAG_SEQUENCE (encode_tlv TAG_INTEGER pr.0 ++ encode_tlv TAG_INTEGER ps.0) ++ [ sh ] =
+                  hbs_eq ∙ ap (λ t. encode_tlv t p.0.1 ++ [ sh ]) teq
+                         ∙ ap (λ c. encode_tlv TAG_SEQUENCE c ++ [ sh ]) cont_eq in
+                let lbs_eq : length bs ≡ length (encode_tlv TAG_SEQUENCE p.0.1) + 1 =
+                  ap length (hbs_eq ∙ ap (λ t. encode_tlv t p.0.1 ++ [ sh ]) teq) ∙ omega lengths in
+                let lcont_eq : length p.0.1 ≡ length (encode_tlv TAG_INTEGER pr.0) + length (encode_tlv TAG_INTEGER ps.0) =
+                  ap length cont_eq ∙ length-append (encode_tlv TAG_INTEGER pr.0) (encode_tlv TAG_INTEGER ps.0) in
+                let sig_rec : record { r = pr.0; s = ps.0; sighash = sh } ≡ sig =
+                  ap (λ rs. record { r = rs.0; s = rs.1; sighash = sh }) rseq ∙ mb.2 in
+                rw (sym sig_rec)
+                  ((vr.0, vs.0,
+                    omega (hlen_le, lbs_eq, lcont_eq,
+                           encode_tlv_len_ge TAG_SEQUENCE p.0.1,
+                           encode_tlv_len_ge TAG_INTEGER pr.0,
+                           encode_tlv_len_ge TAG_INTEGER ps.0),
+                    hrm.0),
+                   sym bs_eq)
+            | _ ↦ λ _ _ e1. absurd (grind_qf only (e1))
+          ] tc.4 tc.3 qt.1
+    ] refl
+
+pub bip66_semantic_non_malleable : (bs1 bs2 : List ℕ) (sig1 sig2 : Bip66Sig)
+    → IsBytes bs1 → IsBytes bs2 → decode_bip66 bs1 ≡ some sig1 → decode_bip66 bs2 ≡ some sig2
+    → be_nat sig1.r ≡ be_nat sig2.r → be_nat sig1.s ≡ be_nat sig2.s → sig1.sighash ≡ sig2.sighash → bs1 ≡ bs2
+bip66_semantic_non_malleable bs1 bs2 sig1 sig2 h1 h2 d1 d2 req seq_ sheq =
+    let c1 = bip66_canonical bs1 sig1 h1 d1 in
+    let c2 = bip66_canonical bs2 sig2 h2 d2 in
+    let sig_eq : sig1 ≡ sig2 =
+      rw (nonneg_int_semantic_injective sig1.r sig2.r c1.0.0 c2.0.0 req,
+          nonneg_int_semantic_injective sig1.s sig2.s c1.0.1 c2.0.1 seq_, sheq) refl in
+    sym c1.1 ∙ ap encode_bip66 sig_eq ∙ c2.1
+
+-- ---- Exact Equivalence Between `decode_bip66` and Verbatim `is_valid_bip66_encoding`
+
+get_or_is_byte : (xs : List ℕ) (i : ℕ) → IsBytes xs → i < length xs → IsByte (get_or xs i 0)
+get_or_is_byte [] _ _ h = absurd omega
+get_or_is_byte (_ ∷ _) zero hbs _ = hbs.0
+get_or_is_byte (_ ∷ xs) (suc i) hbs h = get_or_is_byte xs i hbs.1 omega
+
+nonneg_head_checks : (xs : List ℕ) → IsCanonicalNonnegInt xs
+    → (1 ≤ length xs) × (get_or xs 0 0 < 128)
+      × (((1 <? length xs) && (get_or xs 0 0 == 0) && (get_or xs 1 0 <? 128)) ≡ false)
+nonneg_head_checks [] h = absurd (grind_qf only (h.1))
+nonneg_head_checks [ _ ] h = (omega, grind only (h.1), refl)
+nonneg_head_checks (b0 ∷ b1 ∷ _) h = (omega, grind only (h.1), grind only (h.1))
+
+slice_nonneg_ok : (bs : List ℕ) (off len : ℕ) → IsBytes bs → 1 ≤ len → off + len ≤ length bs
+    → get_or bs off 0 < 128 → (1 < len → get_or bs off 0 ≡ 0 → 128 ≤ get_or bs (off + 1) 0)
+    → IsCanonicalNonnegInt (take len (drop off bs))
+slice_nonneg_ok bs off len hbs hpos hfit h0 h1 =
+    let xs = take len (drop off bs) in
+    let hlen : length xs ≡ len = length-take_of_le len (drop off bs) (omega (length-drop off bs, hfit)) in
+    let g0 : get_or xs 0 0 ≡ get_or bs off 0 =
+      get_or-take len (drop off bs) 0 0 hpos ∙ get_or-drop off bs 0 0 ∙ ap (λ k. get_or bs k 0) omega in
+    let g1 : 1 < len → get_or xs 1 0 ≡ get_or bs (off + 1) 0 = λ lt1.
+      get_or-take len (drop off bs) 1 0 lt1 ∙ get_or-drop off bs 1 0 in
+    checks xs (is_bytes_take len (drop off bs) (is_bytes_drop off bs hbs)) (omega (hlen, hpos))
+      (rw g0 h0) (λ lt1 ez. rw (g1 (omega (hlen, lt1))) (h1 (omega (hlen, lt1)) (sym g0 ∙ ez)))
+  where
+    checks : (xs : List ℕ) → IsBytes xs → 1 ≤ length xs → get_or xs 0 0 < 128
+        → (1 < length xs → get_or xs 0 0 ≡ 0 → 128 ≤ get_or xs 1 0) → IsCanonicalNonnegInt xs
+    checks [] _ hlen _ _ = absurd omega
+    checks [ _ ] hb _ hc0 _ = (hb, grind (hc0))
+    checks (b0 ∷ b1 ∷ rest) hb _ hc0 hc1 =
+        (hb, elim (b0 == 0) as (λ b. (b0 == 0) ≡ b → is_canonical_nonneg_int (b0 ∷ b1 ∷ rest) ≡ true) [
+          | true ↦ λ e0. let b0z : b0 ≡ 0 = grind only (e0) in grind (hc0, b0z, hc1 omega b0z)
+          | false ↦ λ ne0. grind (hc0, ne0)
+        ] refl)
+
+pub bip66_decode_implies_valid : (bs : List ℕ) (sig : Bip66Sig)
+    → IsBytes bs → decode_bip66 bs ≡ some sig → is_valid_bip66_encoding bs ≡ true
+bip66_decode_implies_valid bs sig hbs h =
+    let can = bip66_canonical bs sig hbs h in
+    let hv = can.0 in
+    let wexp = bip66_wire_expand sig hv in
+    let hr = nonneg_head_checks sig.r hv.0 in
+    let hs = nonneg_head_checks sig.s hv.1 in
+    let lr = length sig.r in
+    let ls = length sig.s in
+    let wire = TAG_SEQUENCE ∷ (lr + ls + 4) ∷ TAG_INTEGER ∷ lr ∷ (sig.r ++ (TAG_INTEGER ∷ ls ∷ (sig.s ++ [ sig.sighash ]))) in
+    let n_eq : length wire ≡ lr + ls + 7 = sym (ap length wexp) ∙ bip66_wire_len sig hv in
+    let g4 : get_or wire 4 0 ≡ get_or sig.r 0 0 = grind (lengths, elements, hr.0) in
+    let g5 : 1 < lr → get_or wire 5 0 ≡ get_or sig.r 1 0 = λ lt1. grind (lengths, elements, lt1) in
+    let gs_tag : get_or wire (lr + 4) 0 ≡ TAG_INTEGER = grind (lengths, elements, hr.0) in
+    let gs_len : get_or wire (5 + lr) 0 ≡ ls = grind (lengths, elements, hr.0) in
+    let gs0 : get_or wire (lr + 6) 0 ≡ get_or sig.s 0 0 = grind (lengths, elements, hr.0, hs.0) in
+    let gs1 : 1 < ls → get_or wire (lr + 7) 0 ≡ get_or sig.s 1 0 = λ lt1. grind (lengths, elements, hr.0, lt1) in
+    rw (sym can.1 ∙ wexp) (grind only (n_eq, hr.0, hr.1, hr.2, hs.0, hs.1, hs.2, hv.2, g4, g5, gs_tag, gs_len, gs0, gs1))
+
+pub bip66_valid_implies_decode : (bs : List ℕ) → IsBytes bs → is_valid_bip66_encoding bs ≡ true
+    → (sig : Bip66Sig) × (decode_bip66 bs ≡ some sig)
+bip66_valid_implies_decode bs hbs hv =
+    let n = length bs in
+    let lr = get_or bs 3 0 in
+    let ls = get_or bs (5 + lr) 0 in
+    let n_lo : 9 ≤ n = grind only (hv) in
+    let n_hi : n ≤ 73 = grind only (hv) in
+    let lr_pos : 1 ≤ lr = grind only (hv) in
+    let ls_pos : 1 ≤ ls = grind only (hv) in
+    let sum_eq : lr + ls + 7 ≡ n = grind only (hv) in
+    let r = take lr (drop 4 bs) in
+    let s = take ls (drop (6 + lr) bs) in
+    let sh = get_or bs (n - 1) 0 in
+    let sig : Bip66Sig = record { r = r; s = s; sighash = sh } in
+    let h_lr : length r ≡ lr = omega (lengths, sum_eq, ls_pos) in
+    let h_ls : length s ≡ ls = omega (lengths, sum_eq) in
+    let hr_valid = slice_nonneg_ok bs 4 lr hbs lr_pos (omega (sum_eq, ls_pos))
+      (grind only (hv)) (λ gt1 ez. grind (hv, gt1, ez)) in
+    let hs_valid = slice_nonneg_ok bs (6 + lr) ls hbs ls_pos (omega sum_eq)
+      (let e0 : 6 + lr ≡ lr + 6 = omega in rw e0 (grind only (hv)))
+      (λ gt1 ez.
+        let e0 : 6 + lr ≡ lr + 6 = omega in
+        let e1 : 6 + lr + 1 ≡ lr + 7 = omega in
+        rw e1 (grind (hv, gt1, rw e0 at ez))) in
+    let hsig : ValidBip66Sig sig =
+      (hr_valid, hs_valid, omega (h_lr, h_ls, sum_eq, n_hi), get_or_is_byte bs (n - 1) hbs (omega n_lo)) in
+    let wire = TAG_SEQUENCE ∷ (length r + length s + 4) ∷ TAG_INTEGER ∷ length r ∷ (r ++ (TAG_INTEGER ∷ length s ∷ (s ++ [ sh ]))) in
+    let wire_eq : wire ≡ bs =
+      ext_get_or 0 wire bs (omega (lengths, h_lr, h_ls, sum_eq))
+        (λ i hi. grind (lengths, elements, hv, h_lr, h_ls, sum_eq, hi)) in
+    let bs_eq : encode_bip66 sig ≡ bs = bip66_wire_expand sig hsig ∙ wire_eq in
+    (sig, ap decode_bip66 (sym bs_eq) ∙ bip66_roundtrip sig hsig)
+
+-- ---- Bridge to RFC 3279 / ANSI X9.62 (`specs/Ecdsa.antt`)
+
+pub bip66_positive_implies_rfc3279 : (der : List ℕ) (sighash : ℕ) (sig : Bip66Sig)
+    → IsBytes der → IsByte sighash → decode_bip66 (der ++ [ sighash ]) ≡ some sig
+    → 0 < be_nat sig.r → 0 < be_nat sig.s → decode_ecdsa der ≡ some (record { r = sig.r; s = sig.s })
+bip66_positive_implies_rfc3279 der sighash sig hder hsh hdec hr_pos hs_pos =
+    let can = bip66_canonical (der ++ [ sighash ]) sig (is_bytes_append der [ sighash ] hder (hsh, tt)) hdec in
+    let ecdsa_sig : EcdsaSig = record { r = sig.r; s = sig.s } in
+    let enc = encode_tlv TAG_SEQUENCE (encode_tlv TAG_INTEGER sig.r ++ encode_tlv TAG_INTEGER sig.s) in
+    let len_eq : length enc ≡ length der = omega (ap length can.1, lengths) in
+    let der_eq : enc ≡ der =
+      ext_get_or 0 enc der len_eq (λ i hi.
+        sym (get_or-append enc [ sig.sighash ] 0 i hi)
+        ∙ ap (λ xs. get_or xs i 0) can.1
+        ∙ get_or-append der [ sighash ] 0 i (omega (hi, len_eq))) in
+    let hv : ValidEcdsaSig ecdsa_sig =
+      (nonneg_int_positive_is_pos sig.r can.0.0 hr_pos, nonneg_int_positive_is_pos sig.s can.0.1 hs_pos,
+       omega can.0.2, omega can.0.2) in
+    rw (sym der_eq) (ecdsa_roundtrip ecdsa_sig hv)

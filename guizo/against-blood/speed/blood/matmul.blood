@@ -1,0 +1,41 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Multiplies two 1000 by 1000 matrices of f64, row by row. Prints the bits of a sum.
+namespace speed.matmul
+
+priv fn make(n: u64, seed: u64) -> Vec<f64> {
+    let x: u64 = seed
+    let m: Vec<f64> = Vec.with_capacity(n * n)
+    for _ in 0..n * n {
+        x = x ^ (x << 13)
+        x = x ^ (x >> 7)
+        x = x ^ (x << 17)
+        m.push((x >> 44).to_f64() / 1048576.0)
+    }
+    m
+}
+
+priv fn add_row(mut to: [f64], from: [f64], f: f64, n: u64) {
+    for j in 0..n { to[j] += f * from[j] }
+}
+
+priv fn multiply(a: [f64], b: [f64], mut c: [f64], n: u64) {
+    for i in 0..n {
+        for k in 0..n {
+            let f = a[i * n + k]
+            add_row(mut c[i * n..i * n + n], b[k * n..k * n + n], f, n)
+        }
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let n: u64 = 1000
+    let a = make(n, 88172645463325252)
+    let b = make(n, 1234567890123456789)
+    let c: Vec<f64> = Vec.filled(n * n, 0.0)
+    multiply(a, b, mut c, n)
+    let sum: f64 = 0.0
+    for i in 0..n * n { sum += c[i] }
+    std.sys.Stdio.write_out("${sum.to_bits()}\n")?
+}

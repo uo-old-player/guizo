@@ -1,0 +1,23 @@
+#![dialect(Rust)]
+
+pub mod crc;
+pub mod header;
+pub mod ogg;
+pub mod pacer;
+pub mod packet;
+pub mod reader;
+
+pub use crc::{ogg_crc_table, ogg_crc_update};
+pub use header::{is_opus_head, is_opus_tags, OpusHead, OpusHeaderError, OpusTags};
+pub use ogg::{
+    encode_ogg_page, ogg_lacing, OggPacket, OggPacketReader, OggPacketStep, OggPage, OggPageReader,
+    OggPageStep, OGG_DEFAULT_MAX_PACKET_BYTES, OGG_FLAG_CONTINUED, OGG_FLAG_FIRST, OGG_FLAG_LAST,
+    OGG_HEADER_BYTES, OGG_MAX_PAGE_BYTES, OGG_NO_GRANULE,
+};
+pub use pacer::OpusPacer;
+pub use packet::{
+    opus_packet_bandwidth, opus_packet_frame_count, opus_packet_frame_samples,
+    opus_packet_is_stereo, opus_packet_mode, opus_packet_samples, OpusBandwidth, OpusMode,
+    OPUS_MAX_PACKET_SAMPLES, OPUS_SAMPLE_RATE,
+};
+pub use reader::{OggOpusError, OggOpusReader, OggOpusStep, OpusPacket};

@@ -1,0 +1,220 @@
+base64 0.23.1, MIT OR Apache-2.0, https://github.com/marshallpierce/rust-base64
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/engine/mod.rs
++++ b/src/engine/mod.rs
+@@ -17,7 +17,7 @@
+ #[cfg(all(
+     feature = "simd-unsafe",
+     any(
+-        target_arch = "x86_64",
++        target_arch = "none",
+         all(target_arch = "aarch64", target_feature = "neon")
+     )
+ ))]
+@@ -36,14 +36,14 @@
+     feature = "simd-unsafe",
+     feature = "std",
+     any(
+-        target_arch = "x86_64",
++        target_arch = "none",
+         all(target_arch = "aarch64", target_feature = "neon")
+     )
+ ))]
+ pub use simd::Simd;
+ 
+ /// The AVX2 engine. Requires the `simd-unsafe` feature on an `x86_64` target.
+-#[cfg(all(feature = "simd-unsafe", target_arch = "x86_64"))]
++#[cfg(all(feature = "simd-unsafe", target_arch = "none"))]
+ pub use simd::Avx2;
+ 
+ /// The NEON engine. Requires the `simd-unsafe` feature on an `aarch64` target.
+--- a/src/engine/simd.rs
++++ b/src/engine/simd.rs
+@@ -21,7 +21,7 @@
+ #![allow(unsafe_code)]
+ 
+ use crate::alphabet::Symbol;
+-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
++#[cfg(any(target_arch = "none", target_arch = "aarch64"))]
+ use crate::{
+     engine::{
+         general_purpose::{
+@@ -37,7 +37,7 @@
+ ///
+ /// Carries the per-alphabet lookup tables as associated constants. Private (hence sealed);
+ /// implemented only by [`Standard`] and [`UrlSafe`], selected at runtime by [`SimdKind`].
+-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
++#[cfg(any(target_arch = "none", target_arch = "aarch64"))]
+ trait SimdAlphabet {
+     /// pshufb encode table: maps a reduced 6-bit index to `ascii - index`.
+     const ENCODE_LUT: [i8; 16];
+@@ -52,14 +52,14 @@
+ }
+ 
+ /// The STANDARD alphabet family (`+`/`/` at 62/63).
+-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
++#[cfg(any(target_arch = "none", target_arch = "aarch64"))]
+ enum Standard {}
+ 
+ /// The URL_SAFE alphabet family (`-`/`_` at 62/63).
+-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
++#[cfg(any(target_arch = "none", target_arch = "aarch64"))]
+ enum UrlSafe {}
+ 
+-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
++#[cfg(any(target_arch = "none", target_arch = "aarch64"))]
+ impl SimdAlphabet for Standard {
+     const ENCODE_LUT: [i8; 16] = [
+         65, 71, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -19, -16, 0, 0,
+@@ -73,7 +73,7 @@
+     const DECODE_FIXUP_SHIFT: i8 = 16;
+ }
+ 
+-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
++#[cfg(any(target_arch = "none", target_arch = "aarch64"))]
+ impl SimdAlphabet for UrlSafe {
+     const ENCODE_LUT: [i8; 16] = [
+         65, 71, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -17, 32, 0, 0,
+@@ -88,7 +88,7 @@
+ }
+ 
+ /// Which accelerated alphabet family an engine uses. Selects the kernel monomorphization at runtime.
+-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
++#[cfg(any(target_arch = "none", target_arch = "aarch64"))]
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ enum SimdKind {
+     Standard,
+@@ -97,16 +97,16 @@
+ 
+ /// Minimum input length before a SIMD path is used. Below these the setup cost outweighs the gain;
+ /// encode needs more data than decode to break even.
+-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
++#[cfg(any(target_arch = "none", target_arch = "aarch64"))]
+ const SIMD_MIN_INPUT_ENCODE: usize = 128;
+-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
++#[cfg(any(target_arch = "none", target_arch = "aarch64"))]
+ const SIMD_MIN_INPUT_DECODE: usize = 64;
+ 
+ /// pshufb decode validity table: maps a high nibble to a single set bit. Shared by both alphabets.
+-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
++#[cfg(any(target_arch = "none", target_arch = "aarch64"))]
+ const BITPOS_LUT: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0];
+ 
+-#[cfg(target_arch = "x86_64")]
++#[cfg(target_arch = "none")]
+ mod avx2 {
+     use super::{SimdAlphabet, BITPOS_LUT, SIMD_MIN_INPUT_DECODE, SIMD_MIN_INPUT_ENCODE};
+     use core::arch::x86_64::*;
+@@ -408,7 +408,7 @@
+ /// # Safety
+ ///
+ /// The running CPU must support AVX2 (the requirement is forwarded to [`avx2::encode_bulk`]).
+-#[cfg(target_arch = "x86_64")]
++#[cfg(target_arch = "none")]
+ #[inline]
+ unsafe fn avx2_encode(kind: SimdKind, input: &[u8], output: &mut [u8]) -> (usize, usize) {
+     match kind {
+@@ -423,7 +423,7 @@
+ /// # Safety
+ ///
+ /// The running CPU must support AVX2 (the requirement is forwarded to [`avx2::decode_bulk`]).
+-#[cfg(target_arch = "x86_64")]
++#[cfg(target_arch = "none")]
+ #[inline]
+ unsafe fn avx2_decode(
+     kind: SimdKind,
+@@ -474,11 +474,11 @@
+ }
+ 
+ /// Which instruction set an engine dispatches to.
+-#[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
++#[cfg(all(feature = "std", any(target_arch = "none", target_arch = "aarch64")))]
+ #[derive(Clone, Copy, Debug)]
+ enum Backend {
+     Scalar,
+-    #[cfg(target_arch = "x86_64")]
++    #[cfg(target_arch = "none")]
+     Avx2,
+     #[cfg(target_arch = "aarch64")]
+     Neon,
+@@ -490,7 +490,7 @@
+ /// Requires the `std` feature (for runtime CPU-feature detection) and an `x86_64` or `aarch64`
+ /// target. On other targets, use [`GeneralPurpose`] directly. Only the STANDARD and URL_SAFE
+ /// alphabets are accelerated, so it is constructed with [`Simd::standard`] / [`Simd::url_safe`].
+-#[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
++#[cfg(all(feature = "std", any(target_arch = "none", target_arch = "aarch64")))]
+ #[derive(Debug, Clone)]
+ pub struct Simd {
+     inner: GeneralPurpose,
+@@ -498,7 +498,7 @@
+     backend: Backend,
+ }
+ 
+-#[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
++#[cfg(all(feature = "std", any(target_arch = "none", target_arch = "aarch64")))]
+ impl Simd {
+     /// Create a `Simd` engine for the STANDARD alphabet, detecting the instruction set once.
+     #[must_use]
+@@ -517,7 +517,7 @@
+         alphabet: &crate::alphabet::Alphabet,
+         config: GeneralPurposeConfig,
+     ) -> Self {
+-        #[cfg(target_arch = "x86_64")]
++        #[cfg(target_arch = "none")]
+         let backend = if std::is_x86_feature_detected!("avx2") {
+             Backend::Avx2
+         } else {
+@@ -538,7 +538,7 @@
+     }
+ }
+ 
+-#[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
++#[cfg(all(feature = "std", any(target_arch = "none", target_arch = "aarch64")))]
+ impl Engine for Simd {
+     type Config = GeneralPurposeConfig;
+     type DecodeEstimate = GeneralPurposeEstimate;
+@@ -547,7 +547,7 @@
+         let kind = self.kind;
+         match self.backend {
+             Backend::Scalar => self.inner.internal_encode(input, output),
+-            #[cfg(target_arch = "x86_64")]
++            #[cfg(target_arch = "none")]
+             Backend::Avx2 => encode_helper(self.inner.encode_table(), input, output, |i, o| {
+                 // SAFETY: the Avx2 backend is only selected when AVX2 was detected.
+                 unsafe { avx2_encode(kind, i, o) }
+@@ -573,7 +573,7 @@
+         let kind = self.kind;
+         match self.backend {
+             Backend::Scalar => self.inner.internal_decode(input, output, estimate),
+-            #[cfg(target_arch = "x86_64")]
++            #[cfg(target_arch = "none")]
+             Backend::Avx2 => decode_helper(
+                 input,
+                 &estimate,
+@@ -615,14 +615,14 @@
+ /// on a CPU that has it. Only the STANDARD and URL_SAFE alphabets are accelerated, so it is
+ /// constructed with the [`Avx2::standard`] / [`Avx2::url_safe`] (checked) or
+ /// [`Avx2::standard_unchecked`] / [`Avx2::url_safe_unchecked`] constructors.
+-#[cfg(target_arch = "x86_64")]
++#[cfg(target_arch = "none")]
+ #[derive(Debug, Clone)]
+ pub struct Avx2 {
+     inner: GeneralPurpose,
+     kind: SimdKind,
+ }
+ 
+-#[cfg(target_arch = "x86_64")]
++#[cfg(target_arch = "none")]
+ impl Avx2 {
+     /// Create an `Avx2` engine for the STANDARD alphabet if the running CPU supports AVX2, else
+     /// `None`.
+@@ -683,7 +683,7 @@
+     }
+ }
+ 
+-#[cfg(target_arch = "x86_64")]
++#[cfg(target_arch = "none")]
+ impl Engine for Avx2 {
+     type Config = GeneralPurposeConfig;
+     type DecodeEstimate = GeneralPurposeEstimate;

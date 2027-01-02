@@ -1,0 +1,122 @@
+hmac 0.12.1, MIT OR Apache-2.0, https://github.com/RustCrypto/MACs
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/optim.rs
++++ b/src/optim.rs
+@@ -26,8 +26,6 @@
+         + BufferKindUser<BufferKind = Eager>
+         + Default
+         + Clone,
+-    <D::Core as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<D::Core as BlockSizeUser>::BlockSize, U256>: NonZero,
+ {
+     digest: D::Core,
+     opad_digest: D::Core,
+@@ -44,8 +42,6 @@
+         + BufferKindUser<BufferKind = Eager>
+         + Default
+         + Clone,
+-    <D::Core as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<D::Core as BlockSizeUser>::BlockSize, U256>: NonZero,
+ {
+     fn clone(&self) -> Self {
+         Self {
+@@ -66,8 +62,6 @@
+         + BufferKindUser<BufferKind = Eager>
+         + Default
+         + Clone,
+-    <D::Core as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<D::Core as BlockSizeUser>::BlockSize, U256>: NonZero,
+ {
+ }
+ 
+@@ -80,8 +74,6 @@
+         + BufferKindUser<BufferKind = Eager>
+         + Default
+         + Clone,
+-    <D::Core as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<D::Core as BlockSizeUser>::BlockSize, U256>: NonZero,
+ {
+     type BufferKind = Eager;
+ }
+@@ -95,8 +87,6 @@
+         + BufferKindUser<BufferKind = Eager>
+         + Default
+         + Clone,
+-    <D::Core as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<D::Core as BlockSizeUser>::BlockSize, U256>: NonZero,
+ {
+     type KeySize = <<D as CoreProxy>::Core as BlockSizeUser>::BlockSize;
+ }
+@@ -110,8 +100,6 @@
+         + BufferKindUser<BufferKind = Eager>
+         + Default
+         + Clone,
+-    <D::Core as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<D::Core as BlockSizeUser>::BlockSize, U256>: NonZero,
+ {
+     type BlockSize = <<D as CoreProxy>::Core as BlockSizeUser>::BlockSize;
+ }
+@@ -125,8 +113,6 @@
+         + BufferKindUser<BufferKind = Eager>
+         + Default
+         + Clone,
+-    <D::Core as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<D::Core as BlockSizeUser>::BlockSize, U256>: NonZero,
+ {
+     type OutputSize = <<D as CoreProxy>::Core as OutputSizeUser>::OutputSize;
+ }
+@@ -140,8 +126,6 @@
+         + BufferKindUser<BufferKind = Eager>
+         + Default
+         + Clone,
+-    <D::Core as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<D::Core as BlockSizeUser>::BlockSize, U256>: NonZero,
+ {
+     #[inline(always)]
+     fn new(key: &Key<Self>) -> Self {
+@@ -182,8 +166,6 @@
+         + BufferKindUser<BufferKind = Eager>
+         + Default
+         + Clone,
+-    <D::Core as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<D::Core as BlockSizeUser>::BlockSize, U256>: NonZero,
+ {
+     #[inline(always)]
+     fn update_blocks(&mut self, blocks: &[Block<Self>]) {
+@@ -200,8 +182,6 @@
+         + BufferKindUser<BufferKind = Eager>
+         + Default
+         + Clone,
+-    <D::Core as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<D::Core as BlockSizeUser>::BlockSize, U256>: NonZero,
+ {
+     #[inline(always)]
+     fn finalize_fixed_core(&mut self, buffer: &mut Buffer<Self>, out: &mut Output<Self>) {
+@@ -230,8 +210,6 @@
+         + BufferKindUser<BufferKind = Eager>
+         + Default
+         + Clone,
+-    <D::Core as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<D::Core as BlockSizeUser>::BlockSize, U256>: NonZero,
+ {
+     #[inline(always)]
+     fn reset(&mut self) {
+@@ -249,8 +227,6 @@
+         + BufferKindUser<BufferKind = Eager>
+         + Default
+         + Clone,
+-    <D::Core as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<D::Core as BlockSizeUser>::BlockSize, U256>: NonZero,
+ {
+     fn write_alg_name(f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         f.write_str("Hmac<")?;
+@@ -269,8 +245,6 @@
+         + BufferKindUser<BufferKind = Eager>
+         + Default
+         + Clone,
+-    <D::Core as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<D::Core as BlockSizeUser>::BlockSize, U256>: NonZero,
+ {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         f.write_str("HmacCore<")?;

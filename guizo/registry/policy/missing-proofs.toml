@@ -1,0 +1,72 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/backend/abi/ffi/foreign/proofs/Answers/Shims.antt",
+  "rattle/compiler/backend/abi/ffi/foreign/proofs/Invariants/Shims.antt",
+  "rattle/compiler/backend/build/objects/proofs/Answers/Kept/Parts.antt",
+  "rattle/compiler/backend/codegen/optimizing/passes/vector/proofs/Answers/Groups.antt",
+  "rattle/compiler/driver/tests/proofs/ForTests/Edits.antt",
+  "rattle/compiler/driver/tests/proofs/Invariants/ForTests.antt",
+  "rattle/compiler/driver/tests/proofs/Invariants/ForTests/Edits.antt",
+  "rattle/compiler/elaborate/proofs/Answers/Walk/Slices.antt",
+  "rattle/compiler/traits/proofs/Answers/Sizes.antt",
+  "rattle/compiler/traits/proofs/Answers/Solver/Deducing.antt",
+  "rattle/compiler/traits/proofs/Invariants/Sizes.antt",
+  "rattle/compiler/traits/proofs/Invariants/Solver/Deducing.antt",
+]
+kind = "modified"
+reason = "Loops and checks that the Guizo project added to these crates had no proof. Here are their invariants and answers, or the name that one of them has now."
+
+[[divergence]]
+paths = [
+  "rattle/library/bump/proofs/Cell.antt",
+  "rattle/library/core/specs/Lemmas/Threads/PointerCell.antt",
+  "rattle/library/free_lists/proofs/Cell.antt",
+]
+kind = "modified"
+reason = "The lemma about a cell behind a raw pointer no longer names the crate of the MIR, so a program that has no MIR in scope can use it."
+
+[[divergence]]
+paths = [
+  "rattle/library/std/tests/system/os_text/src/lib.rt",
+]
+kind = "modified"
+reason = "A caller that reads a variable twice says that the environment is fixed, which the contract of `var_os` asks for."
+
+[[divergence]]
+paths = [
+  "rattle/tests/defs.bzl",
+]
+kind = "modified"
+reason = "The run of a program in the interpreter is `manual` if the program is, so a known difference is not run by its twin."
+
+[[divergence]]
+paths = [
+  "rattle/tests/unproved/lints.sh",
+]
+kind = "modified"
+reason = "The newer Rust has two more lints, which these programs meet on purpose."
+
+[[divergence]]
+paths = [
+  "rattle/tests/unproved/std_windows/twins/lookup.diff",
+]
+kind = "modified"
+reason = "The difference between `lookup.rt` and its twin for Windows, written again after `localhost` names changed."
+
+[[divergence]]
+paths = [
+  "rattle/tools/stack-depth/src/frames.rt",
+]
+kind = "modified"
+reason = "The start of a function has fifteen bytes now, which the baseline generator writes the same way for Linux and for Windows. This tool knows a frame by them."
+
+[[divergence]]
+paths = [
+  "rattle/library/std/tests/system/os_text/specs/Lib.antt",
+  "rattle/tests/dialect/conditions_in_rt/proofs/Lib.antt",
+]
+kind = "added"
+reason = "The tactic of a test, and the specification that it names."

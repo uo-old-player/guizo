@@ -1,0 +1,20 @@
+# The versions here are those that the patches in ../ported are for. `from-cargo` takes proc-macro2, quote,
+# unicode-ident and syn from here for every macro of a project, so there is one TokenStream for all.
+[package]
+name = "expand"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Writes out the derives, attributes and macros of a crate, before the compiler of Guizo reads it"
+
+[dependencies]
+proc-macro2 = { version = "=1.0.113", default-features = false, features = ["span-locations"] }
+quote = { version = "=1.0.47", default-features = false }
+syn = { version = "=3.0.12", default-features = false, features = ["clone-impls", "derive", "full", "parsing", "printing", "visit-mut"] }
+
+# Not used by `expand` itself. Most macros stand on this one.
+[dev-dependencies]
+syn2 = { package = "syn", version = "=2.0.119", default-features = false }
+
+[workspace]

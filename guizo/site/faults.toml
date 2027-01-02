@@ -46,7 +46,7 @@ guizo = "The digits stay as written. Since the correction of [a float taken for 
 credit = "The correction and its test are by Vincent Koc. xWuWux brought them to the fork."
 test = "A compiler built from the base refuses the test. The one built with the correction passes it, and the proof of the crate that it changes passes too."
 run = 51145470851
-files = ["rattle/tests/dialect/scopes/src/literals.rs"]
+files = ["rattle/tests/dialect/scopes/src/literals.rt"]
 
 [[fault]]
 id = "hidden-argument"
@@ -154,8 +154,6 @@ files = [
   "antt/crates/antt-elab/src/scope/ops.rs",
   "antt/crates/antt-elab/src/scope/paths.rs",
   "antt/crates/antt-elab/src/session/operators.rs",
-  "antt/crates/antt-elab/tests/qualified_operators_behind_package.rs",
-  "antt/crates/antt-elab/tests/qualified_operators_in_one_sequence.rs",
   "antt/crates/antt-elab/tests/parentheses_behind_an_escaped_module.rs",
 ]
 
@@ -166,8 +164,6 @@ text = "The base's own list has two programs as faults that it refuses, as it sh
 files = [
   "rattle/tests/errors/as_ref_two.rs",
   "rattle/tests/errors/as_ref_two.stderr",
-  "rattle/tests/errors/dialect/unsized_needs_drop.rs",
-  "rattle/tests/errors/dialect/unsized_needs_drop.stderr",
 ]
 
 [[tests]]
@@ -199,17 +195,11 @@ files = [
   "antt/Cargo.lock",
   "antt/crates/antt-core/src/lib.rs",
   "antt/crates/antt-core/tests/common/mod.rs",
-  "antt/crates/antt-core/tests/core/shown.rs",
-  "antt/crates/antt-elab/Cargo.toml",
-  "antt/crates/antt-elab/build.rs",
   "antt/crates/antt-elab/src/tests/the_walk/a_child_and_an_item.rs",
   "antt/crates/antt-elab/src/tests/the_walk/behind_a_row.rs",
   "antt/crates/antt-export/tests/command.rs",
   "antt/crates/antt-native/tests/nat_fits_the_stack_margin.rs",
-  "antt/crates/antt-process-sys/src/lib.rs",
-  "antt/crates/antt/tests/cli_cache_on_trust.rs",
   "antt/crates/antt/tests/cli_no_huge_pages.rs",
-  "antt/crates/antt/tests/cli_streams_that_cannot_be_written.rs",
   "antt/docs/core-checker.md",
   "antt/docs/kernel/proved.md",
   "antt/kernels/proved/store/src/life/tests.rs",
@@ -231,13 +221,12 @@ text = "The checker comes out with the same bytes from any folder, and a script 
 files = [
   "antt/README.md",
   "rattle/bootstrap.sh",
-  "rattle/bootstrap/antt.sh",
   "rattle/bootstrap/for-musl.sh",
   "rattle/bootstrap/steps.sh",
 ]
 
 [[tests]]
-text = "A program can open a socket between a virtual machine and its host, and have a verdict. The base has that family of sockets in its model of Linux, and refused it above. [The record](https://github.com/cfigueiroa/guizo/blob/main/guizo/docs/DECISIONS/0013-sockets-of-virtual-machines.md) says why the fork lets it pass."
+text = "A program can open a socket between a virtual machine and its host, and have a verdict. The base has that family of sockets in its model of Linux, and refused it above. [The record](https://github.com/guizo-project/guizo/blob/main/guizo/docs/DECISIONS/0013-sockets-of-virtual-machines.md) says why the fork lets it pass."
 files = [
   "rattle/compiler/backend/refinement/linux/tests/lemmas/Commands.antt",
   "rattle/logic/linux/calls/src/SystemCalls.antt",
@@ -284,7 +273,6 @@ files = [
 text = "The project of the proofs of floating point names the extensions that its modules need, so AnTT can check the whole folder. By 404khai, in [pull request 269](https://github.com/cfigueiroa/guizo/pull/269)."
 files = [
   "rattle/logic/floats/BUILD.bazel",
-  "rattle/logic/floats/antt-project.json",
 ]
 
 [[tests]]
@@ -295,10 +283,38 @@ files = [
 ]
 
 [[tests]]
+text = "The `Bag` example in the README of AnTT, and its two pictures, write the list the way `antt fmt` does. By YourWisemaker, in [pull request 291](https://github.com/cfigueiroa/guizo/pull/291)."
+files = [
+  "antt/docs/images/example-dark.svg",
+  "antt/docs/images/example-light.svg",
+]
+
+[[tests]]
 text = "The grammar of four READMEs is right. By qiqing-77, in [pull request 319](https://github.com/cfigueiroa/guizo/pull/319)."
 files = [
   "README.md",
   "rattle/examples/exprc/README.md",
   "rattle/examples/ray_tracer/README.md",
   "rattle/examples/zlib/README.md",
+]
+
+[[tests]]
+text = "Without a network, `x86-run` takes an address of length zero as no address, as Linux does, and no longer refuses to send. By arry043, in [pull request 333](https://github.com/cfigueiroa/guizo/pull/333)."
+files = [
+  "x86-model/x86-run/confine.c",
+]
+
+[[tests]]
+text = "`antt-core` refuses a size with a plus in front, as `antt check` does. By snowmanjy, in [pull request 334](https://github.com/cfigueiroa/guizo/pull/334)."
+files = [
+  "antt/crates/antt-core/tests/core/honest.rs",
+]
+
+[[tests]]
+text = "A program says how `rustc` looks up a method on a tuple of 13 fields, where Rattle answers otherwise. It has the mark `manual` until the two agree. By JAOUADERRADI, in [pull request 340](https://github.com/cfigueiroa/guizo/pull/340)."
+files = [
+  "rattle/tests/dialect/README.md",
+  "rattle/tests/dialect/tuple_lookup/BUILD.bazel",
+  "rattle/tests/dialect/tuple_lookup/expected.txt",
+  "rattle/tests/dialect/tuple_lookup/src/main.rt",
 ]

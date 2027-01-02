@@ -2,27 +2,31 @@
 --
 -- From iluebbe/coilregex, coilregex/proofs/ReadingLaws.antt, commit
 -- 5699f986b129d503f6bdb610dc2fe2850ac99053, under Apache-2.0.
--- Modified by the Guizo project: this note was added, and nothing else changed.
+-- Modified by the Guizo project: it goes with the counts and the signs ^ and $ that this project
+-- added.
 
 -- The functions that read patterns read exactly what the grammar says.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.coilregex.crate.proofs.CountLaws use
+    limited-fits, limited-is, range-complete, range-sound
 from Rattle.coilregex.crate.proofs.SetLaws use longer, set-sound, test
 from Rattle.coilregex.crate.proofs.SetsLaws use set-begins, set-complete
 from Rattle.coilregex.crate.proofs.StepLaws use append-more, append-nothing
 from Rattle.coilregex.specs.Meaning use Expression, Set, either, empty, repeat, sequence
 from Rattle.coilregex.specs.Reading use
     Read, after_part, as_one, atom, barred, before, choice, choices, closed, followed, group_in,
-    grouped, often, or_one_of, parts, piece, pieces, repeated, set_of
+    grouped, limited, often, or_one_of, parts, piece, pieces, range, repeated, set_of,
+    with_count
 from Rattle.coilregex.specs.Syntax use
-    IsAtom, IsChoice, IsPattern, IsPiece, IsSequence, alone, group, is_among, next, nothing, once,
-    or, plus, question, set, star
+    IsAtom, IsChoice, IsPiece, IsSequence, alone, counted, group, is_among, next,
+    nothing, once, or, plus, question, set, sets, star, times
 from native.Bool use eqb
 from native.List use length
 from std.Bool use cond, false, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use none, some
+from std.Option use Option, none, some
 from std.Path use Path, ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- What was read is right
@@ -90,6 +94,30 @@ mod _ (inner : List ℕ → Read Expression) (depth : ℕ) (sounds : IsSound inn
       → (t : List ℕ) × (text ≡ t ++ rest) × IsPiece depth t it
   piece-sound text it rest is = from-atom (atom inner text) refl is
     where
+      from-count :
+          (e : Expression) (left t : List ℕ)
+          → text ≡ t ++ (123 ∷ left)
+          → IsAtom depth t e
+          → (read : Read (ℕ × Option ℕ))
+          → range left ≡ read
+          → with_count e read ≡ some (it, rest)
+          → (t : List ℕ) × (text ≡ t ++ rest) × IsPiece depth t it
+      from-count e left t text-is is-atom none read-is is = absurd (cc only is)
+      from-count e left t text-is is-atom (some ((least, most), last)) read-is is =
+          let (same, last-is, small) = limited-is (times e least most) it last rest is in
+          let (inside, left-is, is-range, _) = range-sound left (least, most) last read-is in
+          let after : 123 ∷ left ≡ (123 ∷ (inside ++ [ 125 ])) ++ rest =
+            ap (λ l. 123 ∷ l)
+              (left-is
+                ∙ ap (λ l. inside ++ (125 ∷ l)) last-is
+                ∙ sym (append-more inside [ 125 ] rest)) in
+          (t ++ (123 ∷ (inside ++ [ 125 ])),
+            text-is
+              ∙ ap (λ l. t ++ l) after
+              ∙ sym (append-more t (123 ∷ (inside ++ [ 125 ])) rest),
+            counted t inside e least most refl is-atom is-range (sym same)
+              (subst (λ x. sets x ≤ 1000) same small))
+
       from-repeat : (e : Expression) (left t : List ℕ)
           → text ≡ t ++ left
           → IsAtom depth t e
@@ -119,11 +147,16 @@ mod _ (inner : List ℕ → Read Expression) (depth : ℕ) (sounds : IsSound inn
                 let whole : text ≡ t ++ (63 ∷ rest) = text-is ∙ grind only (maybe, same) in
                 (t ++ [ 63 ], whole ∙ sym (append-more t [ 63 ] rest),
                   question t e refl is-atom (grind only same))
-            | inr not-maybe ↦
-                let same : Path (Read Expression) (some (e, c ∷ left)) (some (it, rest)) =
-                  grind only (is, not-many, not-some, not-maybe) in
-                (t, text-is ∙ grind only same,
-                  once (subst (IsAtom depth t) (grind only same) is-atom))
+            | inr not-maybe ↦ elim (test (eqb c 123)) [
+              | inl brace ↦
+                  from-count e left t (text-is ∙ grind only brace) is-atom (range left) refl
+                    (grind only (is, not-many, not-some, not-maybe, brace))
+              | inr no-brace ↦
+                  let same : Path (Read Expression) (some (e, c ∷ left)) (some (it, rest)) =
+                    grind only (is, not-many, not-some, not-maybe, no-brace) in
+                  (t, text-is ∙ grind only same,
+                    once (subst (IsAtom depth t) (grind only same) is-atom))
+            ]
           ]
         ]
       ]
@@ -285,7 +318,7 @@ choice-sound depth text it rest is =
 abbrev EndsPiece : List ℕ → Type 0
 EndsPiece rest =
     (rest ≡ [])
-    ⊎ ((c : ℕ) × (more : List ℕ) × (rest ≡ c ∷ more) × (is_among [ 42, 43, 63 ] c ≡ false))
+    ⊎ ((c : ℕ) × (more : List ℕ) × (rest ≡ c ∷ more) × (is_among [ 42, 43, 63, 123 ] c ≡ false))
 
 abbrev EndsSequence : List ℕ → Type 0
 EndsSequence rest =
@@ -296,7 +329,7 @@ EndsChoice rest = (rest ≡ []) ⊎ ((more : List ℕ) × (rest ≡ 41 ∷ more)
 
 abbrev Begins : List ℕ → Type 0
 Begins text =
-    (c : ℕ) × (more : List ℕ) × (text ≡ c ∷ more) × (is_among [ 41, 42, 43, 63, 124 ] c ≡ false)
+    (c : ℕ) × (more : List ℕ) × (text ≡ c ∷ more) × (is_among [ 41, 42, 43, 63, 123, 124 ] c ≡ false)
 
 atom-begins : (depth : ℕ) (text : List ℕ) (it : Expression) → IsAtom depth text it → Begins text
 atom-begins depth text it (set bytes is-set _) =
@@ -315,6 +348,8 @@ piece-begins depth text it (plus atom part is is-atom _) =
     longer-begins text atom [ 43 ] is (atom-begins depth atom part is-atom)
 piece-begins depth text it (question atom part is is-atom _) =
     longer-begins text atom [ 63 ] is (atom-begins depth atom part is-atom)
+piece-begins depth text it (counted atom inside part _ _ is is-atom _ _ _) =
+    longer-begins text atom (123 ∷ (inside ++ [ 125 ])) is (atom-begins depth atom part is-atom)
 
 begins-ends : (text rest : List ℕ) → Begins text → EndsPiece (text ++ rest)
 begins-ends text rest (c, more, is, plain) =
@@ -386,6 +421,16 @@ mod _ (inner : List ℕ → Read Expression) (depth : ℕ) (completes : IsComple
       with-sign text atom-text 43 part rest is is-atom ∙ ap (λ e. some (e, rest)) (sym it-is)
   piece-complete text it rest (question atom-text part is is-atom it-is) ends =
       with-sign text atom-text 63 part rest is is-atom ∙ ap (λ e. some (e, rest)) (sym it-is)
+  piece-complete text it rest
+        (counted atom-text inside part least most is is-atom is-range it-is small)
+        ends =
+      ap (λ t. piece inner (t ++ rest)) is
+      ∙ ap (piece inner) (append-more atom-text (123 ∷ (inside ++ [ 125 ])) rest)
+      ∙ ap often (atom-complete atom-text part (123 ∷ ((inside ++ [ 125 ]) ++ rest)) is-atom)
+      ∙ ap (λ t. with_count part (range t)) (append-more inside [ 125 ] rest)
+      ∙ ap (with_count part) (range-complete inside least most rest is-range)
+      ∙ limited-fits (times part least most) rest (subst (λ x. sets x ≤ 1000) it-is small)
+      ∙ ap (λ e. some (e, rest)) (sym it-is)
 
   no-pieces : (fuel : ℕ) (rest : List ℕ)
       → EndsSequence rest
@@ -491,18 +536,43 @@ group-complete (suc depth) less t it rest is is-choice =
 -- ---- A whole pattern
 
 pub pattern-right :
-    (text : List ℕ) (it : Expression) → choice 100 text ≡ some (it, []) → IsPattern text it
+    (text : List ℕ) (it : Expression) → choice 100 text ≡ some (it, []) → IsChoice 100 text it
 pattern-right text it is =
     let (t, text-is, is-choice) = choice-sound 100 text it [] is in
     subst (λ t. IsChoice 100 t it) (sym (text-is ∙ append-nothing t)) is-choice
 
 pub pattern-read :
-    (text : List ℕ) (it : Expression) → IsPattern text it → choice 100 text ≡ some (it, [])
+    (text : List ℕ) (it : Expression) → IsChoice 100 text it → choice 100 text ≡ some (it, [])
 pattern-read text it is-choice =
     choice-is 100 text
     ∙ ap (choices (parts (group_in 100)) (suc (length text))) (sym (append-nothing text))
     ∙ choices-complete (group_in 100) 100 (group-complete 100) (suc (length text)) text it []
         is-choice (inl refl) omega
+
+pub whole-right : (text : List ℕ) (it : Expression)
+    → parts (group_in 100) text ≡ some (it, [])
+    → IsSequence 100 text it
+whole-right text it is =
+    let (t, text-is, are) =
+      pieces-sound (group_in 100) 100 (group-sound 100) (length text) text it [] is in
+    subst (λ t. IsSequence 100 t it) (sym (text-is ∙ append-nothing t)) are
+
+pub whole-read : (text : List ℕ) (it : Expression)
+    → IsSequence 100 text it
+    → parts (group_in 100) text ≡ some (it, [])
+whole-read text it are =
+    ap (parts (group_in 100)) (sym (append-nothing text))
+    ∙ parts-complete (group_in 100) 100 (group-complete 100) text it [] are (inl refl)
+
+-- Neither begins with ^.
+pub no-caret-choice : (rest : List ℕ) (it : Expression) → IsChoice 100 (94 ∷ rest) it → ⊥
+no-caret-choice rest it is-choice =
+    let read : none ≡ some (it, []) = pattern-read (94 ∷ rest) it is-choice in
+    absurd (cc only read)
+
+pub no-caret-sequence : (rest : List ℕ) (it : Expression) → IsSequence 100 (94 ∷ rest) it → ⊥
+no-caret-sequence rest it are =
+    let read : none ≡ some (it, []) = whole-read (94 ∷ rest) it are in absurd (cc only read)
 
 -- ---- What follows is shorter
 

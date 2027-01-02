@@ -1,0 +1,21 @@
+-- SPDX-License-Identifier: MIT
+
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- What is written for one byte. The five that mean something in HTML become
+-- `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;`, and every other byte stays.
+abbrev pub written : ℕ → List ℕ
+written byte =
+    cond (eqb byte 38) [ 38, 97, 109, 112, 59 ]
+      (cond (eqb byte 60) [ 38, 108, 116, 59 ]
+        (cond (eqb byte 62) [ 38, 103, 116, 59 ]
+          (cond (eqb byte 34) [ 38, 113, 117, 111, 116, 59 ]
+            (cond (eqb byte 39) [ 38, 35, 51, 57, 59 ] [ byte ]))))
+
+-- A text with each of its bytes written that way.
+abbrev pub escaped : List ℕ → List ℕ
+escaped [] = []
+escaped (byte ∷ rest) = written byte ++ escaped rest

@@ -1,0 +1,82 @@
+//! The four recent addresses rotate. The three SAME banks share 768 slots.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use format::{DecodeError, reader};
+
+ghost { use Rattle.format.specs.Instructions as twin };
+
+#[derive(Drop)]
+pub struct Cache {
+    near: [usize; 4],
+    same: [usize; 768],
+    slot: usize,
+    ghost within: { slot < 4 },
+}
+
+/// Start a new window. Nothing in this cache belongs to the previous window.
+#[inline]
+pub fn empty() -> Cache
+    ensures { specs.view result ≡ (twin.initial [] [] []).cache }
+{
+    Cache { near: [0; 4], same: [0; 768], slot: 0 }
+}
+
+fn remember(cache: &mut Cache, address: usize)
+    ensures { specs.view cache.new ≡ twin.update (specs.view cache.old) address }
+{
+    cache.same[address % 768] = address;
+    cache.near[cache.slot] = address;
+    cache.slot = (cache.slot + 1) % 4;
+}
+
+/// Decode one address. The cache changes only after the address is valid.
+pub fn read(cache: &mut Cache, mode: usize, here: usize, input: &mut &[u8]) -> Result<usize, DecodeError>
+    ensures exact {
+        (elim result [ Ok a ↦ Ok (a, input.new.now, specs.view cache.new) | Err e ↦ Err e ])
+            ≡ twin.resolve mode here input.old.now (specs.view cache.old)
+    }
+    ensures earlier { (a : ℕ) → result ≡ Ok a → a < here }
+    ensures failure { (e : _) → result ≡ Err e → cache.new ≡ cache.old }
+{
+    let address = match mode {
+        0 => reader::number(input)?,
+        1 => {
+            let distance = reader::number(input)?;
+            if distance > here {
+                return Err(DecodeError::InvalidAddress);
+            }
+            here - distance
+        }
+        2..=5 => {
+            let base = cache.near[mode - 2];
+            let delta = reader::number(input)?;
+            if base >= here || delta >= here - base {
+                return Err(DecodeError::InvalidAddress);
+            }
+            base + delta
+        }
+        6..=8 => {
+            let low = reader::byte(input)? as usize;
+            cache.same[(mode - 6) * 256 + low]
+        }
+        _ => return Err(DecodeError::InvalidAddress),
+    };
+    if address >= here {
+        return Err(DecodeError::InvalidAddress);
+    }
+    remember(cache, address);
+    Ok(address)
+}
+
+#[test]
+fn collision_and_rotation() -> u8 {
+    let mut cache = empty();
+    let mut input = &[129u8, 1, 135, 1, 129, 1][..];
+    let Ok(129) = read(&mut cache, 0, 901, &mut input) else { return 1 };
+    let Ok(897) = read(&mut cache, 0, 901, &mut input) else { return 2 };
+    let Ok(897) = read(&mut cache, 6, 901, &mut input) else { return 3 };
+    let Ok(898) = read(&mut cache, 4, 901, &mut input) else { return 4 };
+    if input.len() == 0 && cache.slot == 0 { 0 } else { 5 }
+}

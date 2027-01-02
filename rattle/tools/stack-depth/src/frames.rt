@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see guizo/registry/policy/missing-proofs.toml.
 
 //! An upper bound on the stack that one call takes, in the unoptimized backend's code.
 
@@ -20,9 +21,9 @@ const PARAMETER_BYTES: u64 = 48;
 
 const STACK_ALIGN: u64 = 16;
 
-/// `mov [rsp - 8], rbp; lea rbp, [rsp - 8]`, and the start of the next `lea`.
-const PROLOGUE: [u8; 12] = [
-    0x48, 0x89, 0x6C, 0x24, 0xF8, 0x48, 0x8D, 0x6C, 0x24, 0xF8, 0x48, 0x8D,
+/// `lea rsp, [rsp - 8]; mov [rsp], rbp; lea rbp, [rsp]`, and the start of the next `lea`.
+const PROLOGUE: [u8; 15] = [
+    0x48, 0x8D, 0x64, 0x24, 0xF8, 0x48, 0x89, 0x2C, 0x24, 0x48, 0x8D, 0x2C, 0x24, 0x48, 0x8D,
 ];
 
 #[derive(Drop)]

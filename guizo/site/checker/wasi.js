@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From web/wasi.js of rattle-tab (https://github.com/yacinealloul/rattle-tab, commit
-// f4e40b5d5bb717b08b466a4e8f861cec04992873, Apache-2.0), as its author wrote it.
+// f4e40b5d5bb717b08b466a4e8f861cec04992873, Apache-2.0). Modified by the Guizo project: it has the call
+// that sets the size of a file, which the checker of this repository imports.
 
 // A WASI (preview 1) host for one run of a command-line program, over files held in memory.
 // It has no dependencies and runs in a browser worker or in Node. It implements the calls that
@@ -45,6 +46,15 @@ class File {
     }
     this.bytes.set(data, at);
     this.size = Math.max(this.size, end);
+    this.changed = nowNs();
+  }
+
+  // (a new buffer, so that bytes past the new end do not come back when the file grows again)
+  resize(size) {
+    const bytes = new Uint8Array(size);
+    bytes.set(this.bytes.subarray(0, Math.min(size, this.size)));
+    this.bytes = bytes;
+    this.size = size;
     this.changed = nowNs();
   }
 }
@@ -228,6 +238,14 @@ export function run(module, { args, env = {}, files }) {
       if (!entry) return ERRNO.BADF;
       const node = nodeOf(entry);
       return node === undefined ? ERRNO.NOENT : writeStat(at, node);
+    },
+
+    fd_filestat_set_size(fd, size) {
+      const entry = open.get(fd);
+      if (!entry) return ERRNO.BADF;
+      if (entry.kind !== "file" || size >= 1n << 31n) return ERRNO.INVAL;
+      entry.node.resize(Number(size));
+      return 0;
     },
 
     fd_prestat_get(fd, at) {

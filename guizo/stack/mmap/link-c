@@ -1,0 +1,1 @@
+This crate calls C: guizo/ci/stack.sh links its programs with the C library.

@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
 // Modified by the Guizo project: correction macro-names of guizo/registry/corrections.toml.
+// Modified by the Guizo project: `unsized_index`.
 
 //! The macros that format. Those that print can be called only from an unconfined function.
 
@@ -108,21 +109,27 @@ macro_rules! eprintln {
     ($($input:tt)*) => {{ $crate::to_error_nl!($($input)*); }};
 }
 
-/// Prints each expression with its value, and gives the values back.
+/// Prints each expression with its place in the source and its value, and gives the values back.
 #[macro_export]
 macro_rules! dbg {
-    () => { $crate::eprintln!() };
+    () => { $crate::eprintln!("{}", $crate::dbg_place!()) };
     ($value:expr $(,)?) => {
         match $value {
             // A constant or a unit struct of the caller's can have this name too. It is the one in Rust's
             // own macro, so whoever has such an item sees the same there.
             tmp => {
-                $crate::eprintln!("{} = {:#?}", $crate::asserted_text!($value), &tmp);
+                $crate::eprintln!("{} {} = {:#?}", $crate::dbg_place!(), $crate::asserted_text!($value), &tmp);
                 tmp
             }
         }
     };
     ($($value:expr),+ $(,)?) => { ($($crate::dbg!($value),)+) };
+}
+
+/// The place of the call that led here, as `dbg!` shows it.
+#[macro_export]
+macro_rules! dbg_place {
+    () => { $crate::concat!("[", $crate::file!(), ":", $crate::line!(), ":", $crate::column!(), "]") };
 }
 
 // ---- Panics that print their message. `core` has silent ones.
@@ -161,6 +168,38 @@ macro_rules! assert {
     ($condition:expr, $($input:tt)+) => {
         if $condition {} else { $crate::rt::panic($crate::eager_args!($($input)+)) }
     };
+}
+
+// These four take the place of those without the year in a `.rs` file of an edition before 2021. One argument
+// alone is the message itself there, and no template.
+
+#[macro_export]
+macro_rules! panic_2015 {
+    () => { $crate::panic!() };
+    ($message:expr $(,)?) => { $crate::panic::panic_any($message) };
+    ($($input:tt)+) => { $crate::panic!($($input)+) };
+}
+
+#[macro_export]
+macro_rules! unreachable_2015 {
+    () => { $crate::unreachable!() };
+    ($message:expr $(,)?) => { $crate::unreachable!("{}", $message) };
+    ($($input:tt)+) => { $crate::unreachable!($($input)+) };
+}
+
+#[macro_export]
+macro_rules! assert_2015 {
+    ($condition:expr $(,)?) => {
+        if $condition {} else { $crate::rt::assertion_failed($crate::asserted_text!($condition)) }
+    };
+    ($condition:expr, $($input:tt)+) => {
+        if $condition {} else { $crate::panic_2015!($($input)+) }
+    };
+}
+
+#[macro_export]
+macro_rules! debug_assert_2015 {
+    ($($input:tt)*) => { $crate::if_debug_assertions!({ $crate::assert_2015!($($input)*) }) };
 }
 
 #[macro_export]
@@ -223,4 +262,74 @@ macro_rules! assert_comparison {
 #[macro_export]
 macro_rules! asserted_text {
     ($token:tt) => { builtin # stringify };
+}
+
+/// Writes `impl Index<I> for [T]`, or `for str`, as an `I` that picks a part of such a slice or text. The
+/// compiler calls it with each such impl in a `.rs` file. An element is lent as an array of one, which
+/// the compiler looks through.
+#[macro_export]
+macro_rules! unsized_index {
+    ($(#[$note:meta])* impl $(<$($p:ident $(: $bound:path)?),+ $(,)?>)? $(::)? $($name:ident)::+ <$index:ty> for $whole:tt {
+        type Output = [$($part:tt)+];
+        $(#[$more:meta])* fn index $args:tt -> &$result:ty $body:block
+    }) => {
+        $crate::unsized_index!(@shared [$($($p $(: $bound)?),+)?] ($index) $whole [$($part)+] [$($part)+] {} $args $body);
+    };
+    ($(#[$note:meta])* impl $(<$($p:ident $(: $bound:path)?),+ $(,)?>)? $(::)? $($name:ident)::+ <$index:ty> for $whole:tt {
+        type Output = str;
+        $(#[$more:meta])* fn index $args:tt -> &$result:ty $body:block
+    }) => {
+        $crate::unsized_index!(@shared [$($($p $(: $bound)?),+)?] ($index) $whole str str {} $args $body);
+    };
+    ($(#[$note:meta])* impl $(<$($p:ident $(: $bound:path)?),+ $(,)?>)? $(::)? $($name:ident)::+ <$index:ty> for $whole:tt {
+        type Output = $part:ty;
+        $(#[$more:meta])* fn index $args:tt -> &$result:ty $body:block
+    }) => {
+        $crate::unsized_index!(@shared [$($($p $(: $bound)?),+)?] ($index) $whole $part [$part; 1] {$crate::array::from_ref} $args $body);
+    };
+    ($(#[$note:meta])* impl $(<$($p:ident $(: $bound:path)?),+ $(,)?>)? $(::)? $($name:ident)::+ <$index:ty> for $whole:tt {
+        $(#[$more:meta])* fn index_mut $args:tt -> &mut [$($part:tt)+] $body:block
+    }) => {
+        $crate::unsized_index!(@unique [$($($p $(: $bound)?),+)?] ($index) $whole [$($part)+] [$($part)+] {} $args $body);
+    };
+    ($(#[$note:meta])* impl $(<$($p:ident $(: $bound:path)?),+ $(,)?>)? $(::)? $($name:ident)::+ <$index:ty> for $whole:tt {
+        $(#[$more:meta])* fn index_mut $args:tt -> &mut $part:ty $body:block
+    }) => {
+        $crate::unsized_index!(@unique [$($($p $(: $bound)?),+)?] ($index) $whole $part [$part; 1] {$crate::array::from_mut} $args $body);
+    };
+
+    (@shared [$($p:tt)*] ($index:ty) $whole:tt $part:tt $given:tt {$($wrap:tt)*} $args:tt $body:block) => {
+        const _: () = {
+            trait UnsizedIndex<$($p)*> { fn unsized_index $args -> &$part; }
+            impl<$($p)*> UnsizedIndex<$($p)*> for $whole { #[inline] fn unsized_index $args -> &$part $body }
+            impl<'whole, $($p)*> $crate::slice::SliceIndex<&'whole $whole> for $index {
+                type Output = &'whole $given;
+                #[inline]
+                fn get(self, whole: &'whole $whole) -> $crate::option::Option<&'whole $given> {
+                    $crate::option::Option::Some($($wrap)*(whole.unsized_index(self)))
+                }
+                #[inline]
+                fn index(self, whole: &'whole $whole) -> &'whole $given {
+                    $($wrap)*(whole.unsized_index(self))
+                }
+            }
+        };
+    };
+    (@unique [$($p:tt)*] ($index:ty) $whole:tt $part:tt $given:tt {$($wrap:tt)*} $args:tt $body:block) => {
+        const _: () = {
+            trait UnsizedIndex<$($p)*> { fn unsized_index $args -> &mut $part; }
+            impl<$($p)*> UnsizedIndex<$($p)*> for $whole { #[inline] fn unsized_index $args -> &mut $part $body }
+            impl<'whole, $($p)*> $crate::slice::SliceIndex<&'whole mut $whole> for $index {
+                type Output = &'whole mut $given;
+                #[inline]
+                fn get(self, whole: &'whole mut $whole) -> $crate::option::Option<&'whole mut $given> {
+                    $crate::option::Option::Some($($wrap)*(whole.unsized_index(self)))
+                }
+                #[inline]
+                fn index(self, whole: &'whole mut $whole) -> &'whole mut $given {
+                    $($wrap)*(whole.unsized_index(self))
+                }
+            }
+        };
+    };
 }

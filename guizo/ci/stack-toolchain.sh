@@ -17,7 +17,7 @@ record=$guizo/measurements/$(sed -n 's/^record = "\(.*\)"$/\1/p' "$guizo/toolcha
 version=$(jq -er .build_info.version "$record")
 sum=$(jq -er --arg file "$name.tar.zst" \
   '[.. | objects | select(.file? == $file) | .sha256] | unique | if length == 1 then .[0] else error("the record has not one sum") end' "$record")
-curl -fsSL --retry 3 -o "$folder/$name.tar.zst" "https://github.com/cfigueiroa/guizo/releases/download/$version/$name.tar.zst"
+curl -fsSL --retry 3 -o "$folder/$name.tar.zst" "https://github.com/guizo-project/guizo/releases/download/$version/$name.tar.zst"
 echo "$sum  $folder/$name.tar.zst" | sha256sum --check --quiet >&2
 zstd -dc --long=27 "$folder/$name.tar.zst" | tar -xf - -C "$folder"
 grep -qx "version: $version" "$folder/$name/BUILD-INFO"

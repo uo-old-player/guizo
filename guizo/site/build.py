@@ -36,12 +36,13 @@ SITE = Path(__file__).resolve().parent
 ROOT = SITE.parent.parent
 sys.path[:0] = [str(SITE), str(ROOT / "guizo/tools")]
 
+import banner  # noqa: E402
 import changes  # noqa: E402
 import programs  # noqa: E402
 import woodcut  # noqa: E402
-from guizo_tools import corrections, figures, provenance, records  # noqa: E402
+from guizo_tools import corrections, figures, provenance, records, trusted_base  # noqa: E402
 from guizo_tools.figures import in_words  # noqa: E402
-from wording import FORGE, Unfit, day, file_link, load, painted, prose, run_link, typeset  # noqa: E402
+from wording import FORGE, PLACE, Unfit, day, file_link, load, painted, prose, run_link, typeset  # noqa: E402
 
 ADDRESS = "https://guizo-lang.org/"
 BASE_COMMIT = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
@@ -68,12 +69,15 @@ def written_down(fault: str) -> tuple[str, str]:
     if it := re.match(r"Upstream (issue|pull request) (\d+)", fault):
         return it[0], f"{UPSTREAM}/{'issues' if it[1] == 'issue' else 'pull'}/{it[2]}"
     if it := re.match(r"Issue (\d+) of this repository", fault):
-        return f"Issue {it[1]} of Guizo", f"{FORGE}/issues/{it[1]}"
+        return f"Issue {it[1]} of Guizo", f"{PLACE.issues}/{it[1]}"
     if it := re.match(r"In the base's own list of what differs from Rust: ([\w./-]+), lines? (\d+)", fault):
         return "On the base's own list of what differs from Rust", f"{file}/{it[1]}?plain=1#L{it[2]}"
     # A list that another fork keeps, by the commit that it was read at.
     if it := re.match(r"((?:Fault \w+ of|In) the \w+ of [\w' ]+) \(([\w-]+/[\w-]+) ([0-9a-f]{40}):([\w./-]+):(\d+)\)", fault):
         return it[1].replace("In the", "On the", 1), f"https://github.com/{it[2]}/blob/{it[3]}/{it[4]}?plain=1#L{it[5]}"
+    # A fault that only the commit of another fork tells of.
+    if it := re.match(r"(The commit that corrected it in [\w' ]+) \(([\w-]+/[\w-]+) ([0-9a-f]{40})\)", fault):
+        return it[1], f"https://github.com/{it[2]}/commit/{it[3]}"
     raise Unfit(f"a correction does not begin to say where its fault is written down in a form that the site knows: {fault}")
 
 
@@ -118,6 +122,8 @@ def faults(root: Path = ROOT) -> list[dict]:
     if untold := set(declared) ^ (set(named) | of_the_registry):
         raise Unfit(f"faults.toml and policy.toml do not name the same files: {sorted(untold)}")
     for fault in listed:
+        if "script" not in fault and "run" not in fault:
+            raise Unfit(f"{fault['id']}: it names neither the run nor the script that shows it")
         if "script" in fault and not (root / fault["script"]).is_file():
             raise Unfit(f"{fault['id']}: there is no {fault['script']}")
         if "run" in fault and not list((root / "guizo/measurements").glob(f"*{fault['run']}*.json")):
@@ -166,8 +172,14 @@ def released(root: Path = ROOT) -> tuple[str, dict[str, str]]:
     first, second = int(about["compiler_built_by"].rpartition("/")[2]), again["run"]["databaseId"]
     if first == second or about["compiler_sha256"] not in [it["compiler"]["sha256"] for it in again["halves"] if "compiler" in it]:
         raise Unfit(f"{offered['built_again']} is not of a second build of the compiler of {name}")
+    # The repository whose workflow packed and signed the build. The forge keeps the statement under that name after the
+    # repository moved, and the published install.sh asks for the archive there.
+    signed_in = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/\d+", about["packed_by"])
+    if signed_in is None:
+        raise Unfit(f"{name} does not say which repository packed the build")
     script = (root / "guizo/toolchain/install.sh").read_text(encoding="utf-8")
-    for mark, value in (("@VERSION@", about["version"]), ("@SHA256_ZST@", small["sha256"]), ("@SHA256_GZ@", large["sha256"])):
+    marks = (("@VERSION@", about["version"]), ("@REPOSITORY@", signed_in[1]), ("@SHA256_ZST@", small["sha256"]), ("@SHA256_GZ@", large["sha256"]))
+    for mark, value in marks:
         if script.count(mark) != 1:
             raise Unfit(f"the script that installs the compiler has {mark} {script.count(mark)} times, and not once")
         script = script.replace(mark, value)
@@ -184,6 +196,8 @@ def released(root: Path = ROOT) -> tuple[str, dict[str, str]]:
     *others, last = sorted(re.sub(r" \(.*\)$", "", it["system"]) for it in record["tried"])
     return script, {
         "version": escape(about["version"]),
+        "signed_in": signed_in[1],
+        "signed_by": signed_in[1].partition("/")[0],
         "archive": small["file"],
         "archive_mb": f"{round(small['bytes'] / 1e6):,}",
         "installed_gb": f"{record['installed_kib'] * 1024 / 1e9:.1f}",
@@ -278,6 +292,13 @@ def fault_entries(listed: list[dict]) -> str:
             "</article>"
         )
     return "\n".join(parts)
+
+
+def base_rows(root: Path = ROOT) -> str:
+    """How large the parts are that have to be right, as the rows of a table. The last one is the sum of the trusted ones."""
+    parts, together = trusted_base.parts(root)
+    said = [(it, "Yes" if it.trusted else "No") for it in parts] + [(together, "Yes")]
+    return "\n".join(f'<tr><th scope="row">{typeset(it.name)}</th><td>{trusted}</td><td>{it.files:,}</td><td>{it.lines:,}</td></tr>' for it, trusted in said)
 
 
 # The checkers
@@ -406,6 +427,7 @@ def build(output: Path, checkers: Checkers, answers: dict, commit: str, run: str
         "tests_alone": "\n".join(f"<p>{prose(it['text'])}</p>" for it in tests_alone()),
         "claims_home": claims([it for it in proved if it.get("home")], 3),
         "claims_all": claims(proved, 2),
+        "base_rows": base_rows(),
         **programs.pieces(),
         "booklets": programs.booklets(),
         "everyday": programs.by_everyone(),
@@ -430,7 +452,7 @@ def build(output: Path, checkers: Checkers, answers: dict, commit: str, run: str
         "bell": woodcut.bell(),
         "commit": escape(commit),
         "commit_short": escape(commit[:10]),
-        "built": f'<a href="{FORGE}/actions/runs/{escape(run)}">on {day(day_built)}</a>' if run else f"on {day(day_built)}",
+        "built": f'<a href="{escape(PLACE.run(run))}">on {day(day_built)}</a>' if run else f"on {day(day_built)}",
         "address": ADDRESS,
     }
     layout = (SITE / "pages/layout.html").read_text(encoding="utf-8")
@@ -487,6 +509,10 @@ def build(output: Path, checkers: Checkers, answers: dict, commit: str, run: str
     write("sitemap.xml", f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
     (output / ".well-known").mkdir()
     write(".well-known/security.txt", security_contact(day_built))
+    # The pictures of the page of the repository. Some of them count the corrections, and here no change has to write them again.
+    (output / "readme").mkdir()
+    for name, drawn in banner.pictures().items():
+        write(f"readme/{name}", drawn)
     (output / "examples").mkdir()
     examples = programs.texts()
     for name, text in examples.items():

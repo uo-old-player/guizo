@@ -1,0 +1,14 @@
+A mistake: a match of a pattern with ^ may start at a later byte.
+Refused with: one has `known.loop-index.index` (expected) and the other has `18446744073709551615` (found)
+
+--- a/src/regex.rt
++++ b/src/regex.rt
+@@ -90,7 +90,7 @@
+         let mut start = 0;
+         for index in 0..text.len() {
+             let left = node.step(start, text[index]);
+-            start = NEVER;
++            start = index;
+             if node.ends() == 0 {
+                 best = Some((0, index + 1));
+             }

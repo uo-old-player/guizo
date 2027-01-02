@@ -1,0 +1,17 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- From rattlelang/rattle, rattle/examples/versions/specs/Lib.antt, commit
+-- 5a1a478e69408eed64200e5a4d260dc3e14aecb4, under Apache-2.0.
+-- Modified by the Guizo project: this note was added, and nothing else changed.
+
+-- What the contracts say: `Order` is which version comes first, and `Text` is how one is written. A
+-- text is a list of bytes. `Reading` is only for the contracts of functions that aren't public.
+
+pub mod Allows
+pub mod Order
+pub mod Text
+pub mod Reading
+pub from Order use *
+pub from Reading use *
+pub from Text use *

@@ -1,0 +1,41 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Counts the words of a file with the hash map of the library. Prints the twenty most common ones.
+namespace speed.words
+
+priv struct Entry { word: Vec<u8>, count: u64 }
+
+pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let text: Vec<u8> = std.sys.Fs.read(args[0])?
+    let counts: Map<Vec<u8>, u64> = Map.new()
+    let total: u64 = 0
+    let d: [u8] = text
+    let n: u64 = d.len
+    let at: u64 = 0
+    while at < n {
+        while at < n && d[at] <= 32 { at += 1 }
+        let start = at
+        while at < n && d[at] > 32 { at += 1 }
+        if at > start {
+            total += 1
+            let slot: Option<u64> = try { .Some(counts.index_of_slice(d[start..at])?) } catch { std.NotFound => .None }
+            if slot is .Some(i) {
+                let all_counts = counts.values_view_mut()
+                all_counts[i] += 1
+            } else {
+                counts.insert(d[start..at].to_vec(), 1)
+            }
+        }
+    }
+    let all: Vec<Entry> = []
+    for (word, count) in move counts.into_entries() { all.push(Entry { word, count }) }
+    all.sort_unstable_by { (a: Entry, b: Entry) -> std.Ordering =>
+        if a.count != b.count { b.count.cmp(a.count) } else { std.bytes.cmp(a.word, b.word) }
+    }
+    std.sys.Stdio.write_out("$total ${all.len()}\n")?
+    for i in 0..20 {
+        std.sys.Stdio.write_out("${std.bytes.to_str(all[i].word)?} ${all[i].count}\n")?
+    }
+}

@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- Copyright 2026 Caio Figueirôa -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>A counter in the browser</title>
+<div id="app"></div>
+<script type="module">
+  import {mount} from "./ui.js";
+  const module = await WebAssembly.instantiate(await (await fetch("counter.wasm")).arrayBuffer());
+  mount(document.getElementById("app"), module.instance.exports);
+</script>
+</html>

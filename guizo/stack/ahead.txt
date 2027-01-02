@@ -1,3 +1,60 @@
-# The files that a pull request changed here after they were taken, or that it brought. take.py does not write
+# The files that a pull request or this project changed here after they were taken, or that it brought. take.py does not write
 # them, and does not compare them with the origin. `take.py --ahead` adds a line.
-# FILE: the pull requests
+# FILE: the pull requests, or the note in guizo/changes
+app/src/msi.rs: this project, guizo/changes/hash-seeds.md
+client/src/h2.rs: this project, guizo/changes/http-client-two.md
+client/src/lib.rs: this project, guizo/changes/http-client-two.md
+client/src/pool.rs: this project, guizo/changes/http-client-two.md
+client/src/public_suffix.rs: this project, guizo/changes/hash-seeds.md
+client/src/redirect.rs: this project, guizo/changes/http-client-two.md
+client/src/request.rs: this project, guizo/changes/http-client-two.md
+client/src/tests.rs: this project, guizo/changes/http-client-two.md
+client/src/tests/h2.rs: this project, guizo/changes/http-client-two.md
+client/src/tests/node.js: this project, guizo/changes/http-client-two.md
+client/src/tests/node.rs: this project, guizo/changes/http-client-two.md
+client/src/tests/redirect.rs: this project, guizo/changes/http-client-two.md
+client/src/tests/secure.rs: this project, guizo/changes/http-client-two.md
+client/src/websocket.rs: this project, guizo/changes/http-client-two.md
+db/src/engine.rs: this project, guizo/changes/hash-seeds.md
+db/src/join.rs: this project, guizo/changes/hash-seeds.md
+http2/src/client.rs: this project, guizo/changes/http-client-two.md
+http2/src/client_tests.rs: this project, guizo/changes/http-client-two.md
+http2/src/lib.rs: this project, guizo/changes/http-client-two.md
+image/src/png.rs: this project, guizo/changes/hash-seeds.md
+json/src/encode.rs: pull request 389, by uo-old-player
+json/src/lib.rs: pull request 389, by uo-old-player
+json/src/tests.rs: pull request 389, by uo-old-player
+lsp/editor/helix/languages.toml: this project, guizo/changes/editors.md
+lsp/editor/helix/queries/rattle/highlights.scm: this project, guizo/changes/editors.md
+lsp/editor/helix/queries/rattle/indents.scm: this project, guizo/changes/editors.md
+lsp/editor/helix/queries/rattle/textobjects.scm: this project, guizo/changes/editors.md
+lsp/editor/nvim/ftdetect/rattle.vim: this project, guizo/changes/editors.md
+lsp/editor/nvim/ftplugin/rattle.vim: this project, guizo/changes/editors.md
+lsp/editor/nvim/indent/rattle.vim: this project, guizo/changes/editors.md
+lsp/editor/nvim/lsp/guizo.lua: this project, guizo/changes/editors.md
+lsp/editor/nvim/plugin/guizo.lua: this project, guizo/changes/editors.md
+lsp/editor/nvim/syntax/rattle.vim: this project, guizo/changes/editors.md
+lsp/editor/sublime/LSP.sublime-settings: this project, guizo/changes/editors.md
+lsp/editor/sublime/Rattle.sublime-syntax: this project, guizo/changes/editors.md
+lsp/editor/zed/settings.json: this project, guizo/changes/editors.md
+lsp/src/check.rs: this project, guizo/changes/hash-seeds.md
+lsp/src/lookup.rs: this project, guizo/changes/hash-seeds.md
+lsp/src/server.rs: this project, guizo/changes/hash-seeds.md
+lsp/src/uses.rs: this project, guizo/changes/hash-seeds.md
+lsp/src/workspace.rs: this project, guizo/changes/hash-seeds.md
+middleware/src/limit.rs: this project, guizo/changes/hash-seeds.md
+migrate/src/tests.rs: this project, guizo/changes/a-real-postgres.md
+notes/src/guard.rs: this project, guizo/changes/hash-seeds.md
+notes/src/store.rs: this project, guizo/changes/notes-ids.md
+notes/src/tests.rs: this project, guizo/changes/notes-ids.md
+orm/src/tests/suite.rs: this project, guizo/changes/a-real-postgres.md
+postgres/src/migrate.rs: this project, guizo/changes/migration-record.md
+postgres/src/migrate_tests.rs: this project, guizo/changes/migration-record.md
+rpc/src/format.rs: this project, guizo/changes/hash-seeds.md
+rpc/src/tests.rs: this project, guizo/changes/hash-seeds.md
+rpc/src/upload.rs: this project, guizo/changes/hash-seeds.md
+session/src/store.rs: this project, guizo/changes/hash-seeds.md
+toml/src/reader.rs: this project, guizo/changes/hash-seeds.md
+ui-live/src/session.rs: this project, guizo/changes/hash-seeds.md
+ui-terminal/src/layout.rs: this project, guizo/changes/hash-seeds.md
+ws/src/hub.rs: this project, guizo/changes/hash-seeds.md

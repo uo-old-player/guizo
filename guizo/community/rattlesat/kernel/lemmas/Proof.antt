@@ -1,0 +1,49 @@
+-- Lines after lines.
+
+from Rattle.formula.specs.Proof use Allowed, Checker, Refutes, Step, adds, after, deletes, line, lines
+from Rattle.kernel.specs use Snapshot
+from Rattle.kernel.specs.Proof use Ends, Leads, LeadsTo
+from RattleGenerated.Prelude use List, [], refl, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub lines_then : (one other : List Step) → lines (one ++ other) ≡ lines one ++ lines other
+lines_then [] _ = refl
+lines_then (step ∷ rest) other =
+    ap (λ it. line step ++ it) (lines_then rest other) ∙ sym (append_assoc (line step) (lines rest) (lines other))
+
+pub after_then : (it : Checker) (one other : List Step) → after it (one ++ other) ≡ after (after it one) other
+after_then _ [] _ = refl
+after_then it (adds clause ∷ rest) other = after_then (after it [ adds clause ]) rest other
+after_then it (deletes clause ∷ rest) other = after_then (after it [ deletes clause ]) rest other
+
+pub allowed_then : (it : Checker) (one other : List Step)
+    → Allowed it one → Allowed (after it one) other → Allowed it (one ++ other)
+allowed_then _ [] _ _ second = second
+allowed_then it (adds clause ∷ rest) other (plain, once, follows, more) second =
+    (plain, once, follows, allowed_then (after it [ adds clause ]) rest other more second)
+allowed_then it (deletes clause ∷ rest) other (long, among, more) second =
+    (long, among, allowed_then (after it [ deletes clause ]) rest other more second)
+
+pub leads_then : (first middle : Snapshot) (goal : Checker → Type 0) (one other : List ℕ)
+    → Leads first one middle → LeadsTo middle other goal → LeadsTo first (one ++ other) goal
+leads_then _ _ goal one other first second checker knows =
+    let (steps, written, allowed, then) = first checker knows in
+    let (more, written_more, allowed_more, last) = second (after checker steps) then in
+    (steps ++ more,
+      lines_then steps more ∙ ap (λ it. it ++ lines more) written ∙ ap (λ it. one ++ it) written_more,
+      allowed_then checker steps more allowed allowed_more,
+      subst goal (sym (after_then checker steps more)) last)
+
+pub ends_then : (first middle : Snapshot) (one other : List ℕ)
+    → Leads first one middle → Ends middle other → Ends first (one ++ other)
+ends_then _ _ one other first second checker knows =
+    let (steps, written, allowed, then) = first checker knows in
+    let (more, written_more, allowed_more, last) = second (after checker steps) then in
+    (steps ++ more,
+      ap (λ it. it ++ line (adds [])) (lines_then steps more)
+        ∙ append_assoc (lines steps) (lines more) (line (adds []))
+        ∙ ap (λ it. it ++ (lines more ++ line (adds []))) written
+        ∙ ap (λ it. one ++ it) written_more,
+      allowed_then checker steps more allowed allowed_more,
+      subst (λ it. Refutes it.clauses []) (sym (after_then checker steps more)) last)

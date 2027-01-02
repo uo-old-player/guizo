@@ -1,0 +1,24 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+load("//:processor.bzl", "PROCESSOR")
+
+rattle_library(
+    name = "decoder",
+    deps = [
+        "@rattle//library/std",
+        "//checksum",
+        "//checksum/fast",
+        "//format",
+        "//addresses",
+        "//instructions",
+        "//bulk",
+    ],
+    processor = PROCESSOR,
+    visibility = ["//visibility:public"],
+)
+
+rattle_test(
+    name = "decoder_test",
+    size = "small",
+    crate = ":decoder",
+    processor = PROCESSOR,
+)

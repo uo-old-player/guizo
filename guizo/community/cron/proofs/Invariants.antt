@@ -1,0 +1,38 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.cron.crate.given use next_in_day-given, skip_spaces-given, read_number-given, set_range-given, read_field-given
+from Rattle.cron.specs use fires_at, has, in_steps
+from RattleGenerated.Prelude use Bool, List, false, ltb, ◌&&◌, ◌||◌, length, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ℕ
+
+abbrev pub next_in_day {𝓁} : next_in_day-given {𝓁, _}
+next_in_day = record {
+  loop-t = λ now. (now.hour * 60 + now.minute ≤ now.t)
+    × ((u : ℕ) → now.hour * 60 + now.minute ≤ u → u < now.t → fires_at now.s.now now.day now.month now.weekday u ≡ false);
+  loop-t-measure = λ now. 1440 - now.t;
+}
+
+abbrev pub skip_spaces {𝓁} : skip_spaces-given {𝓁, _}
+skip_spaces = record {
+  loop-i = λ now. (now.pos ≤ now.i) × ((now.pos ≤ length now.text.now) → now.i ≤ length now.text.now);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub read_number {𝓁} : read_number-given {𝓁, _}
+read_number = record {
+  loop-i = λ now. (now.pos ≤ now.i) × ((now.pos < now.i) → now.i ≤ length now.text.now) × (now.n ≤ 1009);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub set_range {𝓁} : set_range-given {𝓁, _}
+set_range = record {
+  loop-i = λ now. (now.i ≤ now.b + 1)
+    × ((j : ℕ) → has now.out j ≡ (has now.mask j || (ltb j now.i && in_steps now.a now.b now.step j)));
+  loop-i-measure = λ now. now.b + 1 - now.i;
+}
+
+abbrev pub read_field {𝓁} : read_field-given {𝓁, _}
+read_field = record {
+  terms = λ now. now.pos ≤ now.i;
+  terms-measure = λ now. length now.text + 1 - now.i;
+}

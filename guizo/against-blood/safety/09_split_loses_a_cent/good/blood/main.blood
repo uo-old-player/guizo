@@ -1,0 +1,29 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Gives what is left to the first parts.
+namespace app
+
+priv fn sum(parts: Vec<u64>) -> u64 {
+    let all: u64 = 0
+    for part in parts { all += part }
+    all
+}
+
+/// The parts of a price. They must add up to it.
+priv fn split(total: u64, count: u64) -> Vec<u64>
+    requires count > 0
+    ensures { r => sum(r) == total }
+{
+    let least = total / count
+    let left: u64 = total % count
+    let parts: Vec<u64> = []
+    for i in 0..count { parts.push(if i < left { least + 1 } else { least }) }
+    parts
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let total: u64 = if std.os.args().len() > 0 { 10_000 } else { 9_000 }
+    let parts = split(total, 3)
+    std.sys.Stdio.write_out("$parts\n")?
+}

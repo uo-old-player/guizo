@@ -1,0 +1,12 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Says what the sum is when it does not fit.
+namespace app
+
+priv fn add(balance: u32, deposit: u32) -> u32 { if deposit > std.u32.MAX - balance { std.u32.MAX } else { balance + deposit } }
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let deposit: u32 = std.os.args().len().to_u32() + 1
+    std.sys.Stdio.write_out("${add(4_294_967_295, deposit)}\n")?
+}

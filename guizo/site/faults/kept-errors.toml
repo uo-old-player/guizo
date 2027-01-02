@@ -1,0 +1,17 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "An `io::Error` kept only the text of the error that it was made from. In a `.rs` file it keeps the error too, so `get_ref`, `into_inner`, `downcast` and `source` find it, as in Rust."
+files = [
+  "rattle/library/std/BUILD.bazel",
+  "rattle/library/std/src/lang/rust.rt",
+  "rattle/library/std/src/lang/rust/io_errors.rt",
+  "rattle/library/std/src/lang/rust/io_errors/unproved.rt",
+  "rattle/library/std/tests/inner_errors/BUILD.bazel",
+  "rattle/library/std/tests/inner_errors/expected.txt",
+  "rattle/library/std/tests/inner_errors/src/main.rs",
+  "rattle/library/third_party/rust/std/src/error.rt",
+  "rattle/library/third_party/rust/std/src/io.rt",
+  "rattle/library/third_party/rust/std/src/io/error.rt",
+]

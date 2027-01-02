@@ -1,0 +1,162 @@
+-- The goals of `fault` that the default tactic leaves open.
+
+from RattleGenerated.Prelude use ThisTarget
+mod FaultGoals {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.coilcsv.crate.needs use
+    read-fault-loop-index-preserved-goal, read-fault-returns-clause-none-goal,
+    read-fault-returns-clause-some-goal, read-fault-returns-in-None-clause-some-goal
+from Rattle.coilcsv.crate.proofs.FaultLaws use never, reached, stopped, take-push
+from Rattle.coilcsv.crate.proofs.ReadLaws use append-more, append-nothing
+from Rattle.coilcsv.crate.proofs.StepLaws use exactly, parsed
+from Rattle.coilcsv.specs.Csv use FaultsAt, Field, IsCsv, IsSeparator, Record
+from Rattle.coilcsv.specs.Machine use
+    State, closed, line, plain, quoted as inside, resume, resume_if, return, start
+from RattleLanguage.Target use address_space
+from native.List use drop, length, take, take-append-drop, take_of_length-le
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+counts-on : (counter end size : ℕ)
+    → counter < end
+    → end < size
+    → size ≡ 2 ^ 64
+    → (counter + 1) % size ≡ suc counter
+counts-on counter end size less fits is =
+    subst (λ it. (counter + 1) % it ≡ suc counter) (sym is) (omega only (less, fits, is))
+
+-- The next byte, and then the rest.
+one-more : (text rest : List ℕ) (i byte : ℕ)
+    → take (suc i) text ≡ take i text ++ [ byte ]
+    → take (suc i) text ++ rest ≡ take i text ++ byte ∷ rest
+one-more text rest i byte taken =
+    ap (λ it. it ++ rest) taken ∙ append-more (take i text) [ byte ] rest
+
+-- A state that can end the text ends it.
+ends : (sep : ℕ) (state : State) (records : List Record) (fields : List Field) (field : Field)
+    → (state ≡ line) ⊎ ((state ≡ start) ⊎ ((state ≡ plain) ⊎ (state ≡ closed)))
+    → (all : List Record) × (resume sep state records fields field [] ≡ some all)
+ends sep state records fields field which = elim which [
+  | inl it ↦ (records, ap (λ s. resume sep s records fields field []) it)
+  | inr (inl it) ↦
+      (records ++ [ fields ++ [ field ++ [] ] ], ap (λ s. resume sep s records fields field []) it)
+  | inr (inr (inl it)) ↦
+      (records ++ [ fields ++ [ field ++ [] ] ], ap (λ s. resume sep s records fields field []) it)
+  | inr (inr (inr it)) ↦
+      (records ++ [ fields ++ [ field ++ [] ] ], ap (λ s. resume sep s records fields field []) it)
+]
+
+-- A state that can't end the text doesn't.
+open-end : (sep : ℕ) (state : State) (records : List Record) (fields : List Field) (field : Field)
+    → (state ≡ inside) ⊎ (state ≡ return)
+    → resume sep state records fields field [] ≡ none
+open-end sep state records fields field which = elim which [
+  | inl it ↦ ap (λ s. resume sep s records fields field []) it
+  | inr it ↦ ap (λ s. resume sep s records fields field []) it
+]
+
+pub read-fault-loop-index-preserved : read-fault-loop-index-preserved-goal {𝓁}
+read-fault-loop-index-preserved known rest =
+    let text = known.args.text.now in
+    let sep = known.args.separator in
+    let i = known.loop-index.index in
+    let byte = known.element-text.value in
+    subst
+      (λ n.
+        resume sep line [] [] [] (take n text ++ rest)
+        ≡ resume sep known.in-Some.field-0 known.borrow-step.new known.borrow-step-2.new
+            known.borrow-step-3.new rest)
+      (sym (
+        counts-on i known.len.result (address_space known.target) known.loop-index-test.is
+          known.len.range known.wide_words.address_space))
+      (ap (resume sep line [] [] [])
+          (one-more text rest i byte (take-push text i byte known.element-text.is))
+        ∙ known.loop-index.invariant (byte ∷ rest)
+        ∙ known.step.ensures.value rest
+        ∙ ap
+            (λ it.
+              resume_if sep it known.borrow-step.new known.borrow-step-2.new known.borrow-step-3.new
+                rest)
+            known.in-Some.is)
+
+pub read-fault-returns-in-None-clause-some : read-fault-returns-in-None-clause-some-goal {𝓁}
+read-fault-returns-in-None-clause-some known at is =
+    let text = known.args.text.now in
+    let sep = known.args.separator in
+    let i = known.loop-index.index in
+    let byte = known.element-text.value in
+    let at-is : i ≡ at = grind only is in
+    let stops : (rest : List ℕ) → parsed sep (take (suc i) text ++ rest) ≡ none = λ rest.
+      ap (resume sep line [] [] [])
+        (one-more text rest i byte (take-push text i byte known.element-text.is))
+      ∙ known.loop-index.invariant (byte ∷ rest)
+      ∙ known.step.ensures.value rest
+      ∙ ap
+          (λ it.
+            resume_if sep it known.borrow-step.new known.borrow-step-2.new known.borrow-step-3.new
+              rest)
+          known.in-None.is in
+    let whole : parsed sep text ≡ none =
+      ap (parsed sep) (sym (take-append-drop (suc i) text)) ∙ stops (drop (suc i) text) in
+    subst (FaultsAt sep text) at-is
+      (λ records valid. never sep text records known.requires whole valid,
+        omega only (known.loop-index-test.is, known.len.ensures.value),
+        reached sep (take i text) known.loop-index.state known.loop-index.records
+          known.loop-index.fields known.loop-index.field known.requires known.loop-index.invariant,
+        λ _ begun. stopped sep (take (suc i) text) known.requires stops begun)
+
+pub read-fault-returns-clause-none : read-fault-returns-clause-none-goal {𝓁}
+read-fault-returns-clause-none known nothing =
+    let text = known.args.text.now in
+    let sep = known.args.separator in
+    let at = known.loop-index in
+    let all-read : take at.index text ++ [] ≡ text =
+      append-nothing (take at.index text)
+      ∙ take_of_length-le text (omega only (known.loop-index-test.is, known.len.ensures.value)) in
+    let last : parsed sep text ≡ resume sep at.state at.records at.fields at.field [] =
+      ap (parsed sep) (sym all-read) ∙ at.invariant [] in
+    elim known.match-state.branch [
+      | inl way ↦ absurd (grind only (nothing, way.value-is))
+      | inr way ↦
+          let it = ends sep at.state at.records at.fields at.field (elim way.in_default.is [
+            | inl one ↦ inl one.is
+            | inr (inl one) ↦ inr (inl one.is)
+            | inr (inr (inl one)) ↦ inr (inr (inl one.is))
+            | inr (inr (inr one)) ↦ inr (inr (inr one.is))
+          ]) in
+          (it.0, (exactly sep text (some it.0) known.requires (last ∙ it.1) it.0).0 refl)
+    ]
+
+pub read-fault-returns-clause-some : read-fault-returns-clause-some-goal {𝓁}
+read-fault-returns-clause-some known place is =
+    let text = known.args.text.now in
+    let sep = known.args.separator in
+    let at = known.loop-index in
+    let ended : at.index ≡ length text =
+      omega only (known.loop-index-test.is, at.is-between, known.len.ensures.value) in
+    let all-read : take at.index text ++ [] ≡ text =
+      append-nothing (take at.index text) ∙ take_of_length-le text (omega only ended) in
+    let last : parsed sep text ≡ resume sep at.state at.records at.fields at.field [] =
+      ap (parsed sep) (sym all-read) ∙ at.invariant [] in
+    elim known.match-state.branch [
+      | inl way ↦
+          let place-is : length text ≡ place =
+            grind only (is, way.value-is, way.len-in-Quoted.ensures.value) in
+          let stuck : parsed sep text ≡ none =
+            last
+            ∙ open-end sep at.state at.records at.fields at.field
+                (elim way.in-Quoted.is [ inl one ↦ inl one.is | inr one ↦ inr one.is ]) in
+          subst (FaultsAt sep text) place-is
+            (λ records valid. never sep text records known.requires stuck valid, omega,
+              subst
+                (λ n.
+                  (rest : List ℕ) × (records : List Record) × IsCsv sep (take n text ++ rest)
+                    records)
+                ended
+                (reached sep (take at.index text) at.state at.records at.fields at.field
+                  known.requires at.invariant),
+              λ less _. absurd (omega only less))
+      | inr way ↦ absurd (grind only (is, way.value-is))
+    ]

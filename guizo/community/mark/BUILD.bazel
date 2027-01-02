@@ -1,0 +1,28 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "rattle_mark",
+    visibility = ["//visibility:public"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "rattle_mark_test",
+    size = "small",
+    crate = ":rattle_mark",
+)
+
+# The same crate with no proofs, to run the tests in seconds while a proof is being written. Nothing may depend on it.
+rattle_library(
+    name = "rattle_mark.quick",
+    proved = False,
+    visibility = ["//visibility:private"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "quick_test",
+    size = "small",
+    crate = ":rattle_mark.quick",
+    proved = False,
+)

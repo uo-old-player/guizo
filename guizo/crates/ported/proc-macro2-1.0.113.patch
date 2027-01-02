@@ -1,0 +1,18 @@
+proc-macro2 1.0.113, MIT OR Apache-2.0, https://github.com/dtolnay/proc-macro2
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1059,6 +1059,12 @@
+     }
+ }
+ 
++impl PartialEq<&str> for &Ident {
++    fn eq(&self, other: &&str) -> bool {
++        self.inner == *other
++    }
++}
++
+ impl Eq for Ident {}
+ 
+ impl PartialOrd for Ident {

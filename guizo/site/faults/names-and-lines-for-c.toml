@@ -1,0 +1,28 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "`#[link(name = \"z\")]` on a block of C functions, and tests that give C an enum with fields and take one back. No recorded run has tried them yet."
+files = [
+  "rattle/compiler/backend/abi/ffi/foreign/src/shims.rt",
+  "rattle/compiler/driver/src/outputs.rt",
+  "rattle/compiler/resolve/src/collect/tree.rt",
+  "rattle/tests/errors/foreign/link.rt",
+  "rattle/tests/errors/foreign/link.stderr",
+  "rattle/tests/ffi/tagged_enums/BUILD.bazel",
+  "rattle/tests/ffi/tagged_enums/src/main.rt",
+  "rattle/tests/ffi/tagged_enums/tagged_enums.c",
+]
+
+[[tests]]
+text = "A debugger gets the line of each call in a build with `--baseline`. The code of the program is the same as before. No recorded run has tried it yet."
+files = [
+  "rattle/compiler/backend/debug_info/src/lib.rt",
+  "rattle/compiler/backend/link/src/elf/lines.rt",
+  "rattle/compiler/body/src/function.rt",
+  "rattle/compiler/cli/emit_ptx/src/main.rt",
+  "rattle/compiler/driver/src/positions.rt",
+  "rattle/tests/debug_info/app.rt",
+  "rattle/tests/debug_info/lines.py",
+  "rattle/tests/debug_info/lines.sh",
+]

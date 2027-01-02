@@ -1,0 +1,50 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Blocks
+from Rattle.instructions.specs.Write use written, untouched
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from std.List use append-nil
+from Rattle.bulk.crate.needs use expand-loop-width-preserved-goal, extend-loop-step-preserved-goal, extend-returns-clause-bytes-goal
+from Prim.Native.Nat use ◌+◌, ◌-◌
+from native.List use drop, drop-drop, get_or-take, lengths, take
+from std.Logic use inl, inr
+from std.Path use ap, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, written, untouched, append-nil, get_or-take, Blocks.single)
+
+pub expand-loop-width-preserved {𝓁} : expand-loop-width-preserved-goal {𝓁}
+expand-loop-width-preserved known =
+    let before = known.loop-width in
+    let prefix = take before.next before.out in
+    let left = known.stop.result - before.next in
+    let d = before.step in
+    let after = known.if-step-width in
+    let rest = drop (known.stop.result - after.next) in
+    elim after.branch [
+      | inl way ↦
+          let frame = ap rest way.block.ensures.tail in
+          let step = Blocks.double left d prefix omega omega (grind lengths) in
+          (omega, omega, omega, grind (drop-drop), grind lengths)
+      | inr way ↦
+          let frame = ap rest way.block-else-step-width.ensures.tail in
+          let step = Blocks.chunk known.args.width left d prefix omega omega (grind lengths) in
+          (omega, omega, omega, grind (drop-drop), grind lengths)
+    ]
+
+pub extend-loop-step-preserved {𝓁} : extend-loop-step-preserved-goal {𝓁}
+extend-loop-step-preserved known =
+    let b = known.loop-step in
+    let prefix = take b.next b.out in
+    let left = known.stop.result - b.next in
+    let frame = ap (drop (known.stop.result - known.next.result)) known.block.ensures.tail in
+    let step = Blocks.double left b.step prefix omega omega (grind lengths) in
+    (omega, omega, omega, grind drop-drop, grind lengths)
+
+pub extend-returns-clause-bytes {𝓁} : extend-returns-clause-bytes-goal {𝓁}
+extend-returns-clause-bytes known =
+    let b = known.loop-step in
+    let left = known.stop.result - b.next in
+    let step = Blocks.chunk left left b.step (take b.next b.out) omega omega (grind lengths) in
+    let done : left - left ≡ 0 = omega in
+    grind lengths

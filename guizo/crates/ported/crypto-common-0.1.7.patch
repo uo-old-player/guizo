@@ -1,0 +1,52 @@
+crypto-common 0.1.7, MIT OR Apache-2.0, https://github.com/RustCrypto/traits
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -45,7 +45,7 @@
+ 
+     /// Return block size in bytes.
+     fn block_size() -> usize {
+-        Self::BlockSize::USIZE
++        Self::BlockSize::USIZE()
+     }
+ }
+ 
+@@ -70,7 +70,7 @@
+ 
+     /// Return output size in bytes.
+     fn output_size() -> usize {
+-        Self::OutputSize::USIZE
++        Self::OutputSize::USIZE()
+     }
+ }
+ 
+@@ -83,7 +83,7 @@
+ 
+     /// Return key size in bytes.
+     fn key_size() -> usize {
+-        Self::KeySize::USIZE
++        Self::KeySize::USIZE()
+     }
+ }
+ 
+@@ -96,7 +96,7 @@
+ 
+     /// Return IV size in bytes.
+     fn iv_size() -> usize {
+-        Self::IvSize::USIZE
++        Self::IvSize::USIZE()
+     }
+ }
+ 
+@@ -153,8 +153,8 @@
+     /// Create new value from variable length key and nonce.
+     #[inline]
+     fn new_from_slices(key: &[u8], iv: &[u8]) -> Result<Self, InvalidLength> {
+-        let key_len = Self::KeySize::USIZE;
+-        let iv_len = Self::IvSize::USIZE;
++        let key_len = Self::KeySize::USIZE();
++        let iv_len = Self::IvSize::USIZE();
+         if key.len() != key_len || iv.len() != iv_len {
+             Err(InvalidLength)
+         } else {

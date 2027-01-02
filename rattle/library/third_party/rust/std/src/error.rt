@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Modified by the Guizo project: see guizo/registry/policy/kept-errors.toml.
 
 //! The trait of errors, and `Box<dyn Error>`, which `?` makes from an error of any type.
 
@@ -94,7 +95,12 @@ impl<D: DynDebug + DynDisplay + DynError> Error for RefDyn<'_, D> {
 
 impl Error for fmt::Error {}
 
-impl Error for io::Error {}
+impl Error for io::Error {
+    #[partial]
+    fn source(&self) -> Option<&(dyn Error + Drop + 'static)> {
+        self.custom()?.kept()?.error.source()
+    }
+}
 
 impl Error for AllocError {}
 

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see guizo/registry/policy/euclid-wrapping.toml.
 
 //! Each function needs a clause of the signed arithmetic.
 
@@ -116,6 +117,12 @@ pub fn ends() -> bool
         && i32::MIN.saturating_div(-1) == i32::MAX
         && i32::MIN.overflowing_div(-1).1
         && i32::MIN.overflowing_rem(-1).1
+        && i32::MIN.wrapping_div_euclid(-1) == i32::MIN
+        && i32::MIN.wrapping_rem_euclid(-1) == 0
+        && i32::MIN.overflowing_div_euclid(-1).1
+        && i32::MIN.overflowing_rem_euclid(-1).1
+        && (-7i32).wrapping_div_euclid(2) == -4
+        && !(-7i32).overflowing_rem_euclid(2).1
         && i32::MIN.midpoint(i32::MAX) == 0
         && (-3i32).midpoint(-4) == -3
         && 2i32.overflowing_pow(31).1

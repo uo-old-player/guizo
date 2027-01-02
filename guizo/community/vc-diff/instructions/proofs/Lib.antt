@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Table
+from Table use correct, unpack
+from Rattle.instructions.crate.needs use literals-loop-left-preserved-goal, table-lookup-returns-clause-exact-goal
+from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements as auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use written_next
+from native.List use drop-set_of_lt, get_or-take
+from Rattle.format.specs.Instructions use run as repeat
+from native.List use lengths, drop-drop, take-add, replicate
+from Rattle.instructions.specs.Write use written, untouched
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+pub repeated : (n b : ℕ) (xs : List ℕ) → repeat n b xs ≡ xs ++ replicate n b
+unfolding replicate
+repeated zero b xs = grind append-nil
+repeated (suc n) b xs = grind (repeated n b (xs ++ [ b ]), append_assoc)
+
+pub ruleset default_tactic = (auto, repeated, written, untouched, written_next, drop-set_of_lt, get_or-take)
+
+pub table-lookup-returns-clause-exact {𝓁} : table-lookup-returns-clause-exact-goal {𝓁}
+table-lookup-returns-clause-exact known =
+    let row = correct known.args.code known.ranges.code in
+    let answer = ap unpack known.packed-word.ensures.value ∙ row in
+    grind_qf (answer)
+
+pub literals-loop-left-preserved {𝓁} : literals-loop-left-preserved-goal {𝓁}
+literals-loop-left-preserved known =
+    let i = known.loop-left.used in
+    let n = known.size.result in
+    let xs = known.args.data.now in
+    let fuel : known.loop-left.left ≡ suc known.left.result = omega in
+    (omega, omega, λ dict. grind (lengths, known.loop-left.invariant.2 dict, take-add i n xs, drop-drop n i xs))

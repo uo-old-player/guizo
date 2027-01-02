@@ -1,0 +1,11 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/tests/dialect/constructor_lookup/BUILD.bazel",
+  "rattle/tests/dialect/constructor_lookup/expected.txt",
+  "rattle/tests/dialect/constructor_lookup/src/main.rt",
+]
+kind = "added"
+reason = "Pull request 438 of this repository, by insalata-fresca: a manual test of the lookup of a method on two uses of a constructor, which the page of the dialects names as a difference from Rust."

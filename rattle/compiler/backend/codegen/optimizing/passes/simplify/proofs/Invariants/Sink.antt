@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by the Guizo project: the loop of first_wanted.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Sink {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -109,6 +110,7 @@ pub from Rattle.simplify.crate.invariants.Sink.Packs.Order {𝓁} use
     sink-packs-order-impl-Tables-awaited, sink-packs-order-impl-Tables-is_ready,
     sink-packs-order-impl-crate-sink-packs-Tables-arrange,
     sink-packs-order-impl-crate-sink-packs-Tables-awaited,
+    sink-packs-order-impl-crate-sink-packs-Tables-first_wanted,
     sink-packs-order-impl-crate-sink-packs-Tables-place_if_ready
 pub from Rattle.simplify.crate.invariants.Sink.Packs.Sums {𝓁} use
     sink-packs-sums-impl-Tables-next_sum, sink-packs-sums-impl-Tables-sum_from,

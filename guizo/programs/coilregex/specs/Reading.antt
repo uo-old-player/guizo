@@ -2,16 +2,18 @@
 --
 -- From iluebbe/coilregex, coilregex/specs/Reading.antt, commit
 -- 5699f986b129d503f6bdb610dc2fe2850ac99053, under Apache-2.0.
--- Modified by the Guizo project: this note was added, and nothing else changed.
+-- Modified by the Guizo project: what reads counts, ^ and $ was added, and `Same` says how many
+-- sets there are.
 
 -- The same patterns, as functions that read them. Each gives what it read and the text that follows. No public
 -- contract mentions them, and `ReadingLaws` proves that they read exactly what `Syntax` says.
 
-from Prim.Native.Nat use suc, zero, ℕ
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.coilregex.specs.Machine use IsFresh, Node, meaning
 from Rattle.coilregex.specs.Meaning use
     Expression, Matches, Range, Set, either, empty, one, repeat, sequence
-from Rattle.coilregex.specs.Syntax use escape, is_among, is_special, kind, only, sign, single
+from Rattle.coilregex.specs.Syntax use
+    IsSequence, ending, escape, is_among, is_digit, is_special, kind, only, sets, sign, single, times
 from native.Bool use eqb, ltb
 from native.List use length
 from std.Bool use Bool, cond, false, true, ◌||◌
@@ -116,6 +118,52 @@ set_of (c ∷ rest) =
       cond (eqb c 92) (escape_of rest)
         (cond (eqb c 91) (class rest) (cond (is_special c) none (some (single c, rest)))))
 
+-- ---- Counts
+
+abbrev pub digits : (before : ℕ) → List ℕ → Read ℕ
+digits before [] = some (before, [])
+digits before (c ∷ rest) =
+    cond (is_digit c)
+      (cond (ltb 1000 (before * 10 + (c - 48))) none (digits (before * 10 + (c - 48)) rest))
+      (some (before, c ∷ rest))
+
+abbrev pub number : List ℕ → Read ℕ
+number [] = none
+number (c ∷ rest) = cond (is_digit c) (digits 0 (c ∷ rest)) none
+
+abbrev pub braced : {A : Type 0} → A → List ℕ → Read A
+braced it [] = none
+braced it (c ∷ rest) = cond (eqb c 125) (some (it, rest)) none
+
+abbrev pub with_most : (least : ℕ) → Read ℕ → Read (ℕ × Option ℕ)
+with_most least none = none
+with_most least (some (most, rest)) = cond (ltb most least) none (braced (least, some most) rest)
+
+abbrev pub after_comma : (least : ℕ) → List ℕ → Read (ℕ × Option ℕ)
+after_comma least [] = none
+after_comma least (c ∷ rest) =
+    cond (eqb c 125) (some ((least, none), rest)) (with_most least (number (c ∷ rest)))
+
+abbrev pub after_least : (least : ℕ) → List ℕ → Read (ℕ × Option ℕ)
+after_least least [] = none
+after_least least (c ∷ rest) =
+    cond (eqb c 44) (after_comma least rest) (braced (least, some least) (c ∷ rest))
+
+abbrev pub with_least : Read ℕ → Read (ℕ × Option ℕ)
+with_least none = none
+with_least (some (least, rest)) = after_least least rest
+
+-- What follows an opening brace, up to the one that closes, and past it.
+abbrev pub range : List ℕ → Read (ℕ × Option ℕ)
+range text = with_least (number text)
+
+abbrev pub limited : Expression → List ℕ → Read Expression
+limited it rest = cond (ltb 1000 (sets it)) none (some (it, rest))
+
+abbrev pub with_count : Expression → Read (ℕ × Option ℕ) → Read Expression
+with_count part none = none
+with_count part (some ((least, most), rest)) = limited (times part least most) rest
+
 -- ---- Expressions
 
 abbrev pub as_one : Read Set → Read Expression
@@ -138,7 +186,8 @@ abbrev pub repeated : Expression → List ℕ → Read Expression
 repeated it [] = some (it, [])
 repeated it (c ∷ rest) = cond (eqb c 42) (some (either (repeat it) empty, rest)) (
     cond (eqb c 43) (some (repeat it, rest))
-      (cond (eqb c 63) (some (either it empty, rest)) (some (it, c ∷ rest))))
+      (cond (eqb c 63) (some (either it empty, rest))
+        (cond (eqb c 123) (with_count it (range rest)) (some (it, c ∷ rest)))))
 
 abbrev pub often : Read Expression → Read Expression
 often none = none
@@ -208,9 +257,23 @@ abbrev pub Adds : Read (List Range) → (old new : List Range) → Option (List 
 Adds none old new rest = rest ≡ none
 Adds (some (ranges, left)) old new rest = (rest ≡ some left) × (new ≡ old ++ ranges)
 
--- Both expressions stand for the same texts.
+-- Both expressions stand for the same texts, and have as many sets.
 abbrev pub Same : Expression → Expression → Type 0
-Same it other = (text : List ℕ) → Matches it text ↔ Matches other text
+Same it other =
+    (sets it ≡ sets other) × ((text : List ℕ) → Matches it text ↔ Matches other text)
+
+-- A node for the expression, or none because the expression has too many sets.
+abbrev pub Makes : Expression → Option Node → Type 0
+Makes it none = 1000 < sets it
+Makes it (some node) = IsFresh node × Same (meaning node) it × (sets it ≤ 1000)
+
+-- How many sets are left of `room` after those of the expression.
+abbrev pub left_of : (room : ℕ) → Expression → Option ℕ
+left_of room it = cond (ltb room (sets it)) none (some (room - sets it))
+
+abbrev pub IsWithinLimit : (least : ℕ) (most : Option ℕ) → Type 0
+IsWithinLimit least none = least ≤ 1000
+IsWithinLimit least (some most) = (least ≤ most) × (most ≤ 1000)
 
 abbrev pub Gives : (right : Read Expression) → Read Node → Type 0
 Gives none none = Unit {0}
@@ -221,6 +284,30 @@ Gives (some (it, rest)) (some (node, left)) = IsFresh node × Same (meaning node
 abbrev pub AreFresh : List Node → Type 0
 AreFresh [] = Unit {0}
 AreFresh (node ∷ nodes) = IsFresh node × AreFresh nodes
+
+-- The node for a text that is one sequence, or none because it isn't.
+abbrev pub IsWhole : (text : List ℕ) → Option Node → Type 0
+IsWhole text none = (it : Expression) → IsSequence 100 text it → ⊥
+IsWhole text (some node) =
+    (it : Expression) × IsSequence 100 text it × IsFresh node × Same (meaning node) it
+
+-- The same for a text that may have a dollar sign at the end.
+abbrev pub IsLine : (text : List ℕ) → Option (Node × Bool) → Type 0
+IsLine text none =
+    (body : List ℕ) (at_end : Bool) (it : Expression)
+    → text ≡ body ++ ending at_end
+    → IsSequence 100 body it
+    → ⊥
+IsLine text (some (node, at_end)) =
+    (body : List ℕ) × (it : Expression) × (text ≡ body ++ ending at_end)
+    × IsSequence 100 body it
+    × IsFresh node
+    × Same (meaning node) it
+
+-- How many sets the nodes have together.
+abbrev pub total : List Node → ℕ
+total [] = 0
+total (node ∷ nodes) = sets (meaning node) + total nodes
 
 -- The nodes take the text one after the other.
 abbrev pub InOrder : List Node → (text : List ℕ) → Type 0

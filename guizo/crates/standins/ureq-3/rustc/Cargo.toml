@@ -1,0 +1,15 @@
+[package]
+name = "ureq_rustc"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata.guizo]
+built-by = "rustc"
+front = ["serde", "serde_json"]
+send = ["Agent", "Body", "Reader"]
+sync = ["Agent", "Body", "Reader"]
+
+[dependencies]
+ureq = "3"

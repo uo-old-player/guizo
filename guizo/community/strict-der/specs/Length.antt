@@ -1,0 +1,71 @@
+-- Strict ASN.1 DER length encoding and decoding (ITU-T X.690 §10.1), `< 2^32`.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.strict_der.specs.Parser use IsBytes, Parser, if◌then◌else◌, ◌==◌, ◌<?◌, ◌≤?◌
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+abbrev pub MAX_DER_LEN : ℕ
+MAX_DER_LEN = 4294967296
+
+abbrev pub encode_length : ℕ → List ℕ
+encode_length n =
+    if n <? 128 then [ n ]
+    else if n <? 256 then [ 129, n ]
+    else if n <? 65536 then [ 130, n / 256, n % 256 ]
+    else if n <? 16777216 then [ 131, n / 65536, (n / 256) % 256, n % 256 ]
+    else [ 132, n / 16777216, (n / 65536) % 256, (n / 256) % 256, n % 256 ]
+
+abbrev pub parse_length : Parser ℕ
+parse_length [] = none
+parse_length (b ∷ rest) =
+    if b <? 128 then some (b, rest)
+    else if b == 129 then
+      elim rest [ b0 ∷ tl ↦ if 128 ≤? b0 then some (b0, tl) else none | _ ↦ none ]
+    else if b == 130 then
+      elim rest [ b1 ∷ b0 ∷ tl ↦ if 1 ≤? b1 then some (b1 * 256 + b0, tl) else none | _ ↦ none ]
+    else if b == 131 then
+      elim rest [ b2 ∷ b1 ∷ b0 ∷ tl ↦ if 1 ≤? b2 then some (b2 * 65536 + b1 * 256 + b0, tl) else none | _ ↦ none ]
+    else if b == 132 then
+      elim rest [
+        | b3 ∷ b2 ∷ b1 ∷ b0 ∷ tl ↦
+            if 1 ≤? b3 then some (b3 * 16777216 + b2 * 65536 + b1 * 256 + b0, tl) else none
+        | _ ↦ none
+      ]
+    else none
+
+-- ---- Theorems
+
+pub encode_length_is_bytes : (n : ℕ) → n < MAX_DER_LEN → IsBytes (encode_length n)
+encode_length_is_bytes n hn = grind
+
+pub length_roundtrip : (n : ℕ) (rest : List ℕ) → n < MAX_DER_LEN
+    → parse_length (encode_length n ++ rest) ≡ some (n, rest)
+length_roundtrip n rest hn = grind
+
+pub length_canonical : (bs : List ℕ) (n : ℕ) (rest : List ℕ)
+    → IsBytes bs → parse_length bs ≡ some (n, rest)
+    → (n < MAX_DER_LEN) × (bs ≡ encode_length n ++ rest) × IsBytes rest
+length_canonical [] _ _ _ h = absurd (grind_qf only (h))
+length_canonical [ b ] n rest hbs h = grind
+length_canonical [ b, b0 ] n rest hbs h = grind
+length_canonical [ b, b0, b1 ] n rest hbs h = grind
+length_canonical [ b, b0, b1, b2 ] n rest hbs h = grind
+length_canonical (b ∷ b0 ∷ b1 ∷ b2 ∷ b3 ∷ r) n rest hbs h = grind
+
+pub length_injective : (m n : ℕ) → m < MAX_DER_LEN → n < MAX_DER_LEN
+    → encode_length m ≡ encode_length n → m ≡ n
+length_injective m n hm hn eq =
+    let both = sym (length_roundtrip m [] hm) ∙ ap (λ bs. parse_length (bs ++ [])) eq ∙ length_roundtrip n [] hn in
+    grind_qf only (both)
+
+pub parse_length_shrinks : (bs : List ℕ) (n : ℕ) (rest : List ℕ)
+    → parse_length bs ≡ some (n, rest) → length rest + 1 ≤ length bs
+parse_length_shrinks [] _ _ h = absurd (grind_qf only (h))
+parse_length_shrinks [ b ] n rest h = grind
+parse_length_shrinks [ b, b0 ] n rest h = grind
+parse_length_shrinks [ b, b0, b1 ] n rest h = grind
+parse_length_shrinks [ b, b0, b1, b2 ] n rest h = grind
+parse_length_shrinks (b ∷ b0 ∷ b1 ∷ b2 ∷ b3 ∷ r) n rest h = grind

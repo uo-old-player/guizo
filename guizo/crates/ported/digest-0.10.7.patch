@@ -1,0 +1,598 @@
+digest 0.10.7, MIT OR Apache-2.0, https://github.com/RustCrypto/traits
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/core_api/ct_variable.rs
++++ b/src/core_api/ct_variable.rs
+@@ -26,9 +26,6 @@
+ where
+     T: VariableOutputCore,
+     OutSize: ArrayLength<u8> + IsLessOrEqual<T::OutputSize>,
+-    LeEq<OutSize, T::OutputSize>: NonZero,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     inner: T,
+     _out: PhantomData<(OutSize, O)>,
+@@ -38,9 +35,6 @@
+ where
+     T: VariableOutputCore + HashMarker,
+     OutSize: ArrayLength<u8> + IsLessOrEqual<T::OutputSize>,
+-    LeEq<OutSize, T::OutputSize>: NonZero,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+ }
+ 
+@@ -49,9 +43,6 @@
+ where
+     T: VariableOutputCore + MacMarker,
+     OutSize: ArrayLength<u8> + IsLessOrEqual<T::OutputSize>,
+-    LeEq<OutSize, T::OutputSize>: NonZero,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+ }
+ 
+@@ -59,9 +50,6 @@
+ where
+     T: VariableOutputCore,
+     OutSize: ArrayLength<u8> + IsLessOrEqual<T::OutputSize>,
+-    LeEq<OutSize, T::OutputSize>: NonZero,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     type BlockSize = T::BlockSize;
+ }
+@@ -70,9 +58,6 @@
+ where
+     T: VariableOutputCore,
+     OutSize: ArrayLength<u8> + IsLessOrEqual<T::OutputSize>,
+-    LeEq<OutSize, T::OutputSize>: NonZero,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn update_blocks(&mut self, blocks: &[Block<Self>]) {
+@@ -84,9 +69,6 @@
+ where
+     T: VariableOutputCore,
+     OutSize: ArrayLength<u8> + IsLessOrEqual<T::OutputSize> + 'static,
+-    LeEq<OutSize, T::OutputSize>: NonZero,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     type OutputSize = OutSize;
+ }
+@@ -95,9 +77,6 @@
+ where
+     T: VariableOutputCore,
+     OutSize: ArrayLength<u8> + IsLessOrEqual<T::OutputSize>,
+-    LeEq<OutSize, T::OutputSize>: NonZero,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     type BufferKind = T::BufferKind;
+ }
+@@ -106,9 +85,6 @@
+ where
+     T: VariableOutputCore,
+     OutSize: ArrayLength<u8> + IsLessOrEqual<T::OutputSize> + 'static,
+-    LeEq<OutSize, T::OutputSize>: NonZero,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn finalize_fixed_core(
+@@ -117,7 +93,7 @@
+         out: &mut GenericArray<u8, Self::OutputSize>,
+     ) {
+         let mut full_res = Default::default();
+-        self.inner.finalize_variable_core(buffer, &mut full_res);
++        VariableOutputCore::finalize_variable_core(&mut self.inner, buffer, &mut full_res);
+         let n = out.len();
+         let m = full_res.len() - n;
+         match T::TRUNC_SIDE {
+@@ -131,14 +107,11 @@
+ where
+     T: VariableOutputCore,
+     OutSize: ArrayLength<u8> + IsLessOrEqual<T::OutputSize>,
+-    LeEq<OutSize, T::OutputSize>: NonZero,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn default() -> Self {
+         Self {
+-            inner: T::new(OutSize::USIZE).unwrap(),
++            inner: T::new(OutSize::USIZE()).unwrap(),
+             _out: PhantomData,
+         }
+     }
+@@ -148,9 +121,6 @@
+ where
+     T: VariableOutputCore,
+     OutSize: ArrayLength<u8> + IsLessOrEqual<T::OutputSize>,
+-    LeEq<OutSize, T::OutputSize>: NonZero,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn reset(&mut self) {
+@@ -162,14 +132,11 @@
+ where
+     T: VariableOutputCore + AlgorithmName,
+     OutSize: ArrayLength<u8> + IsLessOrEqual<T::OutputSize>,
+-    LeEq<OutSize, T::OutputSize>: NonZero,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     fn write_alg_name(f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         T::write_alg_name(f)?;
+         f.write_str("_")?;
+-        write!(f, "{}", OutSize::USIZE)
++        write!(f, "{}", OutSize::USIZE())
+     }
+ }
+ 
+@@ -180,9 +147,6 @@
+     T: VariableOutputCore,
+     O: AssociatedOid,
+     OutSize: ArrayLength<u8> + IsLessOrEqual<T::OutputSize>,
+-    LeEq<OutSize, T::OutputSize>: NonZero,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     const OID: ObjectIdentifier = O::OID;
+ }
+--- a/src/core_api/rt_variable.rs
++++ b/src/core_api/rt_variable.rs
+@@ -13,8 +13,6 @@
+ pub struct RtVariableCoreWrapper<T>
+ where
+     T: VariableOutputCore + UpdateCore,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     core: T,
+     buffer: BlockBuffer<T::BlockSize, T::BufferKind>,
+@@ -24,8 +22,6 @@
+ impl<T> RtVariableCoreWrapper<T>
+ where
+     T: VariableOutputCore,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn finalize_dirty(&mut self, out: &mut [u8]) -> Result<(), InvalidBufferSize> {
+@@ -52,8 +48,6 @@
+ impl<T> HashMarker for RtVariableCoreWrapper<T>
+ where
+     T: VariableOutputCore + HashMarker,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+ }
+ 
+@@ -62,16 +56,12 @@
+ impl<T> MacMarker for RtVariableCoreWrapper<T>
+ where
+     T: VariableOutputCore + MacMarker,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+ }
+ 
+ impl<T> Reset for RtVariableCoreWrapper<T>
+ where
+     T: VariableOutputCore + UpdateCore + Reset,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn reset(&mut self) {
+@@ -83,8 +73,6 @@
+ impl<T> Update for RtVariableCoreWrapper<T>
+ where
+     T: VariableOutputCore + UpdateCore,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn update(&mut self, input: &[u8]) {
+@@ -96,10 +84,8 @@
+ impl<T> VariableOutput for RtVariableCoreWrapper<T>
+ where
+     T: VariableOutputCore + UpdateCore,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+-    const MAX_OUTPUT_SIZE: usize = T::OutputSize::USIZE;
++    const MAX_OUTPUT_SIZE: usize = T::OutputSize::USIZE();
+ 
+     fn new(output_size: usize) -> Result<Self, InvalidOutputSize> {
+         let buffer = Default::default();
+@@ -122,8 +108,6 @@
+ impl<T> VariableOutputReset for RtVariableCoreWrapper<T>
+ where
+     T: VariableOutputCore + UpdateCore + Reset,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     fn finalize_variable_reset(&mut self, out: &mut [u8]) -> Result<(), InvalidBufferSize> {
+         self.finalize_dirty(out)?;
+@@ -136,8 +120,6 @@
+ impl<T> fmt::Debug for RtVariableCoreWrapper<T>
+ where
+     T: VariableOutputCore + UpdateCore + AlgorithmName,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
+         T::write_alg_name(f)?;
+@@ -150,8 +132,6 @@
+ impl<T> std::io::Write for RtVariableCoreWrapper<T>
+ where
+     T: VariableOutputCore + UpdateCore,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+--- a/src/core_api/wrapper.rs
++++ b/src/core_api/wrapper.rs
+@@ -24,8 +24,6 @@
+ pub struct CoreWrapper<T>
+ where
+     T: BufferKindUser,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     core: T,
+     buffer: BlockBuffer<T::BlockSize, T::BufferKind>,
+@@ -34,8 +32,6 @@
+ impl<T> HashMarker for CoreWrapper<T>
+ where
+     T: BufferKindUser + HashMarker,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+ }
+ 
+@@ -44,8 +40,6 @@
+ impl<T> MacMarker for CoreWrapper<T>
+ where
+     T: BufferKindUser + MacMarker,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+ }
+ 
+@@ -53,8 +47,6 @@
+ impl<T> BlockSizeUser for CoreWrapper<T>
+ where
+     T: BufferKindUser + HashMarker,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     type BlockSize = T::BlockSize;
+ }
+@@ -62,8 +54,6 @@
+ impl<T> CoreWrapper<T>
+ where
+     T: BufferKindUser,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     /// Create new wrapper from `core`.
+     #[inline]
+@@ -83,8 +73,6 @@
+ impl<T> KeySizeUser for CoreWrapper<T>
+ where
+     T: BufferKindUser + KeySizeUser,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     type KeySize = T::KeySize;
+ }
+@@ -92,8 +80,6 @@
+ impl<T> KeyInit for CoreWrapper<T>
+ where
+     T: BufferKindUser + KeyInit,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn new(key: &Key<Self>) -> Self {
+@@ -115,8 +101,6 @@
+ impl<T> fmt::Debug for CoreWrapper<T>
+ where
+     T: BufferKindUser + AlgorithmName,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
+@@ -128,8 +112,6 @@
+ impl<T> Reset for CoreWrapper<T>
+ where
+     T: BufferKindUser + Reset,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn reset(&mut self) {
+@@ -141,8 +123,6 @@
+ impl<T> Update for CoreWrapper<T>
+ where
+     T: BufferKindUser + UpdateCore,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn update(&mut self, input: &[u8]) {
+@@ -154,88 +134,43 @@
+ impl<T> OutputSizeUser for CoreWrapper<T>
+ where
+     T: BufferKindUser + OutputSizeUser,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     type OutputSize = T::OutputSize;
+ }
+ 
+ impl<T> FixedOutput for CoreWrapper<T>
+ where
+-    T: FixedOutputCore,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
++    T: FixedOutputCore + BufferKindUser + UpdateCore + OutputSizeUser,
+ {
+     #[inline]
+     fn finalize_into(mut self, out: &mut Output<Self>) {
+         let Self { core, buffer } = &mut self;
+-        core.finalize_fixed_core(buffer, out);
++        FixedOutputCore::finalize_fixed_core(core, buffer, out);
+     }
+ }
+ 
+ impl<T> FixedOutputReset for CoreWrapper<T>
+ where
+     T: FixedOutputCore + Reset,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn finalize_into_reset(&mut self, out: &mut Output<Self>) {
+         let Self { core, buffer } = self;
+-        core.finalize_fixed_core(buffer, out);
++        FixedOutputCore::finalize_fixed_core(core, buffer, out);
+         core.reset();
+         buffer.reset();
+     }
+ }
+ 
+-impl<T> ExtendableOutput for CoreWrapper<T>
+-where
+-    T: ExtendableOutputCore,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+-    <T::ReaderCore as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<T::ReaderCore as BlockSizeUser>::BlockSize, U256>: NonZero,
+-{
+-    type Reader = XofReaderCoreWrapper<T::ReaderCore>;
+ 
+-    #[inline]
+-    fn finalize_xof(self) -> Self::Reader {
+-        let (mut core, mut buffer) = self.decompose();
+-        let core = core.finalize_xof_core(&mut buffer);
+-        let buffer = Default::default();
+-        Self::Reader { core, buffer }
+-    }
+-}
+ 
+-impl<T> ExtendableOutputReset for CoreWrapper<T>
+-where
+-    T: ExtendableOutputCore + Reset,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+-    <T::ReaderCore as BlockSizeUser>::BlockSize: IsLess<U256>,
+-    Le<<T::ReaderCore as BlockSizeUser>::BlockSize, U256>: NonZero,
+-{
+-    #[inline]
+-    fn finalize_xof_reset(&mut self) -> Self::Reader {
+-        let Self { core, buffer } = self;
+-        let reader_core = core.finalize_xof_core(buffer);
+-        core.reset();
+-        buffer.reset();
+-        let buffer = Default::default();
+-        Self::Reader {
+-            core: reader_core,
+-            buffer,
+-        }
+-    }
+-}
++
+ 
+ #[cfg(feature = "oid")]
+ #[cfg_attr(docsrs, doc(cfg(feature = "oid")))]
+ impl<T> AssociatedOid for CoreWrapper<T>
+ where
+     T: BufferKindUser + AssociatedOid,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     const OID: ObjectIdentifier = T::OID;
+ }
+@@ -245,8 +180,6 @@
+ impl<T> std::io::Write for CoreWrapper<T>
+ where
+     T: BufferKindUser + UpdateCore,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+@@ -275,16 +208,12 @@
+ impl<T> sealed::Sealed for CoreWrapper<T>
+ where
+     T: BufferKindUser,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+ }
+ 
+ impl<T> CoreProxy for CoreWrapper<T>
+ where
+     T: BufferKindUser,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     type Core = T;
+ }
+--- a/src/core_api/xof_reader.rs
++++ b/src/core_api/xof_reader.rs
+@@ -11,8 +11,6 @@
+ pub struct XofReaderCoreWrapper<T>
+ where
+     T: XofReaderCore,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     pub(super) core: T,
+     pub(super) buffer: EagerBuffer<T::BlockSize>,
+@@ -21,8 +19,6 @@
+ impl<T> fmt::Debug for XofReaderCoreWrapper<T>
+ where
+     T: XofReaderCore + AlgorithmName,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
+         T::write_alg_name(f)?;
+@@ -33,8 +29,6 @@
+ impl<T> XofReader for XofReaderCoreWrapper<T>
+ where
+     T: XofReaderCore,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn read(&mut self, buffer: &mut [u8]) {
+@@ -52,8 +46,6 @@
+ impl<T> std::io::Read for XofReaderCoreWrapper<T>
+ where
+     T: XofReaderCore,
+-    T::BlockSize: IsLess<U256>,
+-    Le<T::BlockSize, U256>: NonZero,
+ {
+     #[inline]
+     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+--- a/src/core_api.rs
++++ b/src/core_api.rs
+@@ -14,12 +14,12 @@
+ };
+ 
+ mod ct_variable;
+-mod rt_variable;
++
+ mod wrapper;
+ mod xof_reader;
+ 
+ pub use ct_variable::CtVariableCoreWrapper;
+-pub use rt_variable::RtVariableCoreWrapper;
++
+ pub use wrapper::{CoreProxy, CoreWrapper};
+ pub use xof_reader::XofReaderCoreWrapper;
+ 
+@@ -41,9 +41,6 @@
+ 
+ /// Core trait for hash functions with fixed output size.
+ pub trait FixedOutputCore: UpdateCore + BufferKindUser + OutputSizeUser
+-where
+-    Self::BlockSize: IsLess<U256>,
+-    Le<Self::BlockSize, U256>: NonZero,
+ {
+     /// Finalize state using remaining data stored in the provided block buffer,
+     /// write result into provided array and leave `self` in a dirty state.
+@@ -52,9 +49,6 @@
+ 
+ /// Core trait for hash functions with extendable (XOF) output size.
+ pub trait ExtendableOutputCore: UpdateCore + BufferKindUser
+-where
+-    Self::BlockSize: IsLess<U256>,
+-    Le<Self::BlockSize, U256>: NonZero,
+ {
+     /// XOF reader core state.
+     type ReaderCore: XofReaderCore;
+@@ -82,9 +76,6 @@
+ /// [`new`]: VariableOutputCore::new
+ /// [`TRUNC_SIDE`]: VariableOutputCore::TRUNC_SIDE
+ pub trait VariableOutputCore: UpdateCore + OutputSizeUser + BufferKindUser + Sized
+-where
+-    Self::BlockSize: IsLess<U256>,
+-    Le<Self::BlockSize, U256>: NonZero,
+ {
+     /// Side which should be used in a truncated result.
+     const TRUNC_SIDE: TruncSide;
+--- a/src/digest.rs
++++ b/src/digest.rs
+@@ -66,7 +66,7 @@
+         Self: Default + Sized,
+     {
+         let mut h = Self::default();
+-        h.update(data.as_ref());
++        Update::update(&mut h, data.as_ref());
+         h
+     }
+ 
+@@ -123,7 +123,7 @@
+     #[inline]
+     fn digest(data: impl AsRef<[u8]>) -> Output<Self> {
+         let mut hasher = Self::default();
+-        hasher.update(data.as_ref());
++        Update::update(&mut hasher, data.as_ref());
+         hasher.finalize()
+     }
+ }
+--- a/src/mac.rs
++++ b/src/mac.rs
+@@ -167,7 +167,7 @@
+     #[inline]
+     fn verify_slice(self, tag: &[u8]) -> Result<(), MacError> {
+         let n = tag.len();
+-        if n != Self::OutputSize::USIZE {
++        if n != Self::OutputSize::USIZE() {
+             return Err(MacError);
+         }
+         let choice = self.finalize_fixed().ct_eq(tag);
+@@ -184,7 +184,7 @@
+         Self: FixedOutputReset,
+     {
+         let n = tag.len();
+-        if n != Self::OutputSize::USIZE {
++        if n != Self::OutputSize::USIZE() {
+             return Err(MacError);
+         }
+         let choice = self.finalize_fixed_reset().ct_eq(tag);
+@@ -197,7 +197,7 @@
+ 
+     fn verify_truncated_left(self, tag: &[u8]) -> Result<(), MacError> {
+         let n = tag.len();
+-        if n == 0 || n > Self::OutputSize::USIZE {
++        if n == 0 || n > Self::OutputSize::USIZE() {
+             return Err(MacError);
+         }
+         let choice = self.finalize_fixed()[..n].ct_eq(tag);
+@@ -211,10 +211,10 @@
+ 
+     fn verify_truncated_right(self, tag: &[u8]) -> Result<(), MacError> {
+         let n = tag.len();
+-        if n == 0 || n > Self::OutputSize::USIZE {
++        if n == 0 || n > Self::OutputSize::USIZE() {
+             return Err(MacError);
+         }
+-        let m = Self::OutputSize::USIZE - n;
++        let m = Self::OutputSize::USIZE() - n;
+         let choice = self.finalize_fixed()[m..].ct_eq(tag);
+ 
+         if choice.into() {

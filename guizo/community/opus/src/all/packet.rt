@@ -1,0 +1,202 @@
+pub const OPUS_SAMPLE_RATE: u32 = 48000;
+pub const OPUS_MAX_PACKET_SAMPLES: u32 = 5760;
+
+#[derive(Drop, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpusMode {
+    Silk,
+    Hybrid,
+    Celt,
+}
+
+#[derive(Drop, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpusBandwidth {
+    Narrow,
+    Medium,
+    Wide,
+    SuperWide,
+    Full,
+}
+
+pub fn opus_packet_mode(packet: &[u8]) -> Option<OpusMode> {
+    if packet.is_empty() {
+        return None;
+    }
+    let config = packet[0] >> 3;
+    if config < 12 {
+        return Some(OpusMode::Silk);
+    }
+    if config < 16 {
+        return Some(OpusMode::Hybrid);
+    }
+    Some(OpusMode::Celt)
+}
+
+pub fn opus_packet_bandwidth(packet: &[u8]) -> Option<OpusBandwidth> {
+    if packet.is_empty() {
+        return None;
+    }
+    let config = packet[0] >> 3;
+    if config < 4 {
+        return Some(OpusBandwidth::Narrow);
+    }
+    if config < 8 {
+        return Some(OpusBandwidth::Medium);
+    }
+    if config < 12 {
+        return Some(OpusBandwidth::Wide);
+    }
+    if config < 14 {
+        return Some(OpusBandwidth::SuperWide);
+    }
+    if config < 16 {
+        return Some(OpusBandwidth::Full);
+    }
+    if config < 20 {
+        return Some(OpusBandwidth::Narrow);
+    }
+    if config < 24 {
+        return Some(OpusBandwidth::Wide);
+    }
+    if config < 28 {
+        return Some(OpusBandwidth::SuperWide);
+    }
+    Some(OpusBandwidth::Full)
+}
+
+pub fn opus_packet_is_stereo(packet: &[u8]) -> Option<bool> {
+    if packet.is_empty() {
+        return None;
+    }
+    Some((packet[0] & 0x04) != 0)
+}
+
+pub fn opus_packet_frame_samples(packet: &[u8]) -> Option<u32> {
+    if packet.is_empty() {
+        return None;
+    }
+    let config = packet[0] >> 3;
+    let step = (config & 3) as u32;
+    if config < 12 {
+        if step == 0 {
+            return Some(480);
+        }
+        if step == 1 {
+            return Some(960);
+        }
+        if step == 2 {
+            return Some(1920);
+        }
+        return Some(2880);
+    }
+    if config < 16 {
+        if (config & 1) == 0 {
+            return Some(480);
+        }
+        return Some(960);
+    }
+    Some(120 << step)
+}
+
+pub fn opus_packet_frame_count(packet: &[u8]) -> Option<u32> {
+    if packet.is_empty() {
+        return None;
+    }
+    let code = packet[0] & 3;
+    if code == 0 {
+        return Some(1);
+    }
+    if code == 1 || code == 2 {
+        return Some(2);
+    }
+    if packet.len() < 2 {
+        return None;
+    }
+    let count = (packet[1] & 0x3f) as u32;
+    if count == 0 {
+        return None;
+    }
+    Some(count)
+}
+
+pub fn opus_packet_samples(packet: &[u8]) -> Option<u32> {
+    let frame = match opus_packet_frame_samples(packet) {
+        Some(value) => value,
+        None => return None,
+    };
+    let count = match opus_packet_frame_count(packet) {
+        Some(value) => value,
+        None => return None,
+    };
+    let total = frame * count;
+    if total > OPUS_MAX_PACKET_SAMPLES {
+        return None;
+    }
+    Some(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        opus_packet_bandwidth, opus_packet_frame_count, opus_packet_frame_samples,
+        opus_packet_is_stereo, opus_packet_mode, opus_packet_samples, OpusBandwidth, OpusMode,
+    };
+
+    #[test]
+    fn toc_gives_the_frame_size_of_every_configuration() {
+        let expected: &[u32] = &[
+            480, 960, 1920, 2880, 480, 960, 1920, 2880, 480, 960, 1920, 2880, 480, 960, 480, 960,
+            120, 240, 480, 960, 120, 240, 480, 960, 120, 240, 480, 960, 120, 240, 480, 960,
+        ];
+        let mut config: usize = 0;
+        while config < 32 {
+            let packet = [(config as u8) << 3];
+            assert_eq!(opus_packet_frame_samples(&packet), Some(expected[config]));
+            config += 1;
+        }
+    }
+
+    #[test]
+    fn toc_gives_mode_bandwidth_and_channels() {
+        assert_eq!(opus_packet_mode(&[0x08]), Some(OpusMode::Silk));
+        assert_eq!(opus_packet_mode(&[0x78]), Some(OpusMode::Hybrid));
+        assert_eq!(opus_packet_mode(&[0xfc]), Some(OpusMode::Celt));
+        assert_eq!(opus_packet_bandwidth(&[0x08]), Some(OpusBandwidth::Narrow));
+        assert_eq!(opus_packet_bandwidth(&[0x28]), Some(OpusBandwidth::Medium));
+        assert_eq!(opus_packet_bandwidth(&[0x48]), Some(OpusBandwidth::Wide));
+        assert_eq!(opus_packet_bandwidth(&[0x60]), Some(OpusBandwidth::SuperWide));
+        assert_eq!(opus_packet_bandwidth(&[0x78]), Some(OpusBandwidth::Full));
+        assert_eq!(opus_packet_bandwidth(&[0x80]), Some(OpusBandwidth::Narrow));
+        assert_eq!(opus_packet_bandwidth(&[0xa0]), Some(OpusBandwidth::Wide));
+        assert_eq!(opus_packet_bandwidth(&[0xc0]), Some(OpusBandwidth::SuperWide));
+        assert_eq!(opus_packet_bandwidth(&[0xfc]), Some(OpusBandwidth::Full));
+        assert_eq!(opus_packet_is_stereo(&[0xfc]), Some(true));
+        assert_eq!(opus_packet_is_stereo(&[0xf8]), Some(false));
+        assert_eq!(opus_packet_mode(&[]), None);
+        assert_eq!(opus_packet_is_stereo(&[]), None);
+    }
+
+    #[test]
+    fn frame_count_follows_the_code() {
+        assert_eq!(opus_packet_frame_count(&[0xf8]), Some(1));
+        assert_eq!(opus_packet_frame_count(&[0xf9]), Some(2));
+        assert_eq!(opus_packet_frame_count(&[0xfa]), Some(2));
+        assert_eq!(opus_packet_frame_count(&[0xfb, 0x03]), Some(3));
+        assert_eq!(opus_packet_frame_count(&[0xfb, 0xc5]), Some(5));
+        assert_eq!(opus_packet_frame_count(&[0xfb]), None);
+        assert_eq!(opus_packet_frame_count(&[0xfb, 0x80]), None);
+        assert_eq!(opus_packet_frame_count(&[]), None);
+    }
+
+    #[test]
+    fn samples_multiply_frames_and_reject_more_than_120_ms() {
+        assert_eq!(opus_packet_samples(&[0xf8]), Some(960));
+        assert_eq!(opus_packet_samples(&[0xf9]), Some(1920));
+        assert_eq!(opus_packet_samples(&[0xfb, 0x06]), Some(5760));
+        assert_eq!(opus_packet_samples(&[0xfb, 0x07]), None);
+        assert_eq!(opus_packet_samples(&[0x18]), Some(2880));
+        assert_eq!(opus_packet_samples(&[0x19]), Some(5760));
+        assert_eq!(opus_packet_samples(&[0x1b, 0x03]), None);
+        assert_eq!(opus_packet_samples(&[0x80]), Some(120));
+        assert_eq!(opus_packet_samples(&[]), None);
+    }
+}

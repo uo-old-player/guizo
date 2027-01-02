@@ -1,0 +1,78 @@
+-- What the predicates promise, over the unbounded integers. A reader has to trust this file.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.cocircle.types use CircleSide, Inside, NoCircle, On, Outside, Negative, Point, Positive, Sign, Zero
+from RattleIntegers.Integer use negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from std.Path use refl, ◌≡◌
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+pub mod Decimal
+pub from Decimal use fixed, scan
+-- What the private functions say of each other.
+pub mod Internal
+pub from Internal use Between, Opposite, Small, SmallDigits, SmallPlaces, five, number, whole
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+abbrev pub sign : ℤ → Sign
+sign (pos zero) = Zero
+sign (pos (suc _)) = Positive
+sign (negsuc _) = Negative
+
+-- Twice the signed area of the triangle a b c.
+abbrev pub cross : (a b c : Point) → ℤ
+cross a b c = (b.x -ℤ a.x) *ℤ (c.y -ℤ a.y) -ℤ (b.y -ℤ a.y) *ℤ (c.x -ℤ a.x)
+
+abbrev pub square_distance : (p q : Point) → ℤ
+square_distance p q = (q.x -ℤ p.x) *ℤ (q.x -ℤ p.x) +ℤ (q.y -ℤ p.y) *ℤ (q.y -ℤ p.y)
+
+-- The in-circle determinant, expanded along its column of squares.
+abbrev pub circle : (a b c d : Point) → ℤ
+circle a b c d =
+    square_distance d a *ℤ cross d b c
+    +ℤ square_distance d b *ℤ cross d c a
+    +ℤ square_distance d c *ℤ cross d a b
+
+-- p is a + (s/m)(b - a) for a fraction s/m from 0 to 1.
+abbrev pub OnSegment : (p a b : Point) → Type 0
+OnSegment p a b =
+    (m s : ℤ) × (pos 0 <ℤ m)
+    × (pos 0 ≤ℤ s)
+    × (s ≤ℤ m)
+    × (m *ℤ (p.x -ℤ a.x) ≡ s *ℤ (b.x -ℤ a.x))
+    × (m *ℤ (p.y -ℤ a.y) ≡ s *ℤ (b.y -ℤ a.y))
+
+-- a + (s/m)(b - a) and c + (t/m)(d - c) are one point, for fractions s/m and t/m from 0 to 1.
+abbrev pub SegmentsMeet : (a b c d : Point) → Type 0
+SegmentsMeet a b c d =
+    (m s t : ℤ) × (pos 0 <ℤ m)
+    × (pos 0 ≤ℤ s)
+    × (s ≤ℤ m)
+    × (pos 0 ≤ℤ t)
+    × (t ≤ℤ m)
+    × (m *ℤ a.x +ℤ s *ℤ (b.x -ℤ a.x) ≡ m *ℤ c.x +ℤ t *ℤ (d.x -ℤ c.x))
+    × (m *ℤ a.y +ℤ s *ℤ (b.y -ℤ a.y) ≡ m *ℤ c.y +ℤ t *ℤ (d.y -ℤ c.y))
+
+-- p is the mean of a, b and c for some weights that are not negative and not all zero.
+abbrev pub InTriangle : (p a b c : Point) → Type 0
+InTriangle p a b c =
+    (u v w : ℤ) × (pos 0 ≤ℤ u)
+    × (pos 0 ≤ℤ v)
+    × (pos 0 ≤ℤ w)
+    × (pos 0 <ℤ u +ℤ v +ℤ w)
+    × ((u +ℤ v +ℤ w) *ℤ p.x ≡ u *ℤ a.x +ℤ v *ℤ b.x +ℤ w *ℤ c.x)
+    × ((u +ℤ v +ℤ w) *ℤ p.y ≡ u *ℤ a.y +ℤ v *ℤ b.y +ℤ w *ℤ c.y)
+
+-- Three corners of a square with side two and the centre.
+centre-sign : sign (circle (record { x = pos 0; y = pos 0 }) (record { x = pos 2; y = pos 0 }) (record { x = pos 2; y = pos 2 }) (record { x = pos 1; y = pos 1 })) ≡ Positive
+centre-sign = refl
+
+-- A zero turn takes precedence even when the determinant is nonzero.
+abbrev pub side : Sign → Sign → CircleSide
+side Zero _ = NoCircle
+side Positive Zero = On
+side Negative Zero = On
+side Positive Positive = Inside
+side Negative Negative = Inside
+side Positive Negative = Outside
+side Negative Positive = Outside

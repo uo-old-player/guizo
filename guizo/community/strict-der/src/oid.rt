@@ -1,0 +1,28 @@
+//! Strict ASN.1 DER OBJECT IDENTIFIER validation (ITU-T X.690 §8.19).
+
+ghost { use Rattle.strict_der.specs.Oid as twin };
+ghost { from Rattle.strict_der.specs.Parser use option_map };
+
+/// Rejects empty OIDs, non-minimal leading `0x80` VLQ octets, and truncated arcs.
+pub fn is_canonical_oid(content: &[u8]) -> bool
+    ensures { result ≡ twin.is_canonical_oid content.now }
+{
+    if content.len() == 0 { return false; }
+
+    let mut in_arc = false;
+    'scan: for &b in content {
+        if !in_arc {
+            if b == 0x80 { return false; }
+            if b > 0x80 { in_arc = true; }
+        } else if b < 0x80 {
+            in_arc = false;
+        }
+    }
+    !in_arc
+}
+
+pub fn parse_oid_content<'a>(content: &'a [u8]) -> Option<&'a [u8]>
+    ensures { option_map (λ s. s.now) result ≡ twin.parse_oid_content content.now }
+{
+    if is_canonical_oid(content) { Some(content) } else { None }
+}

@@ -1,0 +1,47 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.decoder.crate.needs use put-returns-then-len-ge8-clause-bytes-goal, execute-loop-left-preserved-goal, execute-loop-left-preserved-2-goal, decode_using-loop-left-preserved-goal
+from native.List use lengths, take-take, take-append, drop, drop-drop, drop_left, take, take-add, take_left, take-length, take-append-drop
+from std.List use List, append_assoc, append-nil, ◌++◌
+from std.Path use ap, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, drop-drop, drop_left, take_left, take-length, take-append-drop, append_assoc, append-nil)
+
+pub execute-loop-left-preserved {𝓁} : execute-loop-left-preserved-goal {𝓁}
+execute-loop-left-preserved _ known =
+    let earlier = known.byte.ensures.step _ known.in_ok-byte.is in
+    let enough = known.apply-end.ensures.in_bounds _ known.in_ok-end.is in
+    (omega, omega, grind_qf)
+
+pub execute-loop-left-preserved-2 {𝓁} : execute-loop-left-preserved-2-goal {𝓁}
+execute-loop-left-preserved-2 _ known =
+    let earlier = known.byte.ensures.step _ known.in_ok-byte.is in
+    let enough = known.apply-end-2.ensures.in_bounds _ known.in_ok-end-2.is in
+    (omega, omega, grind_qf)
+
+pub decode_using-loop-left-preserved {𝓁} : decode_using-loop-left-preserved-goal {𝓁}
+decode_using-loop-left-preserved _ known =
+    let i = known.loop-left.written in
+    let j = known.in_ok-written.field-0 in
+    let before = known.loop-left.out in
+    let after = known.borrow-window-2.new in
+    let progress = known.window-written.ensures.progress j known.in_ok-written.is in
+    let tail = known.window-written.ensures.tail j known.in_ok-written.is in
+    let split = take-add i (j - i) after in
+    let same = ap (drop (j - i)) known.loop-left.invariant.2 in
+    (omega, omega, grind_qf (drop-drop (j - i) i before, drop-drop (j - i) i known.args.out.old), grind_qf)
+
+-- Reading the produced prefix trims both the speculative word and the
+-- original input to the number of bytes the instruction actually consumed.
+pub put-returns-then-len-ge8-clause-bytes {𝓁} : put-returns-then-len-ge8-clause-bytes-goal {𝓁}
+put-returns-then-len-ge8-clause-bytes known =
+    let i = known.args.end in
+    let n = known.args.n in
+    let before = known.args.out.old in
+    let xs = known.args.bytes.now in
+    let prefix = ap (take (i + n)) known.add.ensures.bytes in
+    grind (lengths, prefix, take-take (i + n) (i + 8) known.borrow-add.new,
+           take-append (i + n) (take i before) (take 8 xs),
+           take-take (i + n) i before, take-take n 8 xs)

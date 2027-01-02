@@ -1,0 +1,85 @@
+//! How long a frame of a film takes, from 1920 x 1080 pixels of raw RGB in memory to the text for 120 by 34 cells, in which
+//! nearly every cell has changed. Reading the film and writing the text are not in it.
+//!
+//! It prints medians of 300 frames, and nothing compares them: `bazel run //tests/speed`, on a machine with nothing else to do.
+
+#![dialect(Rust)]
+
+use raisedot::{Frame, Picture, PixelFormat, RawPixels, Rgb, Screen};
+use std::time::{Duration, Instant};
+
+const WIDTH: u16 = 1920;
+const HEIGHT: u16 = 1080;
+const ROUNDS: usize = 300;
+
+/// Steps of colour with noise on them, so that nearly every cell changes from one frame to the next.
+fn film_frame(seed: u32) -> Vec<u8> {
+    let mut noise = seed;
+    (0..3 * WIDTH as usize * HEIGHT as usize)
+        .map(|i| {
+            noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (((i / 97 + seed as usize * 13) % 256) as u8 / 2).wrapping_add((noise >> 25) as u8)
+        })
+        .collect()
+}
+
+fn from_stream(rgb: &[u8]) -> Picture {
+    RawPixels::new(rgb, WIDTH, HEIGHT, PixelFormat::Rgb).unwrap().fitted(240, 160)
+}
+
+/// The way without `RawPixels`: a fourth byte for each pixel, and a picture of the full size.
+fn from_copy(rgb: &[u8], rgba: &mut Vec<u8>) -> Picture {
+    rgba.clear();
+    for pixel in rgb.chunks_exact(3) {
+        rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
+    }
+    Picture::from_rgba(WIDTH, HEIGHT, rgba, Rgb::BLACK).unwrap().fitted(240, 160)
+}
+
+struct Times {
+    name: &'static str,
+    all: Vec<Duration>,
+}
+
+impl Times {
+    fn new(name: &'static str) -> Times {
+        Times { name, all: Vec::new() }
+    }
+
+    fn measure<T>(&mut self, work: impl FnOnce() -> T) -> T {
+        let start = Instant::now();
+        let made = work();
+        self.all.push(start.elapsed());
+        made
+    }
+
+    fn print(mut self) {
+        self.all.sort();
+        println!("{:>6} us  {}", self.all[self.all.len() / 2].as_micros(), self.name);
+    }
+}
+
+fn main() {
+    let film = [1, 2, 3].map(film_frame);
+    let mut rgba = Vec::new();
+    let (mut screen, mut other_screen) = (Screen::new(), Screen::new());
+    let mut whole = Times::new("a frame: RawPixels::fitted, Frame::blocks and Screen::show together");
+    let mut fitted = Times::new("RawPixels::fitted alone");
+    let mut copied = Times::new("the same picture by a copy as RGBA, Picture::from_rgba and Picture::fitted");
+    let mut blocks = Times::new("Frame::blocks alone");
+    let mut show = Times::new("Screen::show alone");
+
+    for round in 0..ROUNDS {
+        let rgb = &film[round % film.len()];
+        let text = whole.measure(|| screen.show(Frame::blocks(&from_stream(rgb))));
+
+        let picture = fitted.measure(|| from_stream(rgb));
+        let same = copied.measure(|| from_copy(rgb, &mut rgba));
+        assert!(picture.at(120, 60) == same.at(120, 60));
+        let frame = blocks.measure(|| Frame::blocks(&picture));
+        assert!(show.measure(|| other_screen.show(frame)) == text);
+    }
+    for times in [whole, fitted, copied, blocks, show] {
+        times.print();
+    }
+}

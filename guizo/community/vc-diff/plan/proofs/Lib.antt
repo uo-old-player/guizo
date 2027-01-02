@@ -1,0 +1,122 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Tiles
+from Rattle.plan.crate.needs use push-returns-clause-track-goal, execute-loop-left-preserved-goal, execute-loop-left-preserved-2-goal, scan-loop-left-preserved-goal, scan-loop-left-preserved-2-goal
+from Rattle.plan.crate.needs use compile-returns-in_err-window-clause-exact-goal, compile-loop-left-preserved-goal
+from Prim.Native.Nat use ℕ, ◌<◌, zero, suc, ◌+◌, ◌-◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.format.specs.Reader use Bytes
+from Rattle.format.specs.Instructions use run, copy_back
+from Rattle.plan.specs use Legal, Ready, Safe, Valid, emit, fold, render, bytes, windows
+from Rattle.plan.types use Part, Window
+from Tiles use at_tile, periodic, tile_length
+from native.Nat use mod-eq_of_lt
+from native.List use take-length, elements, get_or, drop, lengths, length, take
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌
+
+pub extra : (s xs : Bytes) (ps : List Part) (p : Part) →
+    fold s xs (ps ++ [ p ]) ≡ emit s (fold s xs ps) p
+extra s xs [] p = refl
+extra s xs (x ∷ ps) p = extra s (emit s xs x) ps p
+
+pub back_len : (n d : ℕ) (xs : Bytes) → length (copy_back n d xs) ≡ length xs + n
+back_len zero d xs = omega
+back_len (suc n) d xs = grind (lengths, back_len n d (xs ++ [ get_or xs (length xs - d) 0 ]))
+
+pub fill_len : (n b : ℕ) (xs : Bytes) → length (run n b xs) ≡ length xs + n
+fill_len zero b xs = omega
+fill_len (suc n) b xs = grind (lengths, fill_len n b (xs ++ [ b ]))
+
+pub append_window : (s prior : Bytes) (ws : List Window) (w : Window) →
+    windows s prior (ws ++ [ w ]) ≡ windows s prior ws ++ bytes s w
+append_window s prior [] w = refl
+append_window s prior (x ∷ ws) w = append_window s (prior ++ bytes s x) ws w
+
+pub ready_more : (s xs : Bytes) (ps : List Part) (p : Part) →
+    Ready s xs ps → Legal (length s) (length (fold s xs ps)) p → Ready s xs (ps ++ [ p ])
+ready_more s xs [] p before ok = (ok, refl)
+ready_more s xs (x ∷ ps) p before ok = (before.0, ready_more s (emit s xs x) ps p before.1 ok)
+
+pub safe_more : (s : Bytes) (ws : List Window) (w : Window) →
+    Safe s ws → Valid s w → Safe s (ws ++ [ w ])
+safe_more s [] w before ok = (ok, refl)
+safe_more s (x ∷ ws) w before ok = (before.0, safe_more s ws w before.1 ok)
+
+pub ruleset default_tactic = (ready_more, safe_more, with_elements, Tiles.short, Tiles.build, take-length, at_tile, periodic, tile_length, mod-eq_of_lt, append_window, extra, back_len, fill_len, append_assoc, append-nil)
+
+pub execute-loop-left-preserved {𝓁} : execute-loop-left-preserved-goal {𝓁}
+execute-loop-left-preserved ghosts known =
+    let earlier = known.byte.ensures.step _ known.in_ok-byte.is in
+    let enough = known.push-end.ensures.in_bounds _ known.in_ok-end.is in
+    let wrote = known.push-end.ensures.produced _ known.in_ok-end.is in
+    let track = known.push-end.ensures.track _ known.in_ok-end.is in
+    (omega, omega, wrote, track, known.push-end.ensures.safe _ known.in_ok-end.is, grind_qf)
+
+pub execute-loop-left-preserved-2 {𝓁} : execute-loop-left-preserved-2-goal {𝓁}
+execute-loop-left-preserved-2 ghosts known =
+    let earlier = known.byte.ensures.step _ known.in_ok-byte.is in
+    let enough = known.push-end-2.ensures.in_bounds _ known.in_ok-end-2.is in
+    let wrote = known.push-end-2.ensures.produced _ known.in_ok-end-2.is in
+    let track = known.push-end-2.ensures.track _ known.in_ok-end-2.is in
+    (omega, omega, wrote, track, known.push-end-2.ensures.safe _ known.in_ok-end-2.is, grind_qf)
+
+pub push-returns-clause-track {𝓁} : push-returns-clause-track-goal {𝓁}
+push-returns-clause-track ghosts known n ok =
+    let prev = known.requires.known in
+    elim known.match-op-2.branch [
+      | inl literal ↦
+          (grind (lengths, extra), λ i lt.
+              let inside : i < length literal.in_ok-literal.field-0.now = grind lengths in
+              grind (elements, lengths, extra, mod-eq_of_lt inside))
+      | inr (inl fill) ↦ (grind, λ i lt. absurd grind)
+      | inr (inr copy) ↦ elim copy.if-a-dictionary.branch [
+          | inl source ↦
+              (grind (lengths, extra), λ i lt. grind (elements, lengths, extra, prev.1 i (grind)))
+          | inr target ↦ elim target.after-if-start-start.branch [
+              | inl repeat ↦ (grind (lengths, extra, tile_length), λ i lt.
+                    grind (elements, lengths, extra, tile_length,
+                        at_tile known.args.last.old.literal.now known.if-fixed-eq0.n i grind))
+              | inr other ↦ (grind, λ i lt. absurd grind)
+            ]
+        ]
+    ]
+
+pub scan-loop-left-preserved {𝓁} : scan-loop-left-preserved-goal {𝓁}
+scan-loop-left-preserved ghosts known =
+    let earlier = known.byte.ensures.step _ known.in_ok-byte.is in
+    let enough = known.advance-end.ensures.in_bounds _ known.in_ok-end.is in
+    let prior = known.loop-left.invariant.2 in
+    let first = known.advance-end.ensures.step _ known.in_ok-end.is
+        _ prior.0 known.requires.source prior.1 in
+    (omega, omega, (_, first.0, grind_qf))
+
+pub scan-loop-left-preserved-2 {𝓁} : scan-loop-left-preserved-2-goal {𝓁}
+scan-loop-left-preserved-2 ghosts known =
+    let earlier = known.byte.ensures.step _ known.in_ok-byte.is in
+    let enough = known.advance-end-2.ensures.in_bounds _ known.in_ok-end-2.is in
+    let prior = known.loop-left.invariant.2 in
+    let first = known.advance-end.ensures.step _ known.in_ok-end.is
+        _ prior.0 known.requires.source prior.1 in
+    let second = known.advance-end-2.ensures.step _ known.in_ok-end-2.is
+        _ _ known.requires.source first.0 in
+    (omega, omega, (_, second.0, grind_qf))
+
+
+-- Instantiate the source-erased window result with the precise bytes
+-- produced by the already planned prefix, even on the error branch.
+pub compile-returns-in_err-window-clause-exact {𝓁} : compile-returns-in_err-window-clause-exact-goal {𝓁}
+compile-returns-in_err-window-clause-exact ghosts known =
+    let step = known.window.ensures.exact _ known.loop-left.invariant.2 in
+    grind_qf
+
+pub compile-loop-left-preserved {𝓁} : compile-loop-left-preserved-goal {𝓁}
+compile-loop-left-preserved ghosts known =
+    let step = known.window.ensures.exact _ known.loop-left.invariant.2 in
+    let w = known.in-Some.field-0 in
+    let progress = known.window.ensures.progress w grind_qf in
+    let valid = known.window.ensures.safe w grind_qf in
+    let next = append_window ghosts.src [] known.loop-left.plan w in
+    let safe = safe_more ghosts.src known.loop-left.plan w known.loop-left.invariant.3 valid in
+    (omega, omega, grind (lengths), grind_qf, grind_qf)

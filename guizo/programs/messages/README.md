@@ -18,10 +18,10 @@ It is EXPERIMENTAL, as everything here is. The messages are this project's own, 
 
 A stream has each message in a frame: its length in 4 bytes, the lowest first, and then as many bytes, at most 1,048,576. A line has one message as JSON.
 
-| Program | It reads | It writes |
-|---|---|---|
-| [`read_to_agent`](../read_to_agent/src/main.rt) and [`read_from_agent`](../read_from_agent/src/main.rt) | frames | a line for each frame. For a frame that is no message the line is `{"Malformed":{"frame":N,"bytes":LENGTH}}`, and the next frame is read all the same. If the input can't be cut, the last line is `{"Broken":{"at":OFFSET}}`. |
-| [`write_to_agent`](../write_to_agent/src/main.rt) and [`write_from_agent`](../write_from_agent/src/main.rt) | lines | a frame for each line that is a message. A line that is none gives no frame, and the next one is read all the same. |
+<!-- A list, because a table of these cells is wider than the page. Each item starts with: Program. -->
+
+- **[`read_to_agent`](../read_to_agent/src/main.rt) and [`read_from_agent`](../read_from_agent/src/main.rt)**<br>**It reads:** frames<br>**It writes:** a line for each frame. For a frame that is no message the line is `{"Malformed":{"frame":N,"bytes":LENGTH}}`, and the next frame is read all the same. If the input can't be cut, the last line is `{"Broken":{"at":OFFSET}}`.
+- **[`write_to_agent`](../write_to_agent/src/main.rt) and [`write_from_agent`](../write_from_agent/src/main.rt)**<br>**It reads:** lines<br>**It writes:** a frame for each line that is a message. A line that is none gives no frame, and the next one is read all the same.
 
 They exit with 0 if everything in the input was a message, with 2 if something was not, and with 1 if a read or a write failed.
 

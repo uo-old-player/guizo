@@ -1,0 +1,864 @@
+//! The only part of the solver that can call a formula unsatisfiable. It owns the clauses, and each of its
+//! methods keeps them sound whatever its caller does, so the search needs no proof. A call that makes no
+//! sense gives `None` or `false`.
+//!
+//! The idea is that of the LCF provers: theorems are an abstract type with sound operations.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod back;
+mod count;
+mod definition;
+mod eliminate;
+mod lines;
+mod literals;
+mod loading;
+mod memory;
+pub mod parity;
+mod reason;
+pub mod symmetry;
+mod watch;
+
+pub use back::Removed;
+use back::{rebuild, untrue_clause};
+use core::cell::Seen;
+use core::marker::Model;
+use count::{are_all, count_all, count_in, count_out};
+use definition::add_definition;
+use eliminate::{add_resolvents, save, take_away};
+use formula::clauses::Clauses;
+use lines::{Lines, tell_first, tell_fixed, tell_learned, tell_removed};
+pub use literals::negated;
+use literals::{LiteralSet, are_below, are_distinct, is_marked, is_refuted, open_all};
+use loading::move_back;
+use memory::{HEAD, MARK, SPARE, SPARE_NOTE, add, are_needed, clause_at};
+use parity::{Source, Sum, add_short, add_up};
+use reason::{defines, follows};
+use symmetry::{Leader, Symmetry, add_groups, choose};
+pub use watch::Watched;
+use watch::watch_other;
+
+ghost { from Rattle.kernel.specs.Back use AllBelow, Brings, Counted, Fixes, Ranged, Returns };
+ghost { from Rattle.kernel.specs.Loading use IsReady, before, room_of };
+ghost { from Rattle.formula.specs use Unsatisfiable, given_by, is_true, satisfies };
+ghost { from Rattle.formula.specs.Proof use begin };
+ghost { from Rattle.kernel.specs use Snapshot };
+ghost { from Rattle.kernel.specs.Proof use AreTold, Derived, Derives, IsRefuted, Knows, Leads, before_of };
+ghost { from native.List use get_or, set };
+
+/// Notes are below this.
+pub const NOTES: u32 = 0x8000;
+/// The formula needs the clauses with a note below this: a model of those can be turned into one of the original
+/// formula. The others are spare, and may go at any time.
+pub const NEEDED: u32 = 8;
+
+/// Contracts see it as a `State`, and most of them only promise that it still works on the same formula. The others
+/// also say when they succeed.
+#[derive(Drop)]
+pub struct Kernel {
+    /// The formula that the answers are about. Only the contracts refer to it.
+    original: Seen<Clauses>,
+    /// How many variables that formula has, and how many of its first clauses a model has to satisfy.
+    variables: u32,
+    required: usize,
+    /// So many of the first variables have the same values in the original formula's models and in ours.
+    shared: u32,
+    /// The clauses, one after the other: see `memory`. A removed one loses its mark.
+    memory: Vec<u32>,
+    /// The needed clauses that were removed although the others don't imply them: see `back`. Each comes after a
+    /// literal that may be made true if the clause is false, and before the number of all these literals.
+    removed: Vec<u32>,
+    /// By literal: how often the needed clauses have it, if `is_counted`.
+    counts: Vec<u32>,
+    is_counted: bool,
+    /// By literal: whether it is true in every model that we still look for.
+    is_fixed: Vec<bool>,
+    /// The literals of the clause that we are deriving, if we are.
+    opened: LiteralSet,
+    is_deriving: bool,
+    /// What a proof file says of the steps since it was last asked for, if one is wanted.
+    lines: Option<Lines>,
+    /// Each clause ends within the memory, and no other one starts inside it. So the caller may name any place, and we
+    /// see whether it is one of a clause.
+    ghost shaped: { specs.Shaped memory },
+    /// There is a mark for each literal, so a clause with known literals can always be opened.
+    ghost sized: { length opened ≡ length is_fixed },
+    /// The memory isn't larger than that, so each place fits into 32 bits.
+    ghost limited: { length memory ≤ specs.mark },
+    /// The clauses only have known literals, so each of them has its place in all lists by literal.
+    ghost within: { specs.Everywhere (specs.below (length is_fixed)) memory },
+    /// The shared variables are known ones, so a clause that has no others can be taken over from another kernel.
+    ghost bounded: { 2 * shared ≤ length is_fixed },
+    /// If the original formula has a model, so do our clauses, and one of theirs has the same values for the shared
+    /// variables. So if our clauses contradict each other, the formula has no model.
+    ghost sound: { specs.Keeps shared original.1 memory is_fixed },
+    /// There are two literals for each variable, not more than 2^31 in all, and the first ones are those of the
+    /// original formula. So its variables keep their numbers when others are added.
+    ghost ranged: { Ranged variables original.1 (length is_fixed) },
+    /// A model of the needed clauses, repaired with the removed ones from the last to the first, satisfies all clauses
+    /// that the original formula requires. So nothing that they say was lost.
+    ghost returns: { Returns (take required original.1) memory is_fixed removed },
+    /// There is a count for each literal.
+    ghost numbered: { length counts ≡ length is_fixed },
+    /// The counts are right, as long as `is_counted` says so. Eliminating a variable replaces all its clauses, and by
+    /// the counts we see whether the caller has named all of them.
+    ghost counted: { is_counted ≡ true → Counted counts memory },
+    /// While we derive a clause, the open literals are one that follows. So it may be added after any step.
+    ghost derived: { is_deriving ≡ true → Derived memory is_fixed opened },
+    /// If lines are wanted, whoever has read them has all our clauses, except maybe some that are always true. So a
+    /// checker accepts what we derive next.
+    ghost told: { AreTold lines memory is_fixed },
+}
+
+impl Model for Kernel {
+    ghost Value = { specs.State };
+    ghost Kernel = {
+        λ original variables required shared memory removed counts is_counted is_fixed opened is_deriving lines.
+          record {
+            problem = record {
+              variables = variables;
+              clauses = original.1;
+              required = required;
+              told_from = before_of lines;
+            };
+            memory = memory;
+            is_fixed = is_fixed;
+            is_open = opened;
+            is_deriving = is_deriving;
+          }
+    };
+}
+
+/// A memory that is full, and the clause that didn't fit. If the original formula alone needs all the room, that is an
+/// empty one.
+#[derive(Drop)]
+pub struct Full {
+    pub memory: Vec<u32>,
+    pub clause: Vec<u32>,
+}
+
+/// The original formula has no model. If a proof file is wanted, these lines end it.
+#[derive(Drop)]
+pub struct Refutation {
+    pub lines: Option<Vec<u8>>,
+}
+
+/// A formula for other kernels to start with.
+#[derive(Drop)]
+pub struct Poured {
+    pub variables: u32,
+    /// First those that a model has to satisfy.
+    pub clauses: Clauses,
+    pub required: usize,
+    /// The note of each clause.
+    pub notes: Vec<u32>,
+    pub removed: Removed,
+}
+
+impl Kernel {
+    /// Starts with these clauses, in the same order, and keeps them where they are in the computer's memory. A model
+    /// only has to satisfy the first `required` ones, and the others start as spare. It fails if the clauses alone need
+    /// all the room.
+    pub fn new(variables: u32, original: Clauses, required: usize) -> Result<Kernel, Full>
+        requires { variables ≤ 2 ^ 30 }
+        requires below { AllBelow (2 * variables) original }
+        ensures {
+            (it : _) → result ≡ Ok it
+              → it.problem
+                ≡ record { variables = variables; clauses = original; required = required; told_from = None }
+        }
+        ensures covered {
+            (it : _) → result ≡ Ok it
+              → Knows (begin original) (record { memory = it.memory; is_fixed = it.is_fixed })
+        }
+        ensures full { (it : _) → result ≡ Err it → specs.IsFull it.memory it.clause }
+        ensures needed { (it : _) → result ≡ Err it → specs.mark ≤ room_of original }
+    {
+        let literals = 2 * variables as usize;
+        let seen = Seen::of(&original);
+        let clauses = original.len();
+        let mut memory = original.into_words();
+        // One word ends each clause here, and in a kernel's memory it has two in front.
+        let words = memory.len() + clauses;
+        memory.reserve_exact(clauses);
+        memory.resize(words, 0);
+        if words >= MARK as usize {
+            return Err(Full { memory, clause: Vec::new() });
+        }
+        prove! { (before memory clauses ≡ original) × IsReady memory clauses };
+        move_back(&mut memory, clauses, required);
+        Ok(Kernel {
+            original: seen,
+            variables,
+            required,
+            shared: variables,
+            memory,
+            removed: Vec::new(),
+            counts: Vec::zeroed(literals),
+            is_counted: false,
+            is_fixed: Vec::zeroed(literals),
+            opened: LiteralSet::new(literals),
+            is_deriving: false,
+            lines: None,
+        })
+    }
+
+    /// From now on, every step is written down for a proof file. For now, `break_symmetries`, `add_parities` and
+    /// `accept` do nothing then.
+    pub fn tell(&mut self)
+        ensures rest { self.new.memory ≡ self.old.memory × self.new.is_fixed ≡ self.old.is_fixed }
+        ensures told {
+            self.new.problem
+              ≡ record self.old.problem {
+                  told_from = Some (record { memory = self.old.memory; is_fixed = self.old.is_fixed });
+                }
+        }
+    {
+        self.is_deriving = false;
+        self.lines = Some(Lines::after(&self.memory, &self.is_fixed));
+        tell_first(&mut self.lines, &self.memory, &mut self.opened);
+    }
+
+    pub fn is_told(&self) -> bool {
+        self.lines.is_some()
+    }
+
+    /// Hands out the lines since the last call, or since `tell`.
+    pub fn take_lines(&mut self) -> Option<Vec<u8>>
+        ensures rest { self.new.memory ≡ self.old.memory × self.new.is_fixed ≡ self.old.is_fixed }
+        ensures none { result ≡ None → (self.old.problem.told_from ≡ None) × (self.new.problem ≡ self.old.problem) }
+        ensures lines {
+            (it : _) → result ≡ Some it
+              → (before after : Snapshot) × (self.old.problem.told_from ≡ Some before)
+                × (self.new.problem ≡ record self.old.problem { told_from = Some after })
+                × Leads before it after
+        }
+    {
+        let lines = self.lines.take()?;
+        self.lines = Some(Lines::after(&self.memory, &self.is_fixed));
+        Some(lines.into_bytes())
+    }
+
+    /// It takes no time, and says what is true of every kernel.
+    #[inline]
+    pub fn facts(&self)
+        ensures { specs.IsKernel self.now }
+    {
+        // What is true of every kernel is only known to code that reads a field.
+        let _shared = self.shared;
+    }
+
+    /// How many literals there are: two for each variable, with those that were added.
+    #[inline]
+    pub fn literals(&self) -> usize
+        ensures { result ≡ length self.now.is_fixed }
+    {
+        self.is_fixed.len()
+    }
+
+    /// How many variables there are, with those that were added.
+    #[inline]
+    pub fn variables(&self) -> u32
+        ensures { result ≡ length self.now.is_fixed / 2 }
+    {
+        (self.is_fixed.len() / 2) as u32
+    }
+
+    /// Where the next clause will start.
+    pub fn end(&self) -> u32 {
+        if self.memory.len() < MARK as usize { self.memory.len() as u32 } else { MARK }
+    }
+
+    /// The place of the first clause from `next` on, which then moves past that clause. So a loop that starts with 0
+    /// goes through all clauses in order, also through those that it adds, and it may remove the clause that it is at.
+    pub fn next_clause(&self, next: &mut u32) -> Option<u32>
+        ensures { (it : _) → result ≡ Some it → specs.mark ≤ specs.word self.now.memory it }
+        ensures goes_on { (it : _) → result ≡ Some it → next.old ≤ it × it < next.new × next.new < 2 ^ 31 }
+    {
+        let mut at = *next as usize;
+        'gap: while at < self.memory.len() && self.memory[at] < MARK {
+            at += 1;
+        }
+        if at >= self.memory.len() {
+            return None;
+        }
+        let end = at + HEAD + (self.memory[at] - MARK) as usize;
+        if end >= MARK as usize {
+            return None;
+        }
+        *next = end as u32;
+        Some(at as u32)
+    }
+
+    /// The literals of a clause. Each is below 2^31.
+    #[inline]
+    pub fn clause(&self, at: u32) -> Option<&[u32]>
+        ensures { (it : _) → result ≡ Some it → specs.Small it.now }
+        ensures lies { (it : _) → result ≡ Some it → specs.ClauseAt self.now.memory at it.now }
+        ensures missing { result ≡ None → specs.word self.now.memory at < specs.mark }
+    {
+        clause_at(&self.memory, at)
+    }
+
+    /// The same for a place that has a clause for sure.
+    #[inline]
+    pub fn literals_of(&self, at: u32) -> &[u32]
+        requires { specs.mark ≤ specs.word self.now.memory at }
+        ensures { result.now ≡ specs.literals_at self.now.memory at }
+    {
+        let start = at as usize + HEAD;
+        &self.memory[start..start + (self.memory[at as usize] - MARK) as usize]
+    }
+
+    /// The search may keep a number below `NOTES` with each clause.
+    #[inline]
+    pub fn note(&self, at: u32) -> Option<u32> {
+        let index = at as usize;
+        if index >= self.memory.len() || self.memory[index] < MARK {
+            return None;
+        }
+        Some(self.memory[index + 1] >> 16)
+    }
+
+    /// This can turn a spare clause into a needed one, but not the other way round: then it gives `None`.
+    #[inline]
+    pub fn set_note(&mut self, at: u32, note: u32) -> Option<()>
+        ensures { self.new.problem ≡ self.old.problem }
+        ensures rest { self.new.is_fixed ≡ self.old.is_fixed × length self.new.memory ≡ length self.old.memory }
+        ensures remains { specs.Remains self.old.memory self.new.memory }
+        ensures derived { self.new.is_open ≡ self.old.is_open × self.new.is_deriving ≡ self.old.is_deriving }
+    {
+        let index = at as usize;
+        if index >= self.memory.len() || self.memory[index] < MARK || note >= NOTES {
+            return None;
+        }
+        if note < NEEDED {
+            self.is_counted = false;
+        } else if self.memory[index + 1] < SPARE {
+            return None;
+        }
+        self.memory[index + 1] = note << 16;
+        Some(())
+    }
+
+    #[inline]
+    pub fn is_fixed(&self, literal: u32) -> bool
+        ensures { result ≡ get_or self.now.is_fixed literal false }
+    {
+        is_marked(&self.is_fixed, literal)
+    }
+
+    /// Swaps two literals of a clause, if it has both places.
+    pub fn swap(&mut self, at: u32, one: usize, other: usize) -> Option<()>
+        ensures { self.new.problem ≡ self.old.problem }
+        ensures rest { self.new.is_fixed ≡ self.old.is_fixed × length self.new.memory ≡ length self.old.memory }
+        ensures remains { specs.Remains self.old.memory self.new.memory }
+        ensures derived { self.new.is_open ≡ self.old.is_open × self.new.is_deriving ≡ self.old.is_deriving }
+    {
+        let index = at as usize;
+        if index >= self.memory.len() || self.memory[index] < MARK {
+            return None;
+        }
+        let len = (self.memory[index] - MARK) as usize;
+        if one >= len || other >= len {
+            return None;
+        }
+        let start = index + HEAD;
+        self.memory[start..start + len].swap(one, other);
+        Some(())
+    }
+
+    /// Looks for a literal to watch instead of a false one, which has to be at place 0 or 1. The values are by
+    /// literal: 1 is true and 2 is false. `None` if it isn't at such a place, or a literal has no value there.
+    #[inline]
+    pub fn watch(&mut self, at: u32, gone: u32, values: &[u8]) -> Option<Watched>
+        ensures { self.new.problem ≡ self.old.problem }
+        ensures rest { self.new.is_fixed ≡ self.old.is_fixed × length self.new.memory ≡ length self.old.memory }
+        ensures remains { specs.Remains self.old.memory self.new.memory }
+        ensures derived { self.new.is_open ≡ self.old.is_open × self.new.is_deriving ≡ self.old.is_deriving }
+        ensures watched {
+            (it : _) → result ≡ Some it
+              → (specs.mark ≤ specs.word self.old.memory at)
+                × specs.IsWatched (specs.literals_at self.old.memory at) values.now gone it
+        }
+    {
+        let index = at as usize;
+        if index >= self.memory.len() || self.memory[index] < MARK || values.len() < self.is_fixed.len() {
+            return None;
+        }
+        let len = (self.memory[index] - MARK) as usize;
+        let start = index + HEAD;
+        let (second, clause) = self.memory[index + 1..start + len].split_at_mut(1);
+        watch_other(&mut second[0], clause, gone, values)
+    }
+
+    /// Removes a clause. If it is needed, it has to follow from the needed clauses at the places in `reason` and the
+    /// fixed literals: see `reason`. It needs none if one of its literals is fixed, or it has a literal and its
+    /// negation.
+    pub fn remove(&mut self, at: u32, reason: &[u32]) -> Option<()>
+        ensures { self.new.problem ≡ self.old.problem }
+        ensures rest { self.new.is_fixed ≡ self.old.is_fixed × length self.new.memory ≡ length self.old.memory }
+        ensures remains { specs.RemainsBut at self.old.memory self.new.memory }
+    {
+        let index = at as usize;
+        if index >= self.memory.len() || self.memory[index] < MARK {
+            return None;
+        }
+        self.is_deriving = false;
+        if self.memory[index + 1] < SPARE {
+            let is_fine = follows(&self.memory, &self.is_fixed, at, reason, &mut self.opened);
+            self.opened.clear();
+            if !is_fine {
+                return None;
+            }
+            if self.is_counted {
+                let end = index + HEAD + (self.memory[index] - MARK) as usize;
+                self.is_counted = count_out(&self.memory[index + HEAD..end], &mut self.counts);
+            }
+        }
+        if self.lines.is_some() {
+            let end = index + HEAD + (self.memory[index] - MARK) as usize;
+            tell_removed(&mut self.lines, &self.memory[index + HEAD..end], &mut self.opened);
+        }
+        self.memory[index] -= MARK;
+        Some(())
+    }
+
+    /// Counts how often the needed clauses have each literal, as `eliminate` needs it. This stays right until clauses
+    /// come from elsewhere than `learn` and `eliminate`, or a spare one becomes needed.
+    pub fn count(&mut self)
+        ensures { self.new.problem ≡ self.old.problem }
+    {
+        if self.is_counted {
+            return;
+        }
+        let mut counts = Vec::zeroed(self.is_fixed.len());
+        self.is_counted = count_all(&self.memory, &mut counts);
+        self.counts = counts;
+    }
+
+    /// Eliminates the literal's variable: adds all resolvents on it, and removes the needed clauses that have it.
+    /// `with` are the places of all those with the literal, and `against` of those with its negation, both in
+    /// ascending order. There should be fewer in `with`, since those are kept for `model`.
+    ///
+    /// The gate may be some of these clauses that define the variable: without it, not all of them can be true. Each
+    /// value of the literal `test` has to show that by unit propagation in the order of the gate. Then resolvents of
+    /// two clauses that aren't in the gate are left out, since the others imply them.
+    ///
+    /// `None` if these aren't all such clauses, or if there is no room. Then some resolvents may be there.
+    pub fn eliminate(&mut self, literal: u32, with: &[u32], against: &[u32], gate: &[u32], test: u32) -> Option<()>
+        ensures { self.new.problem ≡ self.old.problem }
+    {
+        self.is_deriving = false;
+        let negation = negated(literal);
+        let count = self.is_fixed.len();
+        if !self.is_counted || literal as usize >= count || negation as usize >= count {
+            return None;
+        }
+        if self.is_fixed[literal as usize]
+            || self.is_fixed[negation as usize]
+            || !are_all(&self.memory, with, literal, self.counts[literal as usize])
+            || !are_all(&self.memory, against, negation, self.counts[negation as usize])
+        {
+            return None;
+        }
+        let has_gate = gate.len() > 0
+            && are_needed(&self.memory, gate)
+            && defines(
+                &self.memory,
+                &self.is_fixed,
+                gate,
+                literal / 2,
+                test,
+                &mut self.opened,
+            );
+        self.opened.clear();
+        add_resolvents(
+            &mut self.memory,
+            &self.is_fixed,
+            &mut self.counts,
+            &mut self.is_counted,
+            &mut self.opened,
+            &mut self.lines,
+            with,
+            against,
+            literal,
+            gate,
+            has_gate,
+        )?;
+        save(&self.memory, with, literal, &mut self.removed);
+        // The variable gets this value unless one of those clauses needs the other.
+        self.removed.push(negation);
+        self.removed.push(1);
+        take_away(
+            &mut self.memory,
+            &mut self.counts,
+            &mut self.is_counted,
+            &mut self.opened,
+            &mut self.lines,
+            with,
+        );
+        take_away(
+            &mut self.memory,
+            &mut self.counts,
+            &mut self.is_counted,
+            &mut self.opened,
+            &mut self.lines,
+            against,
+        );
+        Some(())
+    }
+
+    /// Closes the gaps that removed clauses left. This moves the later clauses forward, and takes no other memory, as
+    /// in Kissat.
+    pub fn compact(&mut self)
+        ensures { self.new.problem ≡ self.old.problem }
+    {
+        self.is_deriving = false;
+        let memory = &mut self.memory;
+        let mut at = 0;
+        let mut to = 0;
+        'compact: while at < memory.len() {
+            let word = memory[at];
+            if word < MARK {
+                at += 1;
+                continue;
+            }
+            let end = at + HEAD + (word - MARK) as usize;
+            memory.copy_within(at..end, to);
+            memory[to + 1] = memory[to + 1] >> 16 << 16;
+            to += end - at;
+            at = end;
+        }
+        memory.truncate(to);
+        if to < memory.capacity() / 2 {
+            memory.shrink_to_fit();
+        }
+    }
+
+    /// Fixes a literal of a clause whose other literals are all fixed to false.
+    pub fn fix(&mut self, at: u32, literal: u32) -> Option<()>
+        ensures { self.new.problem ≡ self.old.problem }
+        ensures rest { self.new.memory ≡ self.old.memory }
+        ensures fixed {
+            specs.mark ≤ specs.word self.old.memory at → literal < length self.old.is_fixed
+              → specs.Refuted (specs.literals_at self.old.memory at) self.old.is_fixed (Some literal)
+              → self.new.is_fixed ≡ set self.old.is_fixed literal true
+        }
+    {
+        let clause = clause_at(&self.memory, at)?;
+        if literal as usize >= self.is_fixed.len() || !is_refuted(clause, &self.is_fixed, Some(literal)) {
+            return None;
+        }
+        if !self.is_fixed[literal as usize] {
+            tell_fixed(&mut self.lines, clause, literal);
+        }
+        self.is_fixed[literal as usize] = true;
+        Some(())
+    }
+
+    /// Whether all literals of the clause are fixed to false. Then the original formula has no model.
+    pub fn refutes(&self, at: u32) -> Option<Refutation>
+        ensures { (it : _) → result ≡ Some it → IsRefuted self.now.problem it.lines }
+        ensures complete {
+            specs.mark ≤ specs.word self.now.memory at
+              → specs.Refuted (specs.literals_at self.now.memory at) self.now.is_fixed None
+              → result ≢ None
+        }
+    {
+        let clause = clause_at(&self.memory, at)?;
+        if !is_refuted(clause, &self.is_fixed, None) {
+            return None;
+        }
+        Some(self.refutation())
+    }
+
+    /// Whether the literal and its negation are both fixed. Then the original formula has no model.
+    pub fn clashes(&self, literal: u32) -> Option<Refutation>
+        ensures { (it : _) → result ≡ Some it → IsRefuted self.now.problem it.lines }
+        ensures complete {
+            get_or self.now.is_fixed literal false ≡ true → get_or self.now.is_fixed (specs.negated literal) false ≡ true
+              → result ≢ None
+        }
+    {
+        if !self.is_fixed(literal) || !self.is_fixed(negated(literal)) {
+            return None;
+        }
+        Some(self.refutation())
+    }
+
+    fn refutation(&self) -> Refutation
+        requires { Derives self.now.memory self.now.is_fixed [] }
+        ensures { IsRefuted self.now.problem result.lines }
+    {
+        // As in `facts`.
+        let _shared = self.shared;
+        let lines = match &self.lines {
+            Some(lines) => Some(lines.ended()),
+            None => None,
+        };
+        Refutation { lines }
+    }
+
+    /// Starts deriving a clause from this one. Literals that are fixed to false are left out.
+    pub fn start(&mut self, at: u32) -> Option<()>
+        ensures { self.new.problem ≡ self.old.problem }
+        ensures rest { self.new.is_fixed ≡ self.old.is_fixed × self.new.memory ≡ self.old.memory }
+        ensures starts {
+            specs.mark ≤ specs.word self.old.memory at
+              → (result ≢ None) × (self.new.is_deriving ≡ true)
+                × specs.Starts (specs.literals_at self.old.memory at) self.old.is_fixed self.new.is_open
+        }
+    {
+        self.is_deriving = false;
+        let clause = clause_at(&self.memory, at)?;
+        prove! { specs.below (length self.old.is_fixed) clause.now ≡ true };
+        // Nothing is left here, unless an earlier derivation was given up.
+        self.opened.clear();
+        open_all(clause, &self.is_fixed, None, &mut self.opened)?;
+        self.is_deriving = true;
+        Some(())
+    }
+
+    /// Resolves the derived clause with this one, on a literal of this one whose negation is in the derived
+    /// clause.
+    pub fn resolve(&mut self, at: u32, literal: u32) -> Option<()>
+        ensures { self.new.problem ≡ self.old.problem }
+        ensures rest { self.new.is_fixed ≡ self.old.is_fixed × self.new.memory ≡ self.old.memory }
+        ensures resolves {
+            self.old.is_deriving ≡ true → specs.mark ≤ specs.word self.old.memory at
+              → specs.negated literal < length self.old.is_fixed
+              → (result ≢ None) × (self.new.is_deriving ≡ true)
+                × specs.Resolves (specs.literals_at self.old.memory at) literal self.old.is_fixed
+                    self.old.is_open self.new.is_open
+        }
+    {
+        let negation = negated(literal);
+        if !self.is_deriving || negation as usize >= self.is_fixed.len() {
+            return None;
+        }
+        self.is_deriving = false;
+        let clause = clause_at(&self.memory, at)?;
+        prove! { specs.below (length self.old.is_fixed) clause.now ≡ true };
+        self.opened.remove(negation);
+        open_all(clause, &self.is_fixed, Some(literal), &mut self.opened)?;
+        self.is_deriving = true;
+        Some(())
+    }
+
+    /// Adds a new variable that is true exactly if all these literals are, and gives its positive literal. From
+    /// the old end on there is a clause for each literal, which says that the variable implies it, and then one
+    /// that says that all together imply the variable. That one is spare, since the variable may as well be false.
+    /// `None` if there is no room, a literal is unknown, or two are of the same variable. Then some of this may be
+    /// there.
+    pub fn define(&mut self, literals: &[u32]) -> Option<u32>
+        ensures { self.new.problem ≡ self.old.problem }
+    {
+        self.is_deriving = false;
+        self.is_counted = false;
+        let count = self.is_fixed.len();
+        if count % 2 != 0
+            || count >= MARK as usize - 1
+            || !are_below(literals, count)
+            || !are_distinct(literals, &mut self.opened)
+        {
+            return None;
+        }
+        let positive = count as u32;
+        self.is_fixed.push(false);
+        self.is_fixed.push(false);
+        self.opened.add_variable();
+        self.counts.push(0);
+        self.counts.push(0);
+        add_definition(&mut self.memory, positive, literals, &mut self.opened, &mut self.lines)
+    }
+
+    /// Adds clauses that some model satisfies if there is one at all, but maybe not each: see `symmetry`. The
+    /// symmetries that stay for the most leaders have to come first.
+    pub fn break_symmetries(&mut self, symmetries: &[Symmetry], leaders: &[Leader])
+        ensures { self.new.problem ≡ self.old.problem }
+    {
+        self.is_deriving = false;
+        self.is_counted = false;
+        if self.lines.is_some() {
+            return;
+        }
+        self.shared = 0;
+        let groups = choose(&self.memory, &self.is_fixed, symmetries, leaders);
+        add_groups(&mut self.memory, &groups, self.is_fixed.len());
+    }
+
+    /// Adds up parity constraints, and adds a clause for each source or sum that has at most two literals: see
+    /// `parity`. `None` if one of them makes no sense or there is no room. Then it adds nothing.
+    pub fn add_parities(&mut self, sources: &[Source], sums: &[Sum]) -> Option<()>
+        ensures { self.new.problem ≡ self.old.problem }
+    {
+        self.is_deriving = false;
+        if self.lines.is_some() {
+            return None;
+        }
+        let rows = add_up(&self.memory, self.is_fixed.len(), sources, sums)?;
+        self.is_counted = false;
+        add_short(&mut self.memory, rows.all(), self.is_fixed.len());
+        Some(())
+    }
+
+    /// Whether the literal is in the derived clause.
+    pub fn is_open(&self, literal: u32) -> bool
+        ensures { result ≡ get_or self.now.is_open literal false }
+    {
+        self.opened.has(literal)
+    }
+
+    /// Adds the derived clause, and gives its place. If there is no room, or none is derived, it gives back what is
+    /// there of the clause.
+    pub fn learn(&mut self, note: u32) -> Result<u32, Vec<u32>>
+        ensures { self.new.problem ≡ self.old.problem }
+        ensures rest { self.new.is_fixed ≡ self.old.is_fixed }
+        ensures learned {
+            (it : _) → result ≡ Ok it
+              → (clause : List ℕ) × specs.Marks self.old.is_open clause
+                × specs.HasNew self.old.memory it clause self.new.memory
+        }
+        ensures full {
+            (it : _) → result ≡ Err it
+              → (self.new.memory ≡ self.old.memory)
+                × (self.old.is_deriving ≡ true → note < types.NOTES → specs.IsFull self.old.memory it)
+        }
+    {
+        let clause = self.opened.take();
+        if !self.is_deriving {
+            return Err(clause);
+        }
+        self.is_deriving = false;
+        let Some(place) = add(&mut self.memory, &clause, note) else {
+            return Err(clause);
+        };
+        if note < NEEDED && self.is_counted {
+            self.is_counted = count_in(&clause, &mut self.counts);
+        }
+        if self.lines.is_some() {
+            tell_learned(&mut self.lines, &clause, &mut self.opened);
+        }
+        Ok(place)
+    }
+
+    /// The literals of a clause, if they are only on shared variables. Then other kernels may accept it.
+    pub fn share(&self, at: u32) -> Option<&[u32]>
+        ensures { (it : _) → result ≡ Some it → specs.Entails self.now.problem.clauses it.now }
+    {
+        let clause = clause_at(&self.memory, at)?;
+        if !are_below(clause, 2 * self.shared as usize) {
+            return None;
+        }
+        Some(clause)
+    }
+
+    /// Whether this literal is true in every model of the original formula.
+    pub fn is_shared(&self, literal: u32) -> bool
+        ensures { result ≡ true → specs.Entails self.now.problem.clauses [ literal ] }
+    {
+        let index = literal as usize;
+        index < 2 * self.shared as usize && index < self.is_fixed.len() && self.is_fixed[index]
+    }
+
+    /// Adds a clause of another kernel, and gives its place. `None` if it has variables that aren't shared, or
+    /// there is no room.
+    pub fn accept(&mut self, clause: &[u32], note: u32) -> Option<u32>
+        requires { specs.Entails self.old.problem.clauses clause.now }
+        ensures { self.new.problem ≡ self.old.problem }
+        ensures rest { self.new.is_fixed ≡ self.old.is_fixed }
+        ensures missing { result ≡ None → self.new.memory ≡ self.old.memory }
+        ensures accepted {
+            (it : _) → result ≡ Some it → specs.HasNew self.old.memory it clause.now self.new.memory
+        }
+    {
+        self.is_deriving = false;
+        if self.lines.is_some() || !are_below(clause, 2 * self.shared as usize) {
+            return None;
+        }
+        if note < NEEDED {
+            self.is_counted = false;
+        }
+        add(&mut self.memory, clause, note)
+    }
+
+    /// A model of the original formula, or of the clauses of it that are required, if these values make every needed
+    /// clause true. Otherwise it gives the place of one that isn't. They have to make every fixed literal true.
+    pub fn model(&self, mut values: Vec<bool>) -> Result<Vec<bool>, u32>
+        requires { 2 * length values ≡ length self.now.is_fixed }
+        requires fixed { Fixes (given_by values) self.now.is_fixed }
+        ensures untrue {
+            (it : _) → result ≡ Err it
+              → (specs.mark ≤ specs.word self.now.memory it)
+                × ((literal : ℕ) → specs.Contains literal (specs.literals_at self.now.memory it)
+                    → is_true (given_by values) literal ≡ false)
+        }
+        ensures {
+            (it : _) → result ≡ Ok it
+              → (length it ≡ self.now.problem.variables)
+                × (satisfies (given_by it) (take self.now.problem.required self.now.problem.clauses) ≡ true)
+        }
+    {
+        if let Some(at) = untrue_clause(&self.memory, &values) {
+            return Err(at);
+        }
+        rebuild(&self.removed, self.variables, &mut values);
+        Ok(values)
+    }
+
+    /// A formula for other kernels to start with: all needed clauses, one for each fixed literal, and the clauses at
+    /// these places, which a model doesn't have to satisfy. If it has no model, neither has the original formula.
+    /// Places without a clause are left out.
+    pub fn pour(self, places: &[u32]) -> Poured
+        ensures refutes { Unsatisfiable result.clauses → Unsatisfiable self.problem.clauses }
+        ensures returns { Brings result.variables result.clauses result.required result.removed self.problem }
+        ensures countable { result.variables ≤ 2 ^ 30 }
+        ensures below { AllBelow (2 * result.variables) result.clauses }
+    {
+        let mut clauses = Clauses::new();
+        let mut notes = Vec::new();
+        let mut at = 0;
+        'needed: while at < self.memory.len() {
+            let word = self.memory[at];
+            if word < MARK {
+                at += 1;
+                continue;
+            }
+            let end = at + HEAD + (word - MARK) as usize;
+            if self.memory[at + 1] < SPARE {
+                clauses.push(&self.memory[at + HEAD..end]);
+                notes.push(self.memory[at + 1] >> 16);
+            }
+            at = end;
+        }
+        let mut literal = 0;
+        'fixed: while literal < self.is_fixed.len() && literal < MARK as usize {
+            if self.is_fixed[literal] {
+                clauses.push(&[literal as u32]);
+                notes.push(0);
+            }
+            literal += 1;
+        }
+        let required = clauses.len();
+        for &place in places {
+            let Some(clause) = clause_at(&self.memory, place) else {
+                continue;
+            };
+            clauses.push(clause);
+            notes.push(self.note(place).unwrap_or(SPARE_NOTE));
+        }
+        let count = self.variables();
+        let Kernel { removed, variables, .. } = self;
+        Poured { variables: count, clauses, required, notes, removed: Removed { words: removed, variables } }
+    }
+
+    /// Hands out the memory, with a clause that didn't fit.
+    pub fn give_up(self, clause: Vec<u32>) -> Full
+        ensures { (result.memory ≡ self.memory) × (result.clause ≡ clause) }
+    {
+        let Kernel { memory, .. } = self;
+        Full { memory, clause }
+    }
+}

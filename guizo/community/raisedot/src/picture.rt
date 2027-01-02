@@ -1,0 +1,171 @@
+//! Pictures in memory: a rectangle of colours that can be read, painted and scaled.
+
+use crate::Rgb;
+use crate::light::{Span, average};
+use std::marker::Model;
+
+ghost { from Rattle.raisedot.specs.Frames use HoldsPixel, IsCropped, IsRuled, Paints, Pixels, even, fitted_size, pixel_at, pixels_of };
+
+/// Sizes are in pixels. The pixel (0, 0) is at the top left, and `y` grows down.
+#[derive(Drop)]
+pub struct Picture {
+    width: u16,
+    height: u16,
+    // Row by row.
+    pixels: Vec<Rgb>,
+    ghost sized: { length pixels ≡ width * height },
+}
+
+impl Model for Picture {
+    ghost Value = { Pixels };
+    ghost Picture = { λ width height pixels. pixels_of width height pixels };
+}
+
+impl Picture {
+    /// Aborts if the heap cannot hold three bytes for each pixel.
+    pub fn new(width: u16, height: u16, colour: Rgb) -> Picture
+        ensures { result ≡ even width height colour }
+    {
+        Picture { width, height, pixels: vec![colour; width as usize * height as usize] }
+    }
+
+    /// A picture of a rule: the colour of each pixel, computed from its `x` and `y`. A shader is such a rule.
+    pub fn from_fn<F: Fn(u16, u16) -> Rgb + Drop>(width: u16, height: u16, colour: F) -> Picture
+        requires { (x y : ℕ) → x < width → y < height → F-Fn.pre colour (x, y) }
+        ensures { IsRuled F-Fn.post colour width height result }
+    {
+        let mut picture = Picture::new(width, height, Rgb::BLACK);
+        for y in 0..height {
+            for x in 0..width {
+                picture.put(x as i32, y as i32, colour(x, y));
+            }
+        }
+        picture
+    }
+
+    /// Reads four bytes a pixel, row by row: red, green, blue and how opaque it is. What is not opaque shows `behind`.
+    /// `None` if there are too few bytes.
+    pub fn from_rgba(width: u16, height: u16, bytes: &[u8], behind: Rgb) -> Option<Picture> {
+        let count = width as usize * height as usize;
+        if bytes.len() < 4 * count {
+            return None;
+        }
+
+        let mut picture = Picture::new(width, height, behind);
+        for i in 0..count {
+            let opacity = bytes[4 * i + 3];
+            picture.pixels[i] = Rgb::new(bytes[4 * i], bytes[4 * i + 1], bytes[4 * i + 2]).over(behind, opacity);
+        }
+        Some(picture)
+    }
+
+    pub fn width(&self) -> i32
+        ensures { result ≡ pos self.now.width }
+        ensures fits { self.now.width < 2 ^ 16 }
+    {
+        self.width as i32
+    }
+
+    pub fn height(&self) -> i32
+        ensures { result ≡ pos self.now.height }
+        ensures fits { self.now.height < 2 ^ 16 }
+    {
+        self.height as i32
+    }
+
+    /// Off the picture it is black.
+    pub fn at(&self, x: i32, y: i32) -> Rgb
+        ensures { result ≡ pixel_at self.now x y }
+    {
+        match self.place(x, y) {
+            Some(index) => self.pixels[index],
+            None => Rgb::BLACK,
+        }
+    }
+
+    /// Off the picture it does nothing.
+    pub fn put(&mut self, x: i32, y: i32, colour: Rgb)
+        ensures { Paints x y colour self.old self.new }
+    {
+        if let Some(index) = self.place(x, y) {
+            self.pixels[index] = colour;
+        }
+    }
+
+    /// A part of the picture: `width` x `height` pixels from (`left`, `top`) on. What it has outside the picture is black.
+    pub fn cropped(&self, left: i32, top: i32, width: u16, height: u16) -> Picture
+        ensures { IsCropped self.now left top width height result }
+    {
+        let mut part = Picture::new(width, height, Rgb::BLACK);
+        for y in 0..height {
+            for x in 0..width {
+                let (from_x, from_y) = (left.saturating_add(x as i32), top.saturating_add(y as i32));
+                if from_x < self.width() && from_y < self.height() {
+                    part.put(x as i32, y as i32, self.at(from_x, from_y));
+                }
+            }
+        }
+        part
+    }
+
+    /// The picture in another size. A new pixel is the average light of what it covers, and a pixel that it covers in part
+    /// counts for that part.
+    pub fn scaled(&self, width: u16, height: u16) -> Picture
+        ensures { (result.width ≡ width) × (result.height ≡ height) }
+    {
+        let mut scaled = Picture::new(width, height, Rgb::BLACK);
+        for y in 0..height {
+            let down = Span::covered(y, height, self.height);
+            for x in 0..width {
+                let across = Span::covered(x, width, self.width);
+                scaled.put(x as i32, y as i32, self.light(&across, &down));
+            }
+        }
+        scaled
+    }
+
+    /// The picture as large as it can be, in its own shape, within `width` x `height`. A side that would come out below one
+    /// pixel is one. Without pixels here or there it is empty.
+    pub fn fitted(&self, width: u16, height: u16) -> Picture
+        ensures { (result.width, result.height) ≡ fitted_size self.now.width self.now.height width height }
+    {
+        let (width, height) = fitted_size(self.width, self.height, width, height);
+        self.scaled(width, height)
+    }
+
+    /// The average light from one pixel up to and without another. What lies off the picture does not count.
+    pub(crate) fn average(&self, start: (i32, i32), end: (i32, i32)) -> Rgb {
+        self.light(&Span::whole(start.0, end.0), &Span::whole(start.1, end.1))
+    }
+
+    fn light(&self, across: &Span, down: &Span) -> Rgb {
+        average(across, down, self.width, self.height, |x, y| self.at(x as i32, y as i32))
+    }
+
+    /// The pixel's index, if it is on the picture. The only place that clips a pixel.
+    fn place(&self, x: i32, y: i32) -> Option<usize>
+        ensures { HoldsPixel self.now x y result }
+    {
+        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+            return None;
+        }
+        Some(y as usize * self.width as usize + x as usize)
+    }
+}
+
+/// The largest size of this shape within `width` x `height`.
+pub(crate) fn fitted_size(own_width: u16, own_height: u16, width: u16, height: u16) -> (u16, u16)
+    ensures { result ≡ fitted_size own_width own_height width height }
+{
+    if own_width == 0 || own_height == 0 || width == 0 || height == 0 {
+        return (0, 0);
+    }
+
+    let across = own_width as u32 * height as u32;
+    let down = own_height as u32 * width as u32;
+    if across <= down {
+        ((across / own_height as u32).max(1) as u16, height)
+    } else {
+        (width, (down / own_width as u32).max(1) as u16)
+    }
+}

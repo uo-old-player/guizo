@@ -1,0 +1,42 @@
+from Prim.Native.Nat use zero, suc, ℕ, ◌%◌, ◌/◌, ◌+◌, ◌<◌
+from Rattle.format.specs.Code use lookup
+from Rattle.format.types use code-Op as Op
+from Rattle.instructions.types use table-TABLE as table
+from native.List use get_or, length
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+
+abbrev pub unpack : ℕ → Op × Op
+unpack r =
+    let a = Op.Add (r / 65536 % 256) in
+    let c = Op.Copy (r / 256 % 256) (r % 256) in
+    cond (eqb (r / 16777216) 0) (Op.Run, Op.Nop)
+      (cond (eqb (r / 16777216) 1) (a, Op.Nop)
+        (cond (eqb (r / 16777216) 2) (c, Op.Nop)
+          (cond (eqb (r / 16777216) 3) (a, c) (c, a))))
+
+-- Check every row by computation. The index lemma then applies to an arbitrary byte.
+abbrev rows : ℕ → List ℕ → List (Op × Op)
+rows start [] = []
+rows start (r ∷ rs) = unpack r ∷ rows (suc start) rs
+
+abbrev expected : ℕ → ℕ → List (Op × Op)
+expected start zero = []
+expected start (suc n) = lookup start ∷ expected (suc start) n
+
+matches : rows 0 table ≡ expected 0 256
+matches = refl
+
+at : (start n : ℕ) (xs : List ℕ) (i : ℕ) (d : ℕ)
+    → rows start xs ≡ expected start n → i < n → unpack (get_or xs i d) ≡ lookup (start + i)
+at start zero xs i d ok lt = absurd omega
+at start (suc n) [] i d ok lt = absurd cc
+at start (suc n) (x ∷ xs) zero d ok lt = grind
+at start (suc n) (x ∷ xs) (suc i) d ok lt =
+    grind (at (suc start) n xs i d (cc) (omega))
+
+pub correct : (i : ℕ) → i < 256 → unpack (get_or table i 0) ≡ lookup i
+correct i lt = grind (at 0 256 table i 0 matches lt)

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Modified by the Guizo project: correction 1458 of guizo/registry/corrections.toml.
+// Modified by the Guizo project: corrections 1458 and 1756 of guizo/registry/corrections.toml.
 
 //! What `omega` says when it proves nothing (spec §4.13, "`omega L`"), through the built binary, over the real
 //! libraries. What it proves stands in `lib/native/src/OmegaExamples.antt`, which is checked with its library.
@@ -44,7 +44,8 @@ fn run(command: &str, tag: &str, other: Option<&str>, text: &str) -> std::proces
         .join(format!("omega-{tag}-{test:?}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let at = |p: &str| root.join(p).display().to_string();
+    // (slashes: a backslash is no letter of a JSON string)
+    let at = |p: &str| root.join(p).display().to_string().replace('\\', "/");
     let project = format!(
         r#"{{ "name": "scratch", "src": ".", "native-extensions": ["nat"],
   "mounts": {{ "native": "{}", "std": "{}" }} }}"#,
@@ -1027,6 +1028,28 @@ fn a_division_by_zero_is_known() {
     let text = "from Prim.Native.Nat use ◌%◌\n\nt : (d : ℕ) → (d / 0 ≡ 0) × (d % 0 ≡ d) × (5 / 0 ≡ 0)\nt d = omega arith\n";
     let out = check("by-zero", text);
     assert!(out.contains("1 declaration(s) admitted"), "{out}");
+}
+
+/// Of numerals it is worked out, as any other operation is, so that a product of two such is no unknown.
+#[test]
+fn a_numeral_divided_by_zero_is_a_numeral() {
+    let text = "from Prim.Native.Nat use ◌%◌\n\n\
+                products : ((1 / 0) * (1 % 0) ≤ 0) × ((1 % 0) * (1 % 0) ≤ 1) × ((1 / 0) * (1 / 0) ≤ 0)\n\
+                products = omega arith\n\n\
+                nested : (7 % (3 / 0)) * ((2 + 3) % (4 - 4)) ≡ 35\nnested = omega arith\n\n\
+                long : (2 ^ 100 % 0) * (2 ^ 100 / 0 + 1) ≡ 2 ^ 100\nlong = omega arith\n\n\
+                unknown : (n m : ℕ) → n ≤ m → (5 / 0) * n + (3 % 0) * n ≤ 3 * m\nunknown n m h = omega arith\n";
+    let out = check("numerals-by-zero", text);
+    assert!(out.contains("4 declaration(s) admitted"), "{out}");
+    let out = check(
+        "false-by-zero",
+        "from Prim.Native.Nat use ◌%◌\n\nt : (3 % 0) * (2 % 0) ≤ 5\nt = omega arith\n",
+    );
+    assert!(
+        out.contains("0 declaration(s) admitted, 1 rejected"),
+        "{out}"
+    );
+    assert!(!out.contains("`3 % 0 * (2 % 0)` ="), "{out}");
 }
 
 /// Quotients and remainders come as equations, many in one goal.
@@ -3939,4 +3962,88 @@ fn no_rule_turns_an_inner_sum() {
 t : (P Q : ℕ → Type 0) (r : (a : ℕ) → a ≤ 3 → P a ⊎ Q a) (a : ℕ) → (2 ≤ a) ⊎ (P a ⊎ Q a)\nt P Q r a = omega (arith, r)\n";
     let said = check("inner-sum", text);
     assert!(said.contains("does not read"), "{said}");
+}
+
+/// `omega` reads `Prim.Native.Nat.compare` and Boolean comparison wrappers (`leb`, `ltb`, `eqb`, `not`) without listed lemmas.
+#[test]
+fn native_compare_and_boolean_comparisons() {
+    let text = "\
+from Prim.Native.Nat use compare, Ordering
+from std.Logic use ◌⊎◌, ◌↔◌
+from std.Bool use true, false, not
+from native.Bool use leb, ltb, eqb
+
+leb_true_iff : (m n : ℕ) → (leb m n ≡ true) ↔ (m ≤ n)
+leb_true_iff m n = omega arith
+
+leb_false_iff : (m n : ℕ) → (leb m n ≡ false) ↔ (n < m)
+leb_false_iff m n = omega arith
+
+ltb_true_iff : (m n : ℕ) → (ltb m n ≡ true) ↔ (m < n)
+ltb_true_iff m n = omega arith
+
+ltb_false_iff : (m n : ℕ) → (ltb m n ≡ false) ↔ (n ≤ m)
+ltb_false_iff m n = omega arith
+
+eqb_true_iff : (m n : ℕ) → (eqb m n ≡ true) ↔ (m ≡ n)
+eqb_true_iff m n = omega arith
+
+eqb_false_iff : (m n : ℕ) → (eqb m n ≡ false) ↔ (m ≢ n)
+eqb_false_iff m n = omega arith
+
+flipped_hyp : (m n : ℕ) → true ≡ leb m n → m ≤ n
+flipped_hyp m n h = omega arith
+
+flipped_goal : (m n : ℕ) → m ≤ n → true ≡ leb m n
+flipped_goal m n h = omega arith
+
+not_leb : (m n : ℕ) → (not (leb m n) ≡ true) ↔ (n < m)
+not_leb m n = omega arith
+
+not_eqb : (m n : ℕ) → (not (eqb m n) ≡ true) ↔ (m ≢ n)
+not_eqb m n = omega arith
+
+neg_hyp : (m n : ℕ) → ¬ (leb m n ≡ true) → n < m
+neg_hyp m n h = omega arith
+
+neg_goal : (m n : ℕ) → n < m → ¬ (leb m n ≡ true)
+neg_goal m n h = omega arith
+
+trans_chain : (a b c : ℕ) → leb a b ≡ true → ltb b c ≡ true → ltb a c ≡ true
+trans_chain a b c h1 h2 = omega arith
+
+disj_goal : (a b : ℕ) → (leb a b ≡ true) ⊎ (ltb b a ≡ true)
+disj_goal a b = omega arith
+
+disj_hyp : (a b : ℕ) → (leb a b ≡ true) ⊎ (ltb a b ≡ true) → leb a b ≡ true
+disj_hyp a b h = omega arith
+
+raw_lt : (a b : ℕ) → (compare a b ≡ Ordering.lt) ↔ (a < b)
+raw_lt a b = omega arith
+
+raw_eq : (a b : ℕ) → (compare a b ≡ Ordering.eq) ↔ (a ≡ b)
+raw_eq a b = omega arith
+
+raw_gt : (a b : ℕ) → (compare a b ≡ Ordering.gt) ↔ (b < a)
+raw_gt a b = omega arith
+";
+    let out = run("check", "compare-ok", None, text);
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad = "\
+from std.Bool use true, false
+from native.Bool use leb, ltb
+
+bad1 : (a b : ℕ) → leb a b ≡ true → a < b
+bad1 a b h = omega arith
+
+bad2 : (a b : ℕ) → ltb a b ≡ false → b < a
+bad2 a b h = omega arith
+";
+    let said = check("compare-bad", bad);
+    assert!(said.contains("2 rejected"), "{said}");
 }

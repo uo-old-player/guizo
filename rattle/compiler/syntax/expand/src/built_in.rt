@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Modified by the Guizo project: correction builtin-tail of guizo/registry/corrections.toml.
+// Modified by the Guizo project: correction builtin-tail of guizo/registry/corrections.toml, and `asm!`.
 
 //! What a rule writes if its body is `builtin # NAME MODULE`.
 //!
 //! The rule's matcher takes the input apart as usual, and `MODULE` is the path of the library's `fmt`.
 
+mod asm;
 mod debug;
 mod format;
 mod stringify;
@@ -68,6 +69,7 @@ impl<'a> BuiltIn<'a> {
         match self.name() {
             "compile_error" => return Err(Error::Requested),
             "stringify" => return stringify::write(&values(rule, matched, 0)),
+            "asm" => return asm::write(self, &values(rule, matched, 0), mark),
             _ => {}
         }
 
@@ -241,6 +243,20 @@ impl<'a> BuiltIn<'a> {
         }
         self.quote("#[", out)?;
         push_one("derived", origin, out)?;
+        self.quote("]", out)
+    }
+
+    /// `#[assembled = ".."]`, for the block of the function that an `asm!` becomes. As for `derived`, no source can
+    /// write it: its origin is that of the `$crate` of `core`.
+    fn mark_assembled(self, definition: &str, out: &mut TokenBuf) -> Result<(), Error> {
+        let origin = self.tokens.origin(self.body.open + 4);
+        if !matches!(origin, Origin::Crate(root) if root == base::ItemId::root("core")) {
+            return Err(Error::MalformedRules);
+        }
+        self.quote("#[", out)?;
+        push_one("assembled", origin, out)?;
+        self.quote("=", out)?;
+        push_string(definition, out)?;
         self.quote("]", out)
     }
 

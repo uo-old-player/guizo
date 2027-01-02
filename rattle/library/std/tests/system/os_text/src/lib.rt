@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see guizo/registry/policy/missing-proofs.toml.
 
 //! Callers that rely on what OS strings, the edits of paths and addresses promise.
 
@@ -51,6 +52,7 @@ pub fn is_blank(name: &Name) -> bool
 }
 
 pub fn same_variable(name: &Name) -> bool
+    requires { specs.env.IsFixed this-call.ends }
     ensures { result ≡ true }
 {
     env::var_os(name).is_some() || env::var(name).is_err()

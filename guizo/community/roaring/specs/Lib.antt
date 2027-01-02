@@ -1,0 +1,5 @@
+from RattleGenerated.Prelude use Bool, leb, ℕ
+
+-- Roaring sorted ArrayContainer cardinality threshold invariant: len <= 4096.
+abbrev pub valid_roaring_array_len : ℕ → Bool
+valid_roaring_array_len len = leb len 4096

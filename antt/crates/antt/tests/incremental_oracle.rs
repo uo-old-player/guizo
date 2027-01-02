@@ -1315,6 +1315,8 @@ impl Ws {
             .unwrap_or(p)
             .display()
             .to_string()
+            // (with `/` on every platform: `EDITS.jsonl` and the fixture's paths are written so)
+            .replace('\\', "/")
     }
 }
 

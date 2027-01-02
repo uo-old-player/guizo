@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Modified by the Guizo project: see guizo/registry/policy/kept-errors.toml.
 
 //! Streams of bytes, and reading and writing files by their descriptors. A system call may wait forever.
 //!
@@ -31,7 +32,7 @@ use core::result;
 use crate::intrinsics;
 use crate::os::linux;
 use vectored::lists;
-pub(crate) use error::{Message, described, message};
+pub(crate) use error::{Kept, Message, described, message};
 pub(crate) use output::write_whole;
 pub(crate) use read::{append_rest, append_rest_as_text, append_text, fill_by_reading};
 pub(crate) use seek::seek_descriptor;

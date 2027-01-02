@@ -1,0 +1,265 @@
+//! `strict_der`: Formally verified, non-malleable ASN.1 DER, RFC 3279 `ECDSA-Sig-Value`,
+//! and Bitcoin BIP-66 signature codec.
+//!
+//! Total (`#![total]`), panic-free, and machine-checked against `specs/` for canonical
+//! bijectivity and semantic non-malleability (ITU-T X.690 / RFC 3279 / ANSI X9.62 / BIP-66).
+
+#![total]
+#![targets("x86_64-linux")]
+
+pub mod bip66;
+pub mod der;
+pub mod ecdsa;
+pub mod length;
+pub mod oid;
+pub mod primitives;
+pub mod tlv;
+
+pub use bip66::{
+    BIP66_MAX_LEN, BIP66_MIN_LEN, Bip66Sig, check_bip66_signature_encoding, decode_bip66,
+    is_valid_bip66_encoding,
+};
+pub use der::{DEFAULT_MAX_DEPTH, DerValue, MAX_DER_DEPTH, decode_der, encode_der, try_encode_der};
+pub use ecdsa::{EcdsaSig, MAX_ECDSA_INT_LEN, decode_ecdsa};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// RFC 6979 §A.2.5 (P-256 / SHA-256 / "sample"): both 32-byte components have MSB set,
+    /// requiring a 0x00 sign byte (33 bytes each -> 72-byte DER SEQUENCE).
+    #[test]
+    fn rfc6979_p256_ecdsa_signature() {
+        let r_expected: [u8; 33] = [
+            0x00, 0xEF, 0xD4, 0x8B, 0x2A, 0xAC, 0xB6, 0xA8, 0xFD, 0x11, 0x40, 0xDD, 0x9C, 0xD4,
+            0x5E, 0x81, 0xD6, 0x9D, 0x2C, 0x87, 0x7B, 0x56, 0xAA, 0xF9, 0x91, 0xC3, 0x4D, 0x0E,
+            0xA8, 0x4E, 0xAF, 0x37, 0x16,
+        ];
+        let s_expected: [u8; 33] = [
+            0x00, 0xF7, 0xCB, 0x1C, 0x94, 0x2D, 0x65, 0x7C, 0x41, 0xD4, 0x36, 0xC7, 0xA1, 0xB6,
+            0xE2, 0x9F, 0x65, 0xF3, 0xE9, 0x00, 0xDB, 0xB9, 0xAF, 0xF4, 0x06, 0x4D, 0xC4, 0xAB,
+            0x2F, 0x84, 0x3A, 0xCD, 0xA8,
+        ];
+        let wire: [u8; 72] = [
+            0x30, 0x46,
+            0x02, 0x21,
+            0x00, 0xEF, 0xD4, 0x8B, 0x2A, 0xAC, 0xB6, 0xA8, 0xFD, 0x11, 0x40, 0xDD, 0x9C, 0xD4,
+            0x5E, 0x81, 0xD6, 0x9D, 0x2C, 0x87, 0x7B, 0x56, 0xAA, 0xF9, 0x91, 0xC3, 0x4D, 0x0E,
+            0xA8, 0x4E, 0xAF, 0x37, 0x16,
+            0x02, 0x21,
+            0x00, 0xF7, 0xCB, 0x1C, 0x94, 0x2D, 0x65, 0x7C, 0x41, 0xD4, 0x36, 0xC7, 0xA1, 0xB6,
+            0xE2, 0x9F, 0x65, 0xF3, 0xE9, 0x00, 0xDB, 0xB9, 0xAF, 0xF4, 0x06, 0x4D, 0xC4, 0xAB,
+            0x2F, 0x84, 0x3A, 0xCD, 0xA8,
+        ];
+
+        let Some(sig) = decode_ecdsa(&wire) else { abort() };
+        assert!(sig.r() == &r_expected);
+        assert!(sig.s() == &s_expected);
+        assert!(sig.r_unsigned_be() == &r_expected[1..]);
+        assert!(sig.s_unsigned_be() == &s_expected[1..]);
+
+        let Some(fresh) = EcdsaSig::new(&r_expected, &s_expected) else { abort() };
+        assert!(fresh.encode().as_slice() == &wire);
+
+        // Verified unsigned big-endian constructor directly accepts the raw 32-byte scalars.
+        let Some(from_be) = EcdsaSig::from_unsigned_be(&r_expected[1..], &s_expected[1..]) else {
+            abort()
+        };
+        assert!(from_be.r() == &r_expected);
+        assert!(from_be.s() == &s_expected);
+        assert!(from_be.encode().as_slice() == &wire);
+
+        // Leading-zero stripping, high-bit sign padding, and zero/empty rejection.
+        let Some(norm) = EcdsaSig::from_unsigned_be(&[0x00, 0x00, 0x7F], &[0x00, 0x00, 0x80]) else {
+            abort()
+        };
+        assert!(norm.r() == &[0x7F]);
+        assert!(norm.s() == &[0x00, 0x80]);
+        assert!(EcdsaSig::from_unsigned_be(&[0x00, 0x00], &[0x01]).is_none());
+        assert!(EcdsaSig::from_unsigned_be(&[0x01], &[]).is_none());
+    }
+
+    #[test]
+    fn ecdsa_short_31_byte_r_and_constructor_rejections() {
+        let r31: [u8; 31] = [
+            0x7F, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D,
+            0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B,
+            0x1C, 0x1D, 0x1E,
+        ];
+        let s32: [u8; 32] = [
+            0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB,
+            0xCD, 0xEF, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0x01, 0x23, 0x45, 0x67,
+            0x89, 0xAB, 0xCD, 0xEF,
+        ];
+        let Some(sig) = EcdsaSig::new(&r31, &s32) else { abort() };
+        let wire = sig.encode();
+        assert!(wire.len() == 69);
+        assert!(wire[0] == 0x30 && wire[1] == 0x43);
+        assert!(decode_ecdsa(&wire).is_some());
+
+        assert!(EcdsaSig::new(&[], &[0x01]).is_none());
+        assert!(EcdsaSig::new(&[0x00], &[0x01]).is_none());
+        assert!(EcdsaSig::new(&[0xFF], &[0x01]).is_none());
+        assert!(EcdsaSig::new(&[0x00, 0x01], &[0x01]).is_none());
+        assert!(EcdsaSig::new(&[0x01], &[0x80]).is_none());
+    }
+
+    /// Exact big-endian X.690 §8.1.3 length wire bytes (catches symmetric endianness bugs).
+    #[test]
+    fn x690_length_exact_wire_bytes() {
+        assert!(length::encode_length(0).as_slice() == &[0x00]);
+        assert!(length::encode_length(127).as_slice() == &[0x7F]);
+        assert!(length::encode_length(128).as_slice() == &[0x81, 0x80]);
+        assert!(length::encode_length(255).as_slice() == &[0x81, 0xFF]);
+        assert!(length::encode_length(256).as_slice() == &[0x82, 0x01, 0x00]);
+        assert!(length::encode_length(65536).as_slice() == &[0x83, 0x01, 0x00, 0x00]);
+        assert!(length::encode_length(16777216).as_slice() == &[0x84, 0x01, 0x00, 0x00, 0x00]);
+
+        let mut leading_zero: &[u8] = &[0x82, 0x00, 0x80];
+        assert!(length::parse_length(&mut leading_zero).is_none());
+
+        let mut over_4_bytes: &[u8] = &[0x85, 0x01, 0x00, 0x00, 0x00, 0x00];
+        assert!(length::parse_length(&mut over_4_bytes).is_none());
+    }
+
+    #[test]
+    fn rfc5480_algorithm_id_and_all_der_tags() {
+        // RFC 5480 P-256 AlgorithmIdentifier: SEQUENCE { OID id-ecPublicKey, OID prime256v1 }
+        let alg_id: [u8; 21] = [
+            0x30, 0x13,
+            0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01,
+            0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07,
+        ];
+        let Some(alg_val) = decode_der(DEFAULT_MAX_DEPTH, &alg_id) else { abort() };
+        assert!(encode_der(&alg_val).as_slice() == &alg_id);
+
+        let all_tags: [u8; 28] = [
+            0x30, 0x1A,
+            0x01, 0x01, 0x00,             // BOOLEAN false
+            0x01, 0x01, 0xFF,             // BOOLEAN true
+            0x02, 0x01, 0xFF,             // INTEGER -1
+            0x03, 0x01, 0x00,             // empty BIT STRING (unused=0)
+            0x03, 0x02, 0x03, 0xF8,       // BIT STRING (unused=3)
+            0x04, 0x01, 0xAB,             // OCTET STRING
+            0x05, 0x00,                   // NULL
+            0x06, 0x01, 0x2A,             // OID 1.2
+            0x30, 0x00,                   // empty SEQUENCE
+        ];
+        let Some(val) = decode_der(DEFAULT_MAX_DEPTH, &all_tags) else { abort() };
+        assert!(encode_der(&val).as_slice() == &all_tags);
+    }
+
+    #[test]
+    fn try_encode_der_validates_runtime_ast() {
+        let mut items = Vec::new();
+        items.push(DerValue::Bool(true));
+        items.push(DerValue::Int(tlv::copy_bytes(&[0x00, 0x80])));
+        items.push(DerValue::BitString(3, tlv::copy_bytes(&[0xF8])));
+        items.push(DerValue::OctetString(tlv::copy_bytes(&[0xAB])));
+        items.push(DerValue::Null);
+        items.push(DerValue::Oid(tlv::copy_bytes(&[0x55, 0x04, 0x03])));
+        let seq = DerValue::Seq(items);
+
+        let expected: [u8; 23] = [
+            0x30, 0x15,
+            0x01, 0x01, 0xFF,
+            0x02, 0x02, 0x00, 0x80,
+            0x03, 0x02, 0x03, 0xF8,
+            0x04, 0x01, 0xAB,
+            0x05, 0x00,
+            0x06, 0x03, 0x55, 0x04, 0x03,
+        ];
+        let Some(wire) = try_encode_der(DEFAULT_MAX_DEPTH, &seq) else { abort() };
+        assert!(wire.as_slice() == &expected);
+        assert!(decode_der(DEFAULT_MAX_DEPTH, &wire).is_some());
+
+        // Rejects non-canonical runtime-constructed values and exceeded nesting depth.
+        assert!(try_encode_der(1, &DerValue::Int(tlv::copy_bytes(&[0x00, 0x01]))).is_none());
+        assert!(try_encode_der(1, &DerValue::Int(Vec::new())).is_none());
+        assert!(try_encode_der(1, &DerValue::BitString(8, tlv::copy_bytes(&[0x00]))).is_none());
+        assert!(try_encode_der(1, &DerValue::BitString(1, tlv::copy_bytes(&[0x01]))).is_none());
+        assert!(try_encode_der(1, &DerValue::Oid(tlv::copy_bytes(&[0x55, 0x80, 0x04]))).is_none());
+        assert!(try_encode_der(0, &DerValue::Seq(Vec::new())).is_none());
+        let Some(empty_seq) = try_encode_der(1, &DerValue::Seq(Vec::new())) else { abort() };
+        assert!(empty_seq.as_slice() == &[0x30, 0x00]);
+    }
+
+    #[test]
+    fn bip66_exact_consensus_behavior_and_rfc3279_divergences() {
+        // Valid 73-byte Bitcoin BIP-66 sig (72-byte RFC 6979 DER + SIGHASH_ALL 0x01)
+        let bip66_wire: [u8; 73] = [
+            0x30, 0x46,
+            0x02, 0x21,
+            0x00, 0xEF, 0xD4, 0x8B, 0x2A, 0xAC, 0xB6, 0xA8, 0xFD, 0x11, 0x40, 0xDD, 0x9C, 0xD4,
+            0x5E, 0x81, 0xD6, 0x9D, 0x2C, 0x87, 0x7B, 0x56, 0xAA, 0xF9, 0x91, 0xC3, 0x4D, 0x0E,
+            0xA8, 0x4E, 0xAF, 0x37, 0x16,
+            0x02, 0x21,
+            0x00, 0xF7, 0xCB, 0x1C, 0x94, 0x2D, 0x65, 0x7C, 0x41, 0xD4, 0x36, 0xC7, 0xA1, 0xB6,
+            0xE2, 0x9F, 0x65, 0xF3, 0xE9, 0x00, 0xDB, 0xB9, 0xAF, 0xF4, 0x06, 0x4D, 0xC4, 0xAB,
+            0x2F, 0x84, 0x3A, 0xCD, 0xA8,
+            0x01,
+        ];
+        assert!(is_valid_bip66_encoding(&bip66_wire));
+        assert!(check_bip66_signature_encoding(&[]));
+        assert!(check_bip66_signature_encoding(&bip66_wire));
+        let Some(sig) = decode_bip66(&bip66_wire) else { abort() };
+        assert!(sig.sighash() == 0x01);
+        assert!(sig.encode().as_slice() == &bip66_wire);
+        assert!(sig.r_unsigned_be().len() == 32);
+        assert!(sig.s_unsigned_be().len() == 32);
+
+        // Wallet signing constructors: `from_unsigned_be`, `from_ecdsa`, `to_ecdsa`.
+        let Some(built) = Bip66Sig::from_unsigned_be(sig.r_unsigned_be(), sig.s_unsigned_be(), 0x01) else {
+            abort()
+        };
+        assert!(built.encode().as_slice() == &bip66_wire);
+        let Some(as_ecdsa) = built.to_ecdsa() else { abort() };
+        let Some(back) = Bip66Sig::from_ecdsa(&as_ecdsa, 0x01) else { abort() };
+        assert!(back.encode().as_slice() == &bip66_wire);
+
+        // Divergence: BIP-66 accepts `r = 0` (`02 01 00`); RFC 3279/X9.62 `decode_ecdsa` rejects it.
+        let zero_r_bip66: [u8; 9] = [0x30, 0x06, 0x02, 0x01, 0x00, 0x02, 0x01, 0x01, 0x01];
+        assert!(is_valid_bip66_encoding(&zero_r_bip66));
+        let Some(zero_sig) = Bip66Sig::new(&[0x00], &[0x01], 0x01) else { abort() };
+        assert!(zero_sig.r_unsigned_be() == &[0x00]);
+        assert!(zero_sig.to_ecdsa().is_none());
+        assert!(decode_bip66(&zero_r_bip66).is_some());
+        assert!(decode_ecdsa(&zero_r_bip66[..8]).is_none());
+
+        // Runtime-checked TLV & BIT STRING content encoders
+        assert!(tlv::try_encode_tlv(0x1F, &[0x00]).is_none());
+        assert!(tlv::try_encode_tlv(0x9F, &[0x00]).is_none());
+        assert!(tlv::try_encode_tlv(tlv::TAG_OCTET_STRING, &[0xAB]).is_some());
+        assert!(primitives::try_encode_bit_string_content(8, &[0x00]).is_none());
+        assert!(primitives::try_encode_bit_string_content(1, &[0x01]).is_none());
+        assert!(primitives::try_encode_bit_string_content(3, &[0xF8]).is_some());
+    }
+
+    #[test]
+    fn der_set_sorting_and_context_specific_tags() {
+        // X.509 v3-style structure: [0] EXPLICIT Version, sorted SET, [0]/[30] primitive, [3]/[30] constructed
+        let x509_like: [u8; 28] = [
+            0x30, 0x1A,
+            0xA0, 0x03, 0x02, 0x01, 0x02,
+            0x31, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02,
+            0x80, 0x02, 0xAB, 0xCD,
+            0x9E, 0x01, 0x07,
+            0xA3, 0x02, 0x30, 0x00,
+            0xBE, 0x00,
+        ];
+        let Some(val) = decode_der(DEFAULT_MAX_DEPTH, &x509_like) else { abort() };
+        assert!(encode_der(&val).as_slice() == &x509_like);
+        let Some(reenc) = try_encode_der(DEFAULT_MAX_DEPTH, &val) else { abort() };
+        assert!(reenc.as_slice() == &x509_like);
+
+        // Equal elements in SET are canonical (X.690 §11.6 ascending `<=`)
+        assert!(decode_der(DEFAULT_MAX_DEPTH, &[0x31, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01]).is_some());
+
+        // `ContextPrimitive` bounds at runtime
+        assert!(try_encode_der(1, &DerValue::ContextPrimitive(31, tlv::copy_bytes(&[0x00]))).is_none());
+        let Some(cp) = try_encode_der(0, &DerValue::ContextPrimitive(0, tlv::copy_bytes(&[0xAA]))) else {
+            abort()
+        };
+        assert!(cp.as_slice() == &[0x80, 0x01, 0xAA]);
+    }
+}

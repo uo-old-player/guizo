@@ -80,7 +80,7 @@ fn refused_for_the_member(text: &str, member: &str, item: &str) {
     assert_ne!(bad.status, Status::Admitted, "{text}");
     let said = bad.errors.first().map(|e| e.message.to_string());
     let said = said.unwrap_or_default();
-    let words = format!("`{member}` is a member of `{item}` here");
+    let words = format!("`{member}` is a member of `{item}`, which covers the module's ");
     assert!(said.contains(&words), "{text}\n{said}");
 }
 
@@ -91,7 +91,8 @@ fn refused_behind(lines: &str, q: &str) {
             "{lines}\nbad : Path {q} (zero {q}.⊕ suc zero) ({q}.◌⊕◌ (suc zero) zero)\nbad = λ i. {q}.◌⊕◌ (suc zero) zero\n"
         ),
         &format!("{q}.◌⊕◌"),
-        q,
+        // (the type is told by its own name, and not by the path or the other name that `q` is)
+        "Q",
     );
 }
 

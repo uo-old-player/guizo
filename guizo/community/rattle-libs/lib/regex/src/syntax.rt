@@ -1,0 +1,353 @@
+#![dialect(Rust)]
+
+//! Parse Rust regular expressions directly into the matcher's normalized
+//! expression tree. Explicit group and character-class stacks avoid making
+//! the parser call stack depend on the pattern. Track syntactic nesting
+//! before lowering groups and sets, so simplification cannot hide depth.
+//!
+//! The linear grammar follows regex-syntax 0.8.12 (MIT, see package).
+//! The bounded matcher additionally admits assertions and references. Its
+//! ECMAScript Unicode mode uses stricter escapes and class syntax. Resolve
+//! references only after reading every group, including forward references.
+//! Literal analysis follows ripgrep's smart-case rules.
+
+mod class;
+mod ecma;
+mod error;
+mod escape;
+mod group;
+mod nest;
+mod reference;
+
+use std::collections::BTreeMap;
+use crate::ast::{Config, Expr, Extended, Look, Parsed, Ranges};
+use group::{Group, Kind, Opening};
+use nest::{Nest, Span};
+use reference::Reference;
+
+const MISSING: &str = "repetition operator missing expression";
+const INVALID_UTF8: &str = "pattern can match invalid UTF-8";
+const TOO_LARGE: &str = "compiled regex exceeds size limit";
+
+type Parse<T> = Result<T, String>;
+
+/// How a complete pattern can be followed by a generated delimiter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FragmentEnd {
+    Complete,
+    /// Append a newline first so the delimiter is outside the final comment.
+    LineComment,
+}
+
+#[derive(Clone, Copy)]
+struct Flags {
+    case_insensitive: bool,
+    multi_line: bool,
+    dot_all: bool,
+    crlf: bool,
+    swap_greed: bool,
+    unicode: bool,
+    verbose: bool,
+    in_assertion: bool,
+}
+
+enum Atom {
+    Literal(char),
+    Byte(u8),
+    Set(Ranges),
+    Assertion(Look),
+    Extended(Extended),
+    Surrogate(u32),
+}
+
+struct Parser<'a> {
+    pattern: &'a str,
+    pos: usize,
+    cfg: &'a Config,
+    flags: Flags,
+    end: FragmentEnd,
+    // Keep decoded names once. Diagnostics refer to the original source
+    // spans, even for groups spelled with ECMAScript Unicode escapes.
+    captures: BTreeMap<String, (usize, Span)>,
+    next_capture: usize,
+    references: Vec<Reference>,
+    any_literal: bool,
+    any_uppercase: bool,
+    remaining: usize,
+    invalid: Option<(usize, usize, &'static str)>,
+}
+
+pub(crate) fn parse(pattern: &str, cfg: &Config) -> Parse<Parsed> {
+    let (p, mut expr) = fragment(pattern, cfg)?;
+    p.resolve(&mut expr)?;
+    let mut names = vec![None; p.next_capture];
+    for (name, (index, _)) in p.captures {
+        names[index] = Some(name);
+    }
+    Ok(Parsed {
+        expr,
+        names,
+        any_literal: p.any_literal,
+        any_uppercase: p.any_uppercase,
+    })
+}
+
+/// A branch to be joined into a larger pattern must be self-contained
+/// syntactically. Its references can still target other branches.
+pub(crate) fn validate_fragment(pattern: &str, cfg: &Config) -> Parse<FragmentEnd> {
+    fragment(pattern, cfg).map(|(p, _)| p.end)
+}
+
+fn fragment<'a>(pattern: &'a str, cfg: &'a Config) -> Parse<(Parser<'a>, Expr)> {
+    let flags = Flags {
+        case_insensitive: cfg.case_insensitive,
+        multi_line: cfg.multi_line,
+        dot_all: cfg.dot_matches_new_line,
+        crlf: cfg.crlf,
+        swap_greed: cfg.swap_greed,
+        unicode: cfg.unicode,
+        verbose: cfg.ignore_whitespace,
+        in_assertion: false,
+    };
+    let mut p = Parser {
+        pattern,
+        pos: 0,
+        cfg,
+        flags,
+        end: FragmentEnd::Complete,
+        captures: BTreeMap::new(),
+        next_capture: 1,
+        references: Vec::new(),
+        invalid: None,
+        any_literal: false,
+        any_uppercase: false,
+        // The compiler checks the actual program size. Bound intermediate
+        // storage independently when Unicode classes expand short inputs.
+        remaining: cfg.size_limit.saturating_mul(4).max(1 << 20),
+    };
+    let expr = p.expression()?;
+    if let Some((start, end, message)) = p.invalid {
+        return Err(p.diagnostic(&[(start, end)], message));
+    }
+    Ok((p, expr))
+}
+
+impl<'a> Parser<'a> {
+    fn rest(&self) -> &'a str {
+        &self.pattern[self.pos..]
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.rest().chars().next()
+    }
+
+    fn bump(&mut self) -> Option<char> {
+        let c = self.peek()?;
+        self.pos += c.len_utf8();
+        Some(c)
+    }
+
+    fn take(&mut self, text: &str) -> bool {
+        if !self.rest().starts_with(text) {
+            return false
+        }
+        self.pos += text.len();
+        true
+    }
+
+    fn space(&mut self) {
+        if !self.flags.verbose {
+            return
+        }
+        while let Some(c) = self.peek() {
+            if c == '#' {
+                let Some(newline) = self.rest().find('\n') else {
+                    self.pos = self.pattern.len();
+                    self.end = FragmentEnd::LineComment;
+                    return;
+                };
+                self.pos += newline + 1;
+            } else if c.is_whitespace() {
+                self.bump();
+            } else {
+                break
+            }
+        }
+    }
+
+    fn charge(&mut self, cost: usize) -> Parse<()> {
+        self.remaining = self
+            .remaining
+            .checked_sub(cost)
+            .ok_or_else(|| String::from(TOO_LARGE))?;
+        Ok(())
+    }
+
+    // Syntax errors have priority over lowering errors. Keep the first
+    // invalid character set or encoding, finish the grammar, then report it.
+    fn invalid(&mut self, start: usize, end: usize, message: &'static str) {
+        if self.invalid.is_none() {
+            self.invalid = Some((start, end, message));
+        }
+    }
+
+    fn mark(&mut self, c: char) {
+        self.any_literal = true;
+        self.any_uppercase = self.any_uppercase || c.is_uppercase();
+    }
+
+    fn expression(&mut self) -> Parse<Expr> {
+        let mut parents = Vec::new();
+        let mut current = Group::new(0, 0, self.flags, Kind::Plain);
+        loop {
+            self.space();
+            let mut start = self.pos;
+            let Some(c) = self.bump() else { break };
+            self.charge(std::mem::size_of::<Expr>())?;
+            let mut repeatable = true;
+            let (expr, d) = match c {
+                '(' => match self.group(start)? {
+                    Opening::Group(next) => {
+                        self.group_depth(parents.len() + 1, start)?;
+                        parents.push(current);
+                        current = next;
+                        continue
+                    }
+                    Opening::Flags => {
+                        current.push(Expr::Empty, Nest::default());
+                        continue
+                    }
+                    Opening::Reference(node) => (self.extended(node)?, Nest::default()),
+                },
+                ')' => {
+                    let Some(parent) = parents.pop() else {
+                        return Err(self.point(start, "unopened group"))
+                    };
+                    let kind = current.kind;
+                    self.flags = current.saved;
+                    let opening = current.start;
+                    let (expr, mut d) = current.finish(start);
+                    start = opening;
+                    current = parent;
+                    d.wrap(start, self.pos);
+                    self.bound_depth(d.len(), start)?;
+                    repeatable = !kind.assertion();
+                    (kind.wrap(self, expr)?, d)
+                }
+                '|' => {
+                    current.branch(start);
+                    continue
+                }
+                '?' | '*' | '+' | '{' => return Err(self.point(start, MISSING)),
+                ']' | '}' if self.cfg.ecmascript => return Err(self.point(
+                    start,
+                    "unescaped closing delimiter",
+                )),
+                '[' => {
+                    let (set, depth) = self.class(start)?;
+                    self.charge(set.0.len() * 8)?;
+                    (Expr::Class(set, self.flags.unicode), depth)
+                }
+                _ => {
+                    let atom = match c {
+                        '\\' => self.escape(start, false)?,
+                        '.' => self.dot(start),
+                        '^' | '$' => self.anchor(c == '^'),
+                        _ => Atom::Literal(c),
+                    };
+                    if self.cfg.bounded
+                        && matches!(atom, Atom::Assertion(_) | Atom::Extended(Extended::ResetStart))
+                    {
+                        repeatable = false;
+                    }
+                    (self.atom(start, atom)?, Nest::default())
+                }
+            };
+            let (expr, d) = if repeatable {
+                self.quantify(start, expr, d)?
+            } else {
+                (expr, d)
+            };
+            current.push(expr, d);
+        }
+        if !parents.is_empty() {
+            return Err(self.point(current.start, "unclosed group"))
+        }
+        let (expr, depth) = current.finish(self.pos);
+        depth.check(self)?;
+        Ok(expr)
+    }
+
+    fn dot(&mut self, start: usize) -> Atom {
+        let unicode = self.flags.unicode;
+        let line = self.cfg.line_terminator;
+        if self.cfg.utf8 && (!unicode || !line.is_ascii()) {
+            self.invalid(start, self.pos, INVALID_UTF8);
+        }
+        let excluded = if self.flags.dot_all {
+            Ranges(Vec::new())
+        } else if self.cfg.ecmascript {
+            Ranges(vec![(10, 10), (13, 13), (0x2028, 0x2029)])
+        } else if self.flags.crlf {
+            Ranges(vec![(10,10),(13,13)])
+        } else {
+            if unicode && !line.is_ascii() {
+                self.invalid(start, self.pos, "invalid line terminator, must be ASCII");
+            }
+            Ranges::single(line as u32)
+        };
+        Atom::Set(excluded.negate(unicode))
+    }
+
+    fn anchor(&self, start: bool) -> Atom {
+        Atom::Assertion(match (self.flags.multi_line, self.flags.crlf, start) {
+            (false, _, true) => Look::Start,
+            (false, _, false) => Look::End,
+            (true, false, true) => Look::StartLine,
+            (true, false, false) => Look::EndLine,
+            (true, true, true) => Look::StartCRLF,
+            (true, true, false) => Look::EndCRLF,
+        })
+    }
+
+    fn extended(&mut self, node: Extended) -> Parse<Expr> {
+        self.charge(std::mem::size_of::<Extended>())?;
+        Ok(Expr::Bounded(Box::new(node)))
+    }
+
+    fn atom(&mut self, start: usize, atom: Atom) -> Parse<Expr> {
+        let unicode = self.flags.unicode;
+        let set = match atom {
+            Atom::Literal(c) => {
+                self.mark(c);
+                if !unicode && !c.is_ascii() {
+                    let mut bytes = [0u8; 4];
+                    let nodes = c
+                        .encode_utf8(&mut bytes)
+                        .bytes()
+                        .map(|b| Expr::Class(Ranges::single(b as u32), false))
+                        .collect();
+                    return Ok(Expr::Concat(nodes));
+                }
+                self.fold(Ranges::single(c as u32))
+            }
+            Atom::Byte(byte) => {
+                if self.cfg.utf8 {
+                    self.invalid(start, self.pos, INVALID_UTF8);
+                }
+                self.mark(char::from(byte));
+                Ranges::single(byte as u32)
+            }
+            Atom::Set(set) => set,
+            Atom::Assertion(look) => return Ok(Expr::Look(look)),
+            Atom::Extended(node) => return self.extended(node),
+            // UTF-8 subjects contain no lone UTF-16 surrogate.
+            Atom::Surrogate(_) => Ranges(Vec::new()),
+        };
+        self.charge(set.0.len() * 8)?;
+        Ok(Expr::Class(set, unicode))
+    }
+}
+
+#[cfg(test)]
+mod tests;

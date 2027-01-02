@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: four slow lines that wait for the turn before are packed too.
 
 //! The search for packs: from stores to neighboring words, back through the lines that made them.
 
@@ -48,10 +49,15 @@ const SLOW: u32 = 6;
 /// How many other lines run while one does: six cycles at four lines each.
 const LINES_BESIDE: usize = 24;
 
-/// The depth of a line that waits for the turn before. Its time goes in waiting, packed or not.
-const CARRIED: u8 = u8::MAX;
+/// Marks the depth of a line that waits for the turn before.
+const CARRIED: u8 = 0x80;
 
-fn is_slow(inst: Inst) -> bool {
+/// How many slow lines have to be alike and apart to be packed when they wait for the turn before.
+/// The time of fewer goes mostly in waiting, packed or not. Of three, one stays alone, and what the
+/// pair saves can cost as much to bring together.
+const LEAST_BESIDE: u32 = 4;
+
+pub fn is_slow(inst: Inst) -> bool {
     matches!(
         inst,
         Inst::FloatBin {
@@ -520,43 +526,48 @@ impl Tables {
         false
     }
 
-    /// For each line, the most slow lines on a way to it through the operands of floats, or
-    /// `CARRIED`.
+    /// For each line, the most slow lines on a way to it through the operands of floats, marked
+    /// with `CARRIED` if one of those comes from the turn before.
     fn depths(&self, f: &Func) -> [u8; WINDOW] {
         let mut depths = [0u8; WINDOW];
         let tail = self.last_moves(f);
         for at in 0..self.len {
-            let mut most = 0u8;
+            let (mut most, mut mark) = (0u8, 0u8);
             for a in floats_read(self.line(f, at)) {
                 let from = self.writer(a);
                 if self.is_carried(f, tail, a) {
-                    most = CARRIED;
+                    mark = CARRIED;
                 } else if from != NONE {
                     let past = is_slow(self.line(f, from as usize)) as u8;
-                    most = most.max(depths[from as usize % WINDOW].saturating_add(past));
+                    let depth = depths[from as usize % WINDOW];
+                    mark |= depth & CARRIED;
+                    most = most.max((depth % CARRIED).saturating_add(past));
                 }
             }
-            depths[at % WINDOW] = most;
+            depths[at % WINDOW] = mark | most.min(CARRIED - 1);
         }
         depths
     }
 
-    /// Packs the slow line with the next like ones that don't wait for it.
+    /// Packs the slow line with the next like ones that don't wait for it, if enough of them can run
+    /// at once.
     fn seed_slow(&mut self, f: &Func, set: &LaneSet, depths: &[u8; WINDOW], at: usize) {
         let mut lines = [NONE; LANES];
-        let mut len = 0u8;
-        for other in at..self.len {
-            let is_free = self.pack_of[other % WINDOW] == NONE;
+        let (mut len, mut beside) = (0u8, 0u32);
+        for other in 0..self.len {
             let is_level = depths[other % WINDOW] == depths[at % WINDOW];
-            let inst = self.line(f, other);
-            if (len as usize) < LANES
-                && is_free
-                && is_level
-                && alike(f, set, self.line(f, at), inst)
-            {
+            if !is_level || !alike(f, set, self.line(f, at), self.line(f, other)) {
+                continue;
+            }
+            beside = beside.saturating_add(1);
+            let is_free = self.pack_of[other % WINDOW] == NONE;
+            if (len as usize) < LANES && other >= at && is_free {
                 lines[len as usize] = (other % WINDOW) as u16;
                 len += 1;
             }
+        }
+        if depths[at % WINDOW] >= CARRIED && beside < LEAST_BESIDE {
+            return;
         }
         if len == 3 {
             lines[2] = NONE;
@@ -586,8 +597,7 @@ impl Tables {
         let first = self.npacks;
         let depths = self.depths(f);
         for at in 0..self.len {
-            let is_free = self.pack_of[at % WINDOW] == NONE && depths[at % WINDOW] != CARRIED;
-            if is_free && is_slow(self.line(f, at)) {
+            if self.pack_of[at % WINDOW] == NONE && is_slow(self.line(f, at)) {
                 self.seed_slow(f, set, &depths, at);
             }
         }

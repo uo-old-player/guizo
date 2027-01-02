@@ -1,0 +1,1 @@
+{"name": "rattle-semver", "mounts": {"std": "../../rattle-src/antt/lib", "native": "../../rattle-src/antt/lib/native"}, "native-extensions": ["nat"]}

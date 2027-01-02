@@ -1,0 +1,222 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Adapted from Rattle third_party/adler2/checksum/proofs/Block.antt for the local checksum contract.
+
+-- AVX2 accumulates pairs of unsigned bytes times positive signed weights.
+from RattleGenerated.Prelude use ThisTarget
+mod Avx2 {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.fast.crate.assembly as assembly
+from Rattle.fast.crate.proofs.Sums use appended
+from Rattle.fast.specs use byte, first, second
+from Rattle.fast.specs.Labels use lanes, singles, vectors
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eq_of_all_below
+from native.List use length
+from native.Nat use mod-eq_of_lt, mul-le-mul
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from Rattle.fast.crate.proofs.Lanes use Holds, cleared, plus, sum, times
+from RattleAssembly.Body use by_value, passed, shared_slice, unsigned
+from RattleAssembly.Calls use Computes, Entry, Passed, found_in, registers_at, saved, word
+from RattleAssembly.Machine use Instruction
+from RattleAssembly.Operands use sign_extended
+from RattleAssembly.Proofs.Lanes use lane-joined, lane-lane
+from RattleAssembly.Proofs.Running use From, begin, job, run, within
+from RattleAssembly.State use
+    Registers, joined, lane, rax, rcx, rdi, rdx, rsi, size16, size32, size64, size8
+from std.Bool use true
+from RattleAssembly.Vector use nearest, byte_products, on_integers, picked, signed_products
+from Rattle.fast.crate.proofs.Block {𝓁} use small
+
+abbrev code : List Instruction
+code = (assembly.block32-body {𝓁}).code
+
+abbrev Lanes : (vector : ℕ) (lanes : ℕ → ℕ) → Type 0
+Lanes = Holds size32 8
+
+abbrev Weighs : (v : ℕ) (weight : ℕ → ℕ) → Type 0
+Weighs v weight = (k : ℕ) → k < 32 → lane size8 k v ≡ weight k
+
+abbrev Ones : ℕ → Type 0
+Ones v = (k : ℕ) → k < 16 → lane size16 k v ≡ 1
+
+abbrev pairs : (input weights : ℕ) → ℕ
+pairs input weights = joined size16 16 λ k.
+    on_integers byte_products size16 (lane size16 k input) (lane size16 k weights)
+
+abbrev totals : (pairs ones : ℕ) → ℕ
+totals pairs ones = joined size32 8 λ k.
+    on_integers signed_products size32 (lane size32 k pairs) (lane size32 k ones)
+
+abbrev pair : (y w : ℕ → ℕ) (k : ℕ) → ℕ
+pair y w k = y (2 * k + 0) * w (2 * k + 0) + y (2 * k + 1) * w (2 * k + 1)
+
+abbrev dot : (y w : ℕ → ℕ) (k : ℕ) → ℕ
+dot y w k = pair y w (2 * k + 0) + pair y w (2 * k + 1)
+
+-- This includes both the signed saturation in vpmaddubsw and sign extension in vpmaddwd.
+pair_exact : (a b x y : ℕ) → a < 256 → b < 256 → x ≤ 32 → y ≤ 32
+    → let n = a * x + b * y in
+      sign_extended size16 size32
+        (nearest true size16
+          ((0 + a * sign_extended size8 size32 x + b * sign_extended size8 size32 y) % 2 ^ 32)
+          % 2 ^ 16) ≡ n
+pair_exact a b x y ha hb hx hy =
+    let ax : a * x ≤ 255 * 32 = mul-le-mul {n₁ = a} {n₂ = 255} omega hx in
+    let by : b * y ≤ 255 * 32 = mul-le-mul {n₁ = b} {n₂ = 255} omega hy in
+    grind_qf
+
+products : {v ones : ℕ} (w y : ℕ → ℕ)
+    → ((c : ℕ) → y c < 256)
+    → ((c : ℕ) → w c ≤ 32)
+    → Weighs v w → Ones ones
+    → Lanes (totals (pairs (joined size8 32 y) v) ones) (dot y w)
+products {v} {ones} w y bytes weights has_w has_ones = record {
+  at = λ k h.
+      let input = joined size8 32 y in
+      let ab = pairs input v in
+      let byte_at = λ (i j : ℕ) (hi : i < 16) (hj : j < 2).
+        lane-lane size8 size16 2 j i input refl hj
+          ∙ lane-joined size8 (2 * i + j) 32 y omega ∙ mod-eq_of_lt (bytes _) in
+      let weight_at = λ (i j : ℕ) (hi : i < 16) (hj : j < 2).
+        lane-lane size8 size16 2 j i v refl hj ∙ has_w (2 * i + j) omega in
+      let exact : (i : ℕ) → i < 16 → sign_extended size16 size32 (lane size16 i ab) ≡ pair y w i =
+        λ i hi. rw (lane-joined size16 i 16 _ hi, byte_at i 0 hi omega, byte_at i 1 hi omega,
+            weight_at i 0 hi omega, weight_at i 1 hi omega)
+          (pair_exact _ _ _ _ (bytes _) (bytes _) (weights _) (weights _)) in
+      let two = λ (j : ℕ) (hj : j < 2).
+        ap (sign_extended size16 size32) (lane-lane size16 size32 2 j k ab refl hj)
+          ∙ exact (2 * k + j) omega in
+      let one = λ (j : ℕ) (hj : j < 2).
+        lane-lane size16 size32 2 j k ones refl hj ∙ has_ones (2 * k + j) omega in
+      lane-joined size32 k 8 _ h ∙ rw (two 0 omega, two 1 omega, one 0 omega, one 1 omega) omega;
+}
+
+dots : (y : ℕ → ℕ)
+    → (first (dot y λ _. 1) 8 ≡ first y 32) × (first (dot y λ c. 32 - c) 8 ≡ second y 32)
+unfolding first second
+dots y = omega
+
+-- The first n lanes keep the sums of corresponding lanes in the two halves.
+folded : {a : ℕ} {f : ℕ → ℕ} (n : ℕ) (index : ℕ → ℕ)
+    → n ≤ 4 → ((k : ℕ) → k < n → index k ≡ n + k)
+    → Holds size32 (n + n) a f
+    → Holds size32 n
+        (sum size32 8 a (joined size32 8 λ k. lane size32 (index k) a))
+        λ k. f k + f (n + k)
+folded n index few next p = record {
+  at = λ k h. let inside : k < 8 = omega in
+      simp lane-joined (rw (next k h, p.at k omega, p.at (n + k) omega) omega);
+}
+
+abbrev indices : ℕ
+indices = joined size32 8 λ k. lane size16 k (joined size16 16 λ j. lane size8 j 0x07060504)
+
+high : (k : ℕ) → k < 4 → lane size32 k indices % 8 ≡ 4 + k
+unfolding lane joined
+high = eq_of_all_below 4 _ _ refl
+
+next_two : (k : ℕ) → k < 2 → picked 0x4e k ≡ 2 + k
+next_two = eq_of_all_below 2 _ _ refl
+
+next_one : (k : ℕ) → k < 1 → picked 0xb1 k ≡ 1 + k
+next_one = eq_of_all_below 1 _ _ refl
+
+mod _ (m : List ℕ) (count : ℕ) (bytes : (i : ℕ) → byte m i < 256)
+    (short : (count ≤ 4096) × (count ≤ length m)) where
+  abbrev x : ℕ → ℕ
+  x = byte m
+
+  abbrev pub answer : ℕ
+  answer = second x count * 2 ^ 32 + first x count
+
+  abbrev call : List Passed
+  call = passed [ shared_slice (unsigned size8) m, by_value (unsigned size64) count ] tt
+
+  mod _ (entry : Entry) (fits : entry.general rdi + length m < 2 ^ 64) where
+    abbrev At : (label : ℕ) → Registers → Type 0
+    At label s =
+        From (job code call (some (word size64 answer)) entry) label s (found_in entry call)
+
+    abbrev Before : (i : ℕ) → Registers → Type 0
+    Before i s =
+        (saved s ≡ saved (registers_at entry))
+        × ((s.general rdi ≡ entry.general rdi)
+            × (s.general rdx ≡ count)
+            × (s.general rax ≡ i)
+            × i ≤ count)
+
+    by_singles : (left i : ℕ) (s : Registers)
+        → count < i + left
+        → Before i s
+        → (s.general rcx ≡ first x i) × (s.general rsi ≡ second x i)
+        → At singles s
+    unfolding first second
+    by_singles zero i s enough now sums = absurd omega
+    by_singles (suc left) i s enough now sums =
+        run
+          (λ is_done.
+              let done : count ≡ i = grind_qf in
+              run (now.0, rw done (omega (small x bytes i omega)), tt),
+            λ has_more.
+              let more : i < count = grind_qf in
+              within 0 i omega (
+                by_singles left (suc i) _ omega (now.0, omega)
+                  (omega (small x bytes (suc i) omega))))
+
+    record Sums (i : ℕ) (s : Registers) (f g : ℕ → ℕ) : Type 0 where
+      firsts : Lanes (s.vector 0) f
+      seconds : Lanes (s.vector 1) g
+      add_up : (first f 8 ≡ first x i) × (first g 8 ≡ second x i)
+
+    by_lanes : (i : ℕ) (s : Registers) {f g : ℕ → ℕ} → Before i s → Sums i s f g → At lanes s
+    unfolding first
+    by_lanes i s now sums =
+        let all = λ (a : ℕ) (f : ℕ → ℕ) (p : Lanes a f).
+          (folded 1 (picked 0xb1) omega next_one
+            (folded 2 (picked 0x4e) omega next_two
+              (folded 4 (λ k. lane size32 k indices % 8) omega high p))).at 0 omega in
+        let small = small x bytes i omega in
+        run (
+          by_singles (suc count) i _ omega now
+            (all _ _ sums.firsts ∙ omega only (sums.add_up, small, now.1.3, short),
+              all _ _ sums.seconds ∙ omega only (sums.add_up, small, now.1.3, short)))
+
+    by_vectors : (left i : ℕ) (s : Registers) {f g : ℕ → ℕ}
+        → count < i + left
+        → Before i s
+        → Weighs (s.vector 2) (λ c. 32 - c) × Weighs (s.vector 3) (λ _. 1) × Ones (s.vector 6)
+        → Sums i s f g
+        → At vectors s
+    by_vectors zero i s enough now _ _ = absurd omega
+    by_vectors (suc left) i s enough now weights sums =
+        let y = λ (c : ℕ). x (i + c) in
+        run
+          (λ _.
+              by_lanes i _ now
+                (record { firsts = sums.firsts; seconds = sums.seconds; add_up = sums.add_up }),
+            λ has_more.
+              let more : i + 32 ≤ count = grind_qf in
+              within 0 i omega (
+                by_vectors left (i + 32) _ omega (now.0, omega) weights
+                  (record {
+                    firsts =
+                        plus sums.firsts (products (λ _. 1) y (λ _. bytes _) (λ _. omega) weights.1 weights.2);
+                    seconds =
+                        plus sums.seconds
+                          (plus (times sums.firsts 5)
+                            (products (λ c. 32 - c) y (λ _. bytes _) (λ _. omega) weights.0 weights.2));
+                    add_up =
+                        unfold first in
+                        omega only (sums.add_up, dots y, appended x i 32 (i + 32) refl);
+                  })))
+
+  pub computes : Computes code call (some (word size64 answer))
+  unfolding first second
+  computes = begin omega λ entry known.
+      let passes = known.passes in
+      by_vectors entry omega (suc count) 0 _ omega (refl, omega)
+        (unfold lane joined in
+          (eq_of_all_below 32 _ _ refl, eq_of_all_below 32 _ _ refl, eq_of_all_below 16 _ _ refl))
+        (record { firsts = cleared; seconds = cleared; add_up = (refl, refl) })

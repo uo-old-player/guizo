@@ -1,0 +1,53 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("//:processor.bzl", "PROCESSOR")
+
+DEPS = [
+    "//decoder",
+    "//files",
+    "//format",
+    "//schedule",
+    "//addresses",
+    "//instructions",
+    "//plan",
+    "//bulk",
+    "//stripes",
+    "@rattle//library/std",
+]
+
+rattle_binary(
+    name = "rattle_vcdiff",
+    deps = DEPS,
+    fallback = False,
+    o3 = True,
+    processor = PROCESSOR,
+    whole_program = True,
+)
+
+rattle_binary(
+    name = "rattle_vcdiff_avx2",
+    root = "src/avx2.rt",
+    deps = DEPS,
+    fallback = False,
+    o3 = True,
+    processor = PROCESSOR,
+    whole_program = True,
+)
+
+rattle_binary(
+    name = "rattle_vcdiff_avx512",
+    root = "src/avx512.rt",
+    deps = DEPS,
+    fallback = False,
+    o3 = True,
+    processor = PROCESSOR,
+    target_compatible_with = select({
+        "//:avx512": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    whole_program = True,
+)
+
+alias(
+    name = "rattle-vcdiff",
+    actual = ":rattle_vcdiff",
+)

@@ -1,0 +1,42 @@
+sha1 0.10.7, MIT OR Apache-2.0, https://github.com/RustCrypto/hashes
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/compress.rs
++++ b/src/compress.rs
+@@ -8,7 +8,7 @@
+     } else if #[cfg(all(feature = "loongarch64_asm", target_arch = "loongarch64"))] {
+         mod loongarch64_asm;
+         use loongarch64_asm::compress as compress_inner;
+-    } else if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
++    } else if #[cfg(target_arch = "none")] {
+         mod soft;
+         mod x86;
+         use x86::compress as compress_inner;
+@@ -18,7 +18,7 @@
+     }
+ }
+ 
+-const BLOCK_SIZE: usize = <Sha1Core as BlockSizeUser>::BlockSize::USIZE;
++const BLOCK_SIZE: usize = 64;
+ 
+ /// SHA-1 compression function
+ #[cfg_attr(docsrs, doc(cfg(feature = "compress")))]
+@@ -26,6 +26,6 @@
+     // SAFETY: GenericArray<u8, U64> and [u8; 64] have
+     // exactly the same memory layout
+     let blocks: &[[u8; BLOCK_SIZE]] =
+-        unsafe { &*(blocks as *const _ as *const [[u8; BLOCK_SIZE]]) };
++        unsafe { core::slice::from_raw_parts(blocks.as_ptr() as *const [u8; BLOCK_SIZE], blocks.len()) };
+     compress_inner(state, blocks);
+ }
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -116,7 +116,7 @@
+ impl FixedOutputCore for Sha1Core {
+     #[inline]
+     fn finalize_fixed_core(&mut self, buffer: &mut Buffer<Self>, out: &mut Output<Self>) {
+-        let bs = Self::BlockSize::U64;
++        let bs = Self::BlockSize::U64();
+         let bit_len = 8 * (buffer.get_pos() as u64 + bs * self.block_len);
+ 
+         let mut h = self.h;

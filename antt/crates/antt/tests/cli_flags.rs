@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Modified by the Guizo project: correction 41 of guizo/registry/corrections.toml.
 
+// Modified by the Guizo project: corrections records-folder and version-help of guizo/registry/corrections.toml.
 //! Where a flag may stand and which command takes it, through the built binary. The flags' own
 //! effects are tested elsewhere; this pins the reading of the command line.
 
@@ -12,7 +13,15 @@ use std::process::{Command, Output};
 /// Runs antt with a cache directory that does not exist, so that the caller's own is not touched.
 fn antt(args: &[&str]) -> Output {
     Command::new(common::antt_program())
-        .env("ANTT_CACHE_DIR", "/nonexistent/antt-cli-flags")
+        // (a path that is absolute where it is read: a drive letter is needed on Windows)
+        .env(
+            "ANTT_CACHE_DIR",
+            if cfg!(windows) {
+                "Z:/nonexistent/antt-cli-flags"
+            } else {
+                "/nonexistent/antt-cli-flags"
+            },
+        )
         .args(args)
         .output()
         .expect("antt runs")
@@ -80,6 +89,40 @@ fn a_flag_twice_or_unknown_is_a_usage_error() {
     }
 }
 
+#[test]
+fn recheck_links_needs_a_records_folder() {
+    let flag = "--recheck-links";
+    let missing = |args: &[&str]| {
+        let o = antt(args);
+        assert_eq!(o.status.code(), Some(2), "{args:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&o.stderr).trim(),
+            "antt: --recheck-links needs DIR, the folder of records",
+            "{args:?}"
+        );
+    };
+    for cmd in ["check", "print", "nf", "type", "report"] {
+        missing(&[cmd, flag]);
+    }
+    let core = church();
+    // --interfaces is taken first, wherever it stands.
+    missing(&["check", &core, "--interfaces", flag]);
+    missing(&["check", &core, flag, "--interfaces"]);
+    for args in [
+        &["info", &core, flag][..],
+        &["check", &core, flag, "records", flag],
+    ] {
+        let o = antt(args);
+        assert!(is_usage_error(&o), "{args:?}: {o:?}");
+        assert!(String::from_utf8_lossy(&o.stderr).contains("`--recheck-links` is not a flag"));
+    }
+    // A directory name can itself look like a flag.
+    for dir in ["-records", "--no-cache"] {
+        let o = antt(&["check", &core, flag, dir]);
+        assert_eq!(o.status.code(), Some(0), "{dir}: {o:?}");
+    }
+}
+
 /// `antt --version` prints one line on standard output, with the build's stamp, and exits 0. The help names whom a bug is reported to.
 #[test]
 fn the_version_is_one_line_and_the_help_has_an_address() {
@@ -103,7 +146,7 @@ fn the_version_is_one_line_and_the_help_has_an_address() {
 #[test]
 fn a_command_has_a_help_of_its_own() {
     for cmd in [
-        "check", "print", "nf", "type", "fmt", "lsp", "info", "tokens", "report",
+        "check", "print", "nf", "type", "fmt", "lsp", "info", "tokens", "report", "init",
     ] {
         let asked: [&[&str]; 7] = [
             &[cmd, "--help"],
@@ -147,6 +190,14 @@ fn a_command_has_a_help_of_its_own() {
     // (the whole text is still there, and a word that is no command has no help)
     assert!(antt(&["help"]).stdout.len() > 4 * check.stdout.len());
     assert!(is_usage_error(&antt(&["frobnicate", "--help"])));
+    // and asked for by name first, a word that is no command is the same usage error (#130)
+    for args in [
+        ["help", "frobnicate"],
+        ["--help", "frobnicate"],
+        ["-h", "frobnicate"],
+    ] {
+        assert!(is_usage_error(&antt(&args)), "{args:?}");
+    }
 }
 
 /// A command that is given too few arguments or too many says what it takes and what it was given, in two lines, and not the whole
@@ -254,7 +305,7 @@ fn a_wrong_number_of_arguments_gets_a_reason() {
 /// named, with the commands that there are, in two lines on standard error, and not the whole usage text, which would say nothing of it.
 #[test]
 fn a_word_that_is_no_command_is_named() {
-    let said = "usage: antt COMMAND …, with COMMAND one of check, print, nf, type, fmt, lsp, info, tokens, report, interface (`antt help` has every command and flag)";
+    let said = "usage: antt COMMAND …, with COMMAND one of check, print, nf, type, fmt, lsp, info, tokens, report, interface, init (`antt help` has every command and flag)";
     for (args, word) in [
         (&["frobnicate"][..], "frobnicate"),
         (&["frobnicate", "."][..], "frobnicate"),
@@ -285,6 +336,26 @@ fn a_word_that_is_no_command_is_named() {
     }
 }
 
+/// A help word after `--version` prints the whole usage text, as it does before it: `--version` is no command, so it has no help of its own.
+#[test]
+fn a_help_word_after_version_prints_the_usage() {
+    for args in [
+        &["--version", "--help"][..],
+        &["--version", "-h"][..],
+        &["--version", "extra", "--help"][..],
+    ] {
+        let o = antt(args);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {err}");
+        assert!(o.stdout.starts_with(b"usage: antt check"), "{args:?}");
+        assert!(err.is_empty(), "{args:?}: {err}");
+    }
+    // (with no help word, what follows `--version` is still an error)
+    let o = antt(&["--version", "extra"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(o.stdout.is_empty());
+}
+
 /// Which command takes which flag. Each command is given one flag and a file that does not exist: a
 /// flag that it takes leaves it to complain of the file, and any other is a usage error.
 #[test]
@@ -313,7 +384,7 @@ fn each_command_takes_its_own_flags_and_no_others() {
         (&["--no-cache"], [true; 7]),
         (
             &["--goals"],
-            [true, false, false, false, false, false, false],
+            [true, false, false, false, true, false, false],
         ),
         (
             &["--timings"],

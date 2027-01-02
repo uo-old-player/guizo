@@ -1,0 +1,18 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/tests/runner/check.sh",
+  "rattle/bazel/harness/plain.rt",
+  "rattle/bazel/harness/protocol.rt",
+  "rattle/tests/runner/expectations/report.txt",
+  "rattle/tests/runner/expectations/src/lib.rt",
+]
+kind = "modified"
+reason = "By Rishi Jindal, in rattlelang/rattle (https://github.com/rattlelang/rattle), commit d7d6229f5600238df4dd74f66d010fb570cba38b, patch id 85e166d083f6bad6fa353720dcc8bcbc2da55431 (git patch-id --stable): a test with no `io` clause that exits with status 50 does not pass."
+
+[[divergence]]
+path = "rattle/tests/runner/expectations/locations.txt"
+kind = "modified"
+reason = "The line of our notice at the top of rattle/tests/runner/expectations/src/lib.rt moved every line that this test expects by one."

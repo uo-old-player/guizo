@@ -1,0 +1,55 @@
+//! A verified program that uses all six geometric predicates. A library's contracts count only through such a program's verdict.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use cocircle::{circle_side, CircleSide, in_circle, in_triangle, on_segment, orientation, segments_meet, Point, Sign};
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    if corners_are_on_a_circle() && middle_is_covered() && almost_flat() { 0 } else { 1 }
+}
+
+// The corners a, b, c and d of the largest square that `i64` holds, counterclockwise from the lower left.
+
+fn corners_are_on_a_circle() -> bool
+    ensures { result ≡ true }
+{
+    let (a, b) = (Point { x: i64::MIN, y: i64::MIN }, Point { x: i64::MAX, y: i64::MIN });
+    let (c, d) = (Point { x: i64::MAX, y: i64::MAX }, Point { x: i64::MIN, y: i64::MAX });
+    match (orientation(a, b, c), in_circle(a, b, c, d), circle_side(a, b, c, d)) {
+        (Sign::Positive, Sign::Zero, CircleSide::On) => true,
+        _ => false,
+    }
+}
+
+fn middle_is_covered() -> bool
+    ensures { result ≡ true }
+{
+    let (a, b) = (Point { x: i64::MIN, y: i64::MIN }, Point { x: i64::MAX, y: i64::MIN });
+    let (c, d) = (Point { x: i64::MAX, y: i64::MAX }, Point { x: i64::MIN, y: i64::MAX });
+    let middle = Point { x: 0, y: 0 };
+    on_segment(middle, a, c) && segments_meet(a, c, b, d) && in_triangle(middle, a, b, c)
+}
+
+// One point versus a segment, expressed three ways. The proof works for any inputs.
+fn three_ways(p: Point, a: Point, b: Point) -> (bool, bool, bool)
+    ensures { (result.0 ≡ result.1) × (result.0 ≡ result.2) }
+{
+    (on_segment(p, a, b), segments_meet(p, p, a, b), in_triangle(p, a, b, a))
+}
+
+// The products being subtracted both exceed i128::MAX. Their difference is one.
+fn almost_flat() -> bool
+    ensures { result ≡ true }
+{
+    let a = Point { x: i64::MIN, y: i64::MIN };
+    let b = Point { x: i64::MAX - 1, y: i64::MAX - 2 };
+    let c = Point { x: i64::MAX, y: i64::MAX - 1 };
+    let (on, meet, inside) = three_ways(c, a, b);
+    match (orientation(a, b, c), orientation(b, a, c)) {
+        (Sign::Positive, Sign::Negative) => on == meet && on == inside,
+        _ => false,
+    }
+}

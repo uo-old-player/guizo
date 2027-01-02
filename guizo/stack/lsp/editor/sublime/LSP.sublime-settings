@@ -1,0 +1,13 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// For the settings of the package LSP: put `guizo` among your `clients`, with your home folder for HOME_FOLDER.
+{
+  "clients": {
+    "guizo": {
+      "enabled": true,
+      "command": ["HOME_FOLDER/.guizo/bin/guizo", "lsp"],
+      "selector": "source.rattle"
+    }
+  }
+}

@@ -1,0 +1,211 @@
+//! A date, its number, its weekday and its text.
+
+use std::cmp::Ordering;
+
+ghost { use Rattle.coildate.specs.Calendar as calendar };
+ghost { use Rattle.coildate.specs.Order as order };
+ghost { from Prim.Native.Nat use suc };
+
+/// A day from 0000-01-01 to 9999-12-31 in the Gregorian calendar, which ISO 8601 also uses for days before 1582.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Date {
+    year: u16,
+    month: u8,
+    day: u8,
+    ghost valid: { calendar.IsDate year month day },
+}
+
+impl PartialOrd for Date {
+    ghost partial_cmp = { λ x y. Some (order.compare x y) };
+
+    fn partial_cmp(&self, other: &Date) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// An earlier day is less. Not derived, so that its contract can be read.
+impl Ord for Date {
+    ghost cmp = { order.compare };
+
+    fn cmp(&self, other: &Date) -> Ordering {
+        let days = self.day.cmp(&other.day);
+        self.year.cmp(&other.year).then(self.month.cmp(&other.month).then(days))
+    }
+}
+
+impl Date {
+    /// `None` if there is no such day.
+    pub fn new(year: u16, month: u8, day: u8) -> Option<Date>
+        ensures same { (it : _) → result ≡ Some it → (it.year ≡ year) × (it.month ≡ month) × (it.day ≡ day) }
+        ensures found { calendar.IsDate year month day → result ≡ None → ⊥ }
+    {
+        if year <= 9999 && 1 <= month && month <= 12 && 1 <= day && day <= month_length(year, month) {
+            Some(Date { year, month, day })
+        } else {
+            None
+        }
+    }
+
+    pub fn year(self) -> u16
+        ensures { result ≡ self.year }
+    {
+        self.year
+    }
+
+    pub fn month(self) -> u8
+        ensures { result ≡ self.month }
+    {
+        self.month
+    }
+
+    pub fn day(self) -> u8
+        ensures { result ≡ self.day }
+    {
+        self.day
+    }
+
+    /// How many days it is after 0000-01-01. 1970-01-01 has the number 719528, and 9999-12-31 the number 3652424.
+    pub fn number(self) -> u32
+        ensures { result ≡ calendar.number self.year self.month self.day }
+        ensures range { result < 3652425 }
+    {
+        years(self.year as u32) + months(self.year, self.month - 1) + (self.day - 1) as u32
+    }
+
+    /// The day with this number, and `None` if it is after 9999-12-31.
+    pub fn from_number(number: u32) -> Option<Date>
+        ensures same { (it : _) → result ≡ Some it → calendar.number it.year it.month it.day ≡ number }
+        ensures found { number < 3652425 → result ≡ None → ⊥ }
+    {
+        if number >= 3_652_425 {
+            return None;
+        }
+        // Never too low, and at most one too high.
+        let mut year = (number + 1) * 400 / 146_097;
+        if years(year) > number {
+            year -= 1;
+        }
+        prove! { (calendar.years year ≤ number) × (number < calendar.years (suc year)) × (year < 10000) };
+        let mut left = number - years(year);
+        let year = year as u16;
+        let mut month = 1;
+        while month < 12 && left >= month_length(year, month) as u32 {
+            left -= month_length(year, month) as u32;
+            month += 1;
+        }
+        prove! { (left < calendar.month_length year month) × (calendar.number year month (left + 1) ≡ number) };
+        Some(Date { year, month, day: left as u8 + 1 })
+    }
+
+    /// 1 is Monday, and 7 is Sunday.
+    pub fn weekday(self) -> u8
+        ensures { result ≡ calendar.weekday (calendar.number self.year self.month self.day) }
+        ensures range { (1 ≤ result) × (result ≤ 7) }
+    {
+        ((self.number() + 5) % 7) as u8 + 1
+    }
+
+    /// The extended calendar form of ISO 8601, with a year of four digits, like 2026-12-19. RFC 3339 calls
+    /// it `full-date`.
+    pub fn write(self) -> [u8; 10]
+        ensures { result ≡ calendar.write self.year self.month self.day }
+    {
+        let century = (self.year / 100) as u8;
+        let rest = (self.year % 100) as u8;
+        [
+            tens(century),
+            ones(century),
+            tens(rest),
+            ones(rest),
+            b'-',
+            tens(self.month),
+            ones(self.month),
+            b'-',
+            tens(self.day),
+            ones(self.day),
+        ]
+    }
+
+    /// Takes exactly what `write` gives, so `None` for any other text, also if it says a day that there isn't.
+    pub fn read(text: &[u8]) -> Option<Date>
+        ensures same { (it : _) → result ≡ Some it → text.now ≡ calendar.write it.year it.month it.day }
+        ensures found {
+            (year month day : ℕ) → calendar.IsDate year month day → text.now ≡ calendar.write year month day
+            → (result ≡ None → ⊥)
+            × ((it : _) → result ≡ Some it → (it.year ≡ year) × (it.month ≡ month) × (it.day ≡ day))
+        }
+    {
+        if text.len() != 10 || text[4] != b'-' || text[7] != b'-' {
+            return None;
+        }
+        let century = two(text[0], text[1])?;
+        let rest = two(text[2], text[3])?;
+        let month = two(text[5], text[6])?;
+        let day = two(text[8], text[9])?;
+        Date::new(century as u16 * 100 + rest as u16, month, day)
+    }
+}
+
+fn tens(n: u8) -> u8
+    requires { n < 100 }
+    ensures { result ≡ n / 10 + 48 }
+{
+    n / 10 + 48
+}
+
+fn ones(n: u8) -> u8
+    ensures { result ≡ n % 10 + 48 }
+{
+    n % 10 + 48
+}
+
+/// The number below 100 with these digits.
+fn two(high: u8, low: u8) -> Option<u8>
+    ensures same { (n : _) → result ≡ Some n → (n < 100) × ([ high, low ] ≡ calendar.two n) }
+    ensures found { (n : ℕ) → n < 100 → [ high, low ] ≡ calendar.two n → result ≡ None → ⊥ }
+{
+    if 48 <= high && high <= 57 && 48 <= low && low <= 57 {
+        Some((high - 48) * 10 + (low - 48))
+    } else {
+        None
+    }
+}
+
+fn is_leap(year: u16) -> bool
+    ensures { result ≡ calendar.is_leap year }
+{
+    year % 400 == 0 || year % 100 != 0 && year % 4 == 0
+}
+
+fn month_length(year: u16, month: u8) -> u8
+    ensures value { result ≡ calendar.month_length year month }
+    ensures some { 28 ≤ result }
+    ensures few { result ≤ 31 }
+{
+    match month {
+        2 => if is_leap(year) { 29 } else { 28 },
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// The days of the years before this one. A leap year adds one for each fourth year, but not for each hundredth.
+fn years(year: u32) -> u32
+    requires { year ≤ 10000 }
+    ensures { result ≡ calendar.years year }
+{
+    year * 365 + (year + 3) / 4 + (year + 399) / 400 - (year + 99) / 100
+}
+
+/// The days of this many months.
+fn months(year: u16, count: u8) -> u32
+    requires { count < 12 }
+    ensures value { result ≡ calendar.months year count }
+    ensures few { result ≤ 341 }
+{
+    let mut days = 0;
+    for month in 0..count {
+        days += month_length(year, month + 1) as u32;
+    }
+    days
+}

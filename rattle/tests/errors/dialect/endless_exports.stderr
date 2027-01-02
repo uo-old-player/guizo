@@ -1,0 +1,7 @@
+error: this leads back to itself through `app::from_a_public_module`, with a larger type each time, so there is no end to the types that it needs
+  --> endless_exports.rs:19:1
+   |
+19 | fn from_a_public_module<T>(value: T) {
+   | ^
+
+found 1 error

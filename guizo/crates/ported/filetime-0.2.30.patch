@@ -1,0 +1,170 @@
+filetime 0.2.30, MIT OR Apache-2.0, https://github.com/alexcrichton/filetime
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -41,7 +41,7 @@
+ use std::time::{Duration, SystemTime, UNIX_EPOCH};
+ 
+ cfg_if::cfg_if! {
+-    if #[cfg(rust_199)] {
++    if #[cfg(any())] {
+         // Everything is implemented with `std`.
+     } else if #[cfg(target_os = "redox")] {
+         #[path = "redox.rs"]
+@@ -134,7 +134,7 @@
+     /// The returned value corresponds to the `mtime` field of `stat` on Unix
+     /// platforms and the `ftLastWriteTime` field on Windows platforms.
+     #[cfg_attr(
+-        rust_199,
++        any(),
+         deprecated(note = "use `std::fs::Metadata::modified` instead")
+     )]
+     pub fn from_last_modification_time(meta: &fs::Metadata) -> FileTime {
+@@ -147,7 +147,7 @@
+     /// The returned value corresponds to the `atime` field of `stat` on Unix
+     /// platforms and the `ftLastAccessTime` field on Windows platforms.
+     #[cfg_attr(
+-        rust_199,
++        any(),
+         deprecated(note = "use `std::fs::Metadata::accessed` instead")
+     )]
+     pub fn from_last_access_time(meta: &fs::Metadata) -> FileTime {
+@@ -162,7 +162,7 @@
+     /// that not all Unix platforms have this field available and may return
+     /// `None` in some circumstances.
+     #[cfg_attr(
+-        rust_199,
++        any(),
+         deprecated(note = "use `std::fs::Metadata::created` instead")
+     )]
+     pub fn from_creation_time(meta: &fs::Metadata) -> Option<FileTime> {
+@@ -258,7 +258,7 @@
+ ///
+ /// This function will set the `atime` and `mtime` metadata fields for a file
+ /// on the local filesystem, returning any error encountered.
+-#[cfg_attr(rust_199, deprecated(note = "use `std::fs::set_times` instead"))]
++#[cfg_attr(any(), deprecated(note = "use `std::fs::set_times` instead"))]
+ pub fn set_file_times<P>(p: P, atime: FileTime, mtime: FileTime) -> io::Result<()>
+ where
+     P: AsRef<Path>,
+@@ -273,11 +273,11 @@
+ 
+ /// Sets `times` on the file at `p`, following symlinks.
+ fn set_path_times(p: &Path, times: fs::FileTimes) -> io::Result<()> {
+-    #[cfg(rust_199)]
++    #[cfg(any())]
+     {
+         fs::set_times(p, times)
+     }
+-    #[cfg(not(rust_199))]
++    #[cfg(not(any()))]
+     {
+         imp::open(p)?.set_times(times)
+     }
+@@ -289,7 +289,7 @@
+ /// fields for a file handle , returning any error encountered. If `None` is
+ /// specified then the time won't be updated. If `None` is specified for both
+ /// options then no action is taken.
+-#[cfg_attr(rust_199, deprecated(note = "use `std::fs::File::set_times` instead"))]
++#[cfg_attr(any(), deprecated(note = "use `std::fs::File::set_times` instead"))]
+ pub fn set_file_handle_times(
+     f: &fs::File,
+     atime: Option<FileTime>,
+@@ -311,14 +311,14 @@
+ /// This function will set the `atime` and `mtime` metadata fields for a file
+ /// on the local filesystem, returning any error encountered.
+ #[cfg_attr(
+-    rust_199,
++    any(),
+     deprecated(note = "use `std::fs::set_times_nofollow` instead")
+ )]
+ pub fn set_symlink_file_times<P>(p: P, atime: FileTime, mtime: FileTime) -> io::Result<()>
+ where
+     P: AsRef<Path>,
+ {
+-    #[cfg(rust_199)]
++    #[cfg(any())]
+     {
+         fs::set_times_nofollow(
+             p.as_ref(),
+@@ -327,7 +327,7 @@
+                 .set_modified(mtime.into()),
+         )
+     }
+-    #[cfg(not(rust_199))]
++    #[cfg(not(any()))]
+     {
+         imp::set_symlink_file_times(p.as_ref(), atime, mtime)
+     }
+@@ -344,7 +344,7 @@
+ /// the `mtime`, but where not supported this may issue one syscall to learn the
+ /// existing `atime` so only the `mtime` can be configured.
+ #[cfg_attr(
+-    rust_199,
++    any(),
+     deprecated(note = "use `std::fs::set_times` with `FileTimes::set_modified` instead")
+ )]
+ pub fn set_file_mtime<P>(p: P, mtime: FileTime) -> io::Result<()>
+@@ -365,7 +365,7 @@
+ /// the `atime`, but where not supported this may issue one syscall to learn the
+ /// existing `mtime` so only the `atime` can be configured.
+ #[cfg_attr(
+-    rust_199,
++    any(),
+     deprecated(note = "use `std::fs::set_times` with `FileTimes::set_accessed` instead")
+ )]
+ pub fn set_file_atime<P>(p: P, atime: FileTime) -> io::Result<()>
+--- a/src/unix/android.rs
++++ b/src/unix/android.rs
+@@ -26,6 +26,6 @@
+     if rc == 0 {
+         Ok(())
+     } else {
+-        Err(io::Error::last_os_error())
++        Err(io::Error::from_raw_os_error(unsafe { *libc::__errno_location() }))
+     }
+ }
+--- a/src/unix/linux.rs
++++ b/src/unix/linux.rs
+@@ -35,7 +35,7 @@
+         if rc == 0 {
+             return Ok(());
+         }
+-        let err = io::Error::last_os_error();
++        let err = io::Error::from_raw_os_error(unsafe { *libc::__errno_location() });
+         if err.raw_os_error() == Some(libc::ENOSYS) {
+             INVALID.store(true, SeqCst);
+         } else {
+--- a/src/unix/macos.rs
++++ b/src/unix/macos.rs
+@@ -35,7 +35,7 @@
+         if rc == 0 {
+             return Ok(());
+         } else {
+-            return Err(io::Error::last_os_error());
++            return Err(io::Error::from_raw_os_error(unsafe { *libc::__errno_location() }));
+         }
+     }
+ 
+--- a/src/unix/utimensat.rs
++++ b/src/unix/utimensat.rs
+@@ -32,6 +32,6 @@
+     if rc == 0 {
+         Ok(())
+     } else {
+-        Err(io::Error::last_os_error())
++        Err(io::Error::from_raw_os_error(unsafe { *libc::__errno_location() }))
+     }
+ }
+--- a/src/unix/utimes.rs
++++ b/src/unix/utimes.rs
+@@ -52,7 +52,7 @@
+     return if rc == 0 {
+         Ok(())
+     } else {
+-        Err(io::Error::last_os_error())
++        Err(io::Error::from_raw_os_error(unsafe { *libc::__errno_location() }))
+     };
+ }
+ 

@@ -1,0 +1,168 @@
+-- Sign laws shared by callers of orientation and in_circle.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌-◌
+from Rattle.cocircle.specs use circle, cross, sign
+from Rattle.cocircle.specs.Lemmas.Plane use
+    centre, circle-at-corner, cross-same, centre-b, centre-c, circle-is-power, circle-moved, circle-swap, circle-swap-last,
+    circle-turn, cross-moved, cross-swap, cross-turn, far, moved, reversed, sign-reversed
+from Rattle.cocircle.specs.Lemmas.Ring use casts, int-injective
+from RattleFloats.Solve.Rat use alike, atom, ring
+from Rattle.cocircle.types use Negative, Point, Positive, Sign, Zero
+from RattleIntegers.Integer use negative, negsuc, pos, ℤ, ◌*ℤ◌, ◌-ℤ◌, ◌<ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from std.Logic use ◌↔◌, ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub turn : (a b c : Point) → Sign
+turn a b c = sign (cross a b c)
+
+abbrev pub incircle : (a b c d : Point) → Sign
+incircle a b c d = sign (circle a b c d)
+
+pub zero-sign : (n : ℤ) → sign n ≡ Zero ↔ n ≡ pos 0
+zero-sign (pos zero) = (λ _. refl, λ _. refl)
+zero-sign (pos (suc n)) = (λ h. absurd (cc h), λ h. absurd (omega (integers, h)))
+zero-sign (negsuc n) = (λ h. absurd (cc h), λ h. absurd (omega (integers, h)))
+
+pub positive-sign : (n : ℤ) → sign n ≡ Positive ↔ pos 0 <ℤ n
+positive-sign (pos zero) = (λ h. absurd (cc h), λ h. absurd (omega (integers, h)))
+positive-sign (pos (suc n)) = (λ _. omega integers, λ _. refl)
+positive-sign (negsuc n) = (λ h. absurd (cc h), λ h. absurd (omega (integers, h)))
+
+pub negative-sign : (n : ℤ) → sign n ≡ Negative ↔ n <ℤ pos 0
+negative-sign (pos zero) = (λ h. absurd (cc h), λ h. absurd (omega (integers, h)))
+negative-sign (pos (suc n)) = (λ h. absurd (cc h), λ h. absurd (omega (integers, h)))
+negative-sign (negsuc n) = (λ _. omega integers, λ _. refl)
+
+pub turn-cycle : (a b c : Point) → turn b c a ≡ turn a b c
+turn-cycle a b c = ap sign (cross-turn a b c)
+
+pub turn-swap : (a b c : Point) → turn b a c ≡ reversed (turn a b c)
+turn-swap a b c = ap sign (cross-swap a b c) ∙ sign-reversed _
+
+pub turn-moved : (v a b c : Point) → turn (moved v a) (moved v b) (moved v c) ≡ turn a b c
+turn-moved v a b c = ap sign (cross-moved v a b c)
+
+pub incircle-cycle : (a b c d : Point) → incircle b c a d ≡ incircle a b c d
+incircle-cycle a b c d = ap sign (circle-turn a b c d)
+
+pub incircle-swap : (a b c d : Point) → incircle b a c d ≡ reversed (incircle a b c d)
+incircle-swap a b c d = ap sign (circle-swap a b c d) ∙ sign-reversed _
+
+pub incircle-swap-last : (a b c d : Point) → incircle a b d c ≡ reversed (incircle a b c d)
+incircle-swap-last a b c d = ap sign (circle-swap-last a b c d) ∙ sign-reversed _
+
+pub incircle-moved : (v a b c d : Point)
+    → incircle (moved v a) (moved v b) (moved v c) (moved v d) ≡ incircle a b c d
+incircle-moved v a b c d = ap sign (circle-moved v a b c d)
+
+-- With clockwise corners the same radius comparison gives the opposite sign.
+abbrev pub oriented : Sign → Sign → Sign
+oriented Positive s = s
+oriented Negative s = reversed s
+oriented Zero _ = Zero
+
+nonzero-product : (m n : ℕ) → suc m * suc n ≡ suc (suc m * suc n - 1)
+nonzero-product m n = omega
+
+times-zero : (m : ℕ) → m * 0 ≡ 0
+times-zero m = omega
+
+zero-times : (m : ℕ) → 0 * m ≡ 0
+zero-times m = omega
+
+product-sign : (m n : ℤ) → sign (m *ℤ n) ≡ oriented (sign n) (sign m)
+product-sign (pos zero) (pos zero) = refl
+product-sign (pos zero) (pos (suc n)) = ap (λ k. sign (pos k)) (zero-times (suc n))
+product-sign (pos zero) (negsuc n) = ap (λ k. sign (negative k)) (zero-times (suc n))
+product-sign (pos (suc m)) (pos zero) = ap (λ k. sign (pos k)) (times-zero (suc m))
+product-sign (negsuc m) (pos zero) = ap (λ k. sign (negative k)) (times-zero (suc m))
+product-sign (pos (suc m)) (pos (suc n)) = ap (λ k. sign (pos k)) (nonzero-product m n)
+product-sign (pos (suc m)) (negsuc n) = ap (λ k. sign (negative k)) (nonzero-product m n)
+product-sign (negsuc m) (pos (suc n)) = ap (λ k. sign (negative k)) (nonzero-product m n)
+product-sign (negsuc m) (negsuc n) = ap (λ k. sign (pos k)) (nonzero-product m n)
+
+pub square-sign : (m : ℤ) → m ≢ pos 0 → sign (m *ℤ m) ≡ Positive
+square-sign (pos zero) nz = absurd (nz refl)
+square-sign (pos (suc n)) _ = product-sign (pos (suc n)) (pos (suc n))
+square-sign (negsuc n) _ = product-sign (negsuc n) (negsuc n)
+
+-- u/m is any common centre, r is the squared radius scaled by m^2.
+pub circle-sign : (m r : ℤ) (u a b c d : Point)
+    → m ≢ pos 0
+    → far m u a ≡ r → far m u b ≡ r → far m u c ≡ r
+    → incircle a b c d ≡ oriented (turn a b c) (sign (r -ℤ far m u d))
+circle-sign m r u a b c d nz ha hb hc =
+    let power = circle-is-power m r u a b c d ha hb hc in
+    sym (scale (m *ℤ m) (circle a b c d) (square-sign m nz))
+      ∙ ap sign power ∙ product-sign (r -ℤ far m u d) (cross a b c)
+  where
+    scale : (s n : ℤ) → sign s ≡ Positive → sign (s *ℤ n) ≡ sign n
+    scale s n h = commute s n ∙ product-sign n s ∙ ap (λ k. oriented k (sign n)) h
+      where
+        commute : (s n : ℤ) → sign (s *ℤ n) ≡ sign (n *ℤ s)
+        commute s n = ap sign (int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt)))
+
+-- No centre or radius to supply. The denominator may be negative.
+pub circumcircle : (a b c d : Point) → turn a b c ≢ Zero →
+    let m = pos 2 *ℤ cross a b c in
+    let u = centre a b c in
+    (m ≢ pos 0) × (incircle a b c d ≡ oriented (turn a b c) (sign (far m u a -ℤ far m u d)))
+circumcircle a b c d nonflat =
+    let nz = twice (cross a b c) nonflat in
+    (nz, circle-sign _ _ (centre a b c) a b c d nz refl (centre-b a b c) (centre-c a b c))
+  where
+    twice : (n : ℤ) → sign n ≢ Zero → pos 2 *ℤ n ≢ pos 0
+    twice n h e = h ((zero-sign n).1 (omega only (integers, e)))
+
+-- A one-place rotation of all four rows changes sign, two places preserve it.
+pub incircle-next : (a b c d : Point) → incircle b c d a ≡ reversed (incircle a b c d)
+incircle-next a b c d = incircle-swap-last b c a d ∙ ap reversed (incircle-cycle a b c d)
+
+pub incircle-across : (a b c d : Point) → incircle c d a b ≡ incircle a b c d
+incircle-across a b c d =
+    incircle-next b c d a ∙ ap reversed (incircle-next a b c d) ∙ twice (incircle a b c d)
+  where
+    twice : (s : Sign) → reversed (reversed s) ≡ s
+    twice Negative = refl
+    twice Positive = refl
+    twice Zero = refl
+
+pub turn-repeat : (a b : Point) →
+    (turn a a b ≡ Zero) × (turn a b a ≡ Zero) × (turn b a a ≡ Zero)
+turn-repeat a b =
+    let same = ap sign (cross-same a b) in
+    (same, turn-cycle a a b ∙ same, sym (turn-cycle b a a) ∙ same)
+
+-- All six pairs, even when more than two points coincide.
+pub incircle-repeat : (a b c : Point) →
+    (incircle a a b c ≡ Zero) × (incircle a b a c ≡ Zero) × (incircle a b c a ≡ Zero)
+    × (incircle b a a c ≡ Zero) × (incircle b a c a ≡ Zero) × (incircle b c a a ≡ Zero)
+incircle-repeat a b c =
+    let last = ap sign (circle-at-corner a b c) in
+    let third = incircle-swap-last a b c a ∙ ap reversed last in
+    let second = incircle-cycle b a a c ∙ incircle-cycle a b a c ∙ third in
+    (second, third, last, incircle-cycle a b a c ∙ third, incircle-swap a b c a ∙ ap reversed last,
+      incircle-cycle a b c a ∙ last)
+
+-- Exchange each possible pair, in order AB, AC, BC.
+pub turn-swaps : (a b c : Point) →
+    let s = reversed (turn a b c) in
+    (turn b a c ≡ s) × (turn c b a ≡ s) × (turn a c b ≡ s)
+turn-swaps a b c =
+    let ab = turn-swap a b c in
+    let bc = turn-cycle b a c ∙ ab in
+    (ab, turn-cycle a c b ∙ bc, bc)
+
+-- Exchange AB, AC, BC, then AD, BD, CD. The query may trade places with any corner.
+pub incircle-swaps : (a b c d : Point) →
+    let s = reversed (incircle a b c d) in
+    (incircle b a c d ≡ s) × (incircle c b a d ≡ s) × (incircle a c b d ≡ s)
+    × (incircle d b c a ≡ s) × (incircle a d c b ≡ s) × (incircle a b d c ≡ s)
+incircle-swaps a b c d =
+    let ab = incircle-swap a b c d in
+    let bc = incircle-cycle b a c d ∙ ab in
+    let ad = incircle-cycle c d b a ∙ incircle-cycle b c d a ∙ incircle-next a b c d in
+    let bd = incircle-cycle c a d b ∙ incircle-cycle d c a b ∙ incircle-swap c d a b
+          ∙ ap reversed (incircle-across a b c d) in
+    (ab, incircle-cycle a c b d ∙ bc, bc, ad, bd, incircle-swap-last a b c d)

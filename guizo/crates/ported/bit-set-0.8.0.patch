@@ -1,0 +1,15 @@
+bit-set 0.8.0, Apache-2.0 OR MIT, https://github.com/contain-rs/bit-set
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -129,9 +129,6 @@
+         }
+     }
+ 
+-    fn clone_from(&mut self, other: &Self) {
+-        self.bit_vec.clone_from(&other.bit_vec);
+-    }
+ }
+ 
+ impl<B: BitBlock> Default for BitSet<B> {

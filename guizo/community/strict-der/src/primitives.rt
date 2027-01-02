@@ -1,0 +1,169 @@
+//! Strict ASN.1 DER primitive codecs (ITU-T X.690 §11):
+//! `BOOLEAN`, `NULL`, `INTEGER` (signed, positive, non-negative), and `BIT STRING`.
+
+use crate::tlv::push_bytes;
+
+ghost { use Rattle.strict_der.specs.Primitives as twin };
+ghost { from Rattle.strict_der.specs.Parser use if◌then◌else◌, option_map };
+
+// ---- BOOLEAN & NULL
+
+pub fn parse_bool_content(content: &[u8]) -> Option<bool>
+    ensures { result ≡ twin.parse_bool_content content.now }
+{
+    match content {
+        &[0x00] => Some(false),
+        &[0xFF] => Some(true),
+        _ => None,
+    }
+}
+
+pub fn encode_bool_content(b: bool) -> Vec<u8>
+    ensures { result ≡ twin.encode_bool_content b }
+{
+    let mut out = Vec::new();
+    out.push(if b { 0xFF } else { 0x00 });
+    out
+}
+
+pub fn parse_null_content(content: &[u8]) -> Option<()>
+    ensures { result ≡ twin.parse_null_content content.now }
+{
+    if content.len() == 0 { Some(()) } else { None }
+}
+
+// ---- INTEGER (minimal two's-complement)
+
+pub fn is_canonical_int(content: &[u8]) -> bool
+    ensures { result ≡ twin.is_canonical_int content.now }
+{
+    match content {
+        &[] => false,
+        &[_] => true,
+        &[0x00, b1, ..] => b1 >= 0x80,
+        &[0xFF, b1, ..] => b1 < 0x80,
+        _ => true,
+    }
+}
+
+pub fn is_canonical_pos_int(content: &[u8]) -> bool
+    ensures { result ≡ twin.is_canonical_pos_int content.now }
+{
+    match content {
+        &[] => false,
+        &[b0] => b0 > 0 && b0 < 0x80,
+        &[b0, _, ..] => b0 < 0x80 && is_canonical_int(content),
+    }
+}
+
+pub fn is_canonical_nonneg_int(content: &[u8]) -> bool
+    ensures { result ≡ twin.is_canonical_nonneg_int content.now }
+{
+    match content {
+        &[] => false,
+        &[b0] => b0 < 0x80,
+        &[b0, _, ..] => b0 < 0x80 && is_canonical_int(content),
+    }
+}
+
+pub fn parse_int_content<'a>(content: &'a [u8]) -> Option<&'a [u8]>
+    ensures { option_map (λ s. s.now) result ≡ twin.parse_int_content content.now }
+{
+    if is_canonical_int(content) { Some(content) } else { None }
+}
+
+pub fn parse_pos_int_content<'a>(content: &'a [u8]) -> Option<&'a [u8]>
+    ensures { option_map (λ s. s.now) result ≡ twin.parse_pos_int_content content.now }
+{
+    if is_canonical_pos_int(content) { Some(content) } else { None }
+}
+
+pub fn parse_nonneg_int_content<'a>(content: &'a [u8]) -> Option<&'a [u8]>
+    ensures { option_map (λ s. s.now) result ≡ twin.parse_nonneg_int_content content.now }
+{
+    if is_canonical_nonneg_int(content) { Some(content) } else { None }
+}
+
+pub(crate) fn strip_sign_zero(bytes: &[u8]) -> &[u8]
+    ensures { result.now ≡ twin.strip_sign_zero bytes.now }
+    ensures numeric { twin.be_nat result.now ≡ twin.be_nat bytes.now }
+{
+    match bytes {
+        &[0x00, _, ..] => &bytes[1..],
+        _ => bytes,
+    }
+}
+
+/// Normalizes unsigned big-endian bytes into a canonical positive DER `INTEGER`
+/// payload (stripping leading `0x00` bytes and prepending `0x00` iff MSB `>= 0x80`).
+/// Returns `None` if zero or empty.
+pub fn normalize_pos_int(be_bytes: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ twin.normalize_pos_int be_bytes.now }
+    ensures valid {
+        elim result [
+          | None ↦ twin.be_nat be_bytes.now ≡ 0
+          | Some norm ↦ twin.IsCanonicalPosInt norm × (twin.be_nat norm ≡ twin.be_nat be_bytes.now)
+        ]
+    }
+{
+    let mut rest = be_bytes;
+    'skip_zeros: loop {
+        match rest {
+            &[0x00, ref tl @ ..] => rest = tl,
+            _ => break,
+        }
+    }
+    let &[first, ..] = rest else { return None };
+    let mut out = Vec::new();
+    if first >= 0x80 {
+        out.push(0x00);
+    }
+    push_bytes(rest, &mut out);
+    Some(out)
+}
+
+// ---- BIT STRING
+
+pub fn is_canonical_bit_string(unused: u8, data: &[u8]) -> bool
+    ensures { result ≡ twin.is_canonical_bit_string unused data.now }
+{
+    if unused >= 8 { return false; }
+    let n = data.len();
+    if n == 0 {
+        unused == 0
+    } else {
+        (data[n - 1] & ((1u8 << unused) - 1)) == 0
+    }
+}
+
+pub fn encode_bit_string_content(unused: u8, data: &[u8]) -> Vec<u8>
+    requires { twin.is_canonical_bit_string unused data.now ≡ true }
+    ensures { result ≡ twin.encode_bit_string_content unused data.now }
+{
+    let mut out = Vec::new();
+    out.push(unused);
+    push_bytes(data, &mut out);
+    out
+}
+
+/// Runtime-checked `BIT STRING` content encoder; returns `None` if `unused >= 8`,
+/// `data` is empty with `unused > 0`, or trailing unused bits are non-zero.
+pub fn try_encode_bit_string_content(unused: u8, data: &[u8]) -> Option<Vec<u8>>
+    ensures {
+        result ≡ if twin.is_canonical_bit_string unused data.now then
+            Some (twin.encode_bit_string_content unused data.now)
+        else
+            None
+    }
+{
+    if !is_canonical_bit_string(unused, data) { return None; }
+    Some(encode_bit_string_content(unused, data))
+}
+
+pub fn parse_bit_string_content<'a>(content: &'a [u8]) -> Option<(u8, &'a [u8])>
+    ensures { option_map (λ p. (p.0, p.1.now)) result ≡ twin.parse_bit_string_content content.now }
+    ensures valid { elim result [ None ↦ ⊤ | Some p ↦ twin.is_canonical_bit_string p.0 p.1.now ≡ true ] }
+{
+    let &[unused, ref data @ ..] = content else { return None };
+    if is_canonical_bit_string(unused, data) { Some((unused, data)) } else { None }
+}

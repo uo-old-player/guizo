@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Modified by the Guizo project: corrections generic-future-constants, own-nth, closure-results and
--- function-any of guizo/registry/corrections.toml.
+-- Modified by the Guizo project: corrections generic-future-constants, own-nth, closure-results, function-any,
+-- inferred-pointers and tried-never of guizo/registry/corrections.toml.
 
 mod invariants {𝓁} where
 pub mod Tree
@@ -15,11 +15,13 @@ pub from Rattle.typeck.crate.invariants.Checker.Annotations {𝓁} use
     checker-annotations-impl-Checker-src-substitute
 pub from Rattle.typeck.crate.invariants.Checker.Calls.Arguments {𝓁} use
     checker-calls-arguments-impl-Checker-src-next_argument,
-    checker-calls-arguments-impl-Checker-src-next_late_argument
+    checker-calls-arguments-impl-Checker-src-next_late_argument,
+    checker-calls-arguments-impl-Checker-src-variadic_signature
 pub from Rattle.typeck.crate.invariants.Checker.Calls.FunctionNames {𝓁} use
     checker-calls-function_names-impl-Checker-name_of_type,
     checker-calls-function_names-impl-Checker-name_with_own_type
 pub from Rattle.typeck.crate.invariants.Checker.Calls.FunctionValues {𝓁} use
+    checker-calls-function_values-impl-Checker-at_some_lifetimes,
     checker-calls-function_values-impl-Checker-as_earlier_forwarder,
     checker-calls-function_values-impl-Checker-by_value,
     checker-calls-function_values-impl-Checker-constructor_as_closure,
@@ -113,6 +115,7 @@ pub from Rattle.typeck.crate.invariants.Checker.Destructuring {𝓁} use
     checker-destructuring-impl-Checker-src-tuple_length, checker-destructuring-rest_in
 pub from Rattle.typeck.crate.invariants.Checker.Finish {𝓁} use
     checker-finish-impl-Checker-check_operators, checker-finish-impl-Checker-check_patterns,
+    checker-finish-impl-Checker-default_to_never, checker-finish-impl-Checker-is_fit_for_never,
     checker-finish-impl-Checker-explain_errors, checker-finish-impl-Checker-first_private,
     checker-finish-impl-Checker-first_undecided, checker-finish-impl-Checker-first_unknown,
     checker-finish-impl-Checker-has_unknown, checker-finish-impl-Checker-settle_constants
@@ -236,6 +239,9 @@ pub from Rattle.typeck.crate.invariants.Checker.Structs {𝓁} use
     checker-structs-field_named, checker-structs-impl-Checker-src-field,
     checker-structs-impl-Checker-src-field_at, checker-structs-impl-Checker-src-next_late_field,
     checker-structs-impl-Checker-src-next_positional_field, checker-structs-impl-Checker-src-update
+pub from Rattle.typeck.crate.invariants.Checker.Structs.Moved {𝓁} use
+    checker-structs-moved-impl-Checker-as_unaligned_place,
+    checker-structs-moved-impl-Checker-moved_around, checker-structs-moved-impl-Checker-same_path
 pub from Rattle.typeck.crate.invariants.Checker.Structs.Offsets {𝓁} use
     checker-structs-offsets-impl-Checker-is_at_number,
     checker-structs-offsets-impl-Checker-step_outside
@@ -243,6 +249,8 @@ pub from Rattle.typeck.crate.invariants.Checker.Structs.Tuples {𝓁} use
     checker-structs-tuples-impl-Checker-field_of_tuple,
     checker-structs-tuples-impl-Checker-nest_subpatterns,
     checker-structs-tuples-impl-Checker-type_of_field, checker-structs-tuples-start_of
+pub from Rattle.typeck.crate.invariants.Checker.Structs.Unions {𝓁} use
+    checker-structs-unions-impl-Checker-use_uniquely
 pub from Rattle.typeck.crate.invariants.Context.Errors {𝓁} use
     context-errors-impl-Context-lacks_projection_since
 pub from Rattle.typeck.crate.invariants.Context.Goals {𝓁} use

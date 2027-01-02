@@ -1,0 +1,45 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+# Builds one program from its one source with rustc on other systems, and asks for the answers that the program of
+# Guizo gives on Linux. `stack` asks both of them on Linux. See guizo/docs/DECISIONS/0014-one-source-for-other-systems.md.
+name: one-source
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "guizo/ci/one-source.sh"
+      - "guizo/stack/csv/**"
+      - "guizo/stack/json/**"
+      - "guizo/stack/examples/csv_to_json.rs"
+      - ".github/workflows/one-source.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: one-source-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ask:
+    name: ask (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build it, and compare what it says
+        run: guizo/ci/one-source.sh out | tee -a "$GITHUB_STEP_SUMMARY"

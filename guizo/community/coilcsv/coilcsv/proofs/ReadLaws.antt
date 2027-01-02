@@ -1,0 +1,482 @@
+-- The machine reads exactly what the grammar describes.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.coilcsv.specs.Csv use
+    Field, IsCsv, IsField, IsRecord, IsSeparator, Record, doubled, has_special, is_special, quoted
+from Rattle.coilcsv.specs.Machine use
+    Rest, closed, line, plain, quoted as inside, resume, return, run, start, with_byte, with_field,
+    with_record
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use length, length-append
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub append-more : {A : Type 0} (a b c : List A) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+append-more [] b c = refl
+append-more (x ∷ a) b c = ap (λ list. x ∷ list) (append-more a b c)
+
+pub append-nothing : {A : Type 0} (a : List A) → a ++ [] ≡ a
+append-nothing [] = refl
+append-nothing (x ∷ a) = ap (λ list. x ∷ list) (append-nothing a)
+
+abbrev with_bytes : Field → Option Rest → Option Rest
+with_bytes [] rest = rest
+with_bytes (byte ∷ field) rest = with_byte byte (with_bytes field rest)
+
+all-bytes : (field : Field) (fields : List Field) (records : List Record)
+    → with_bytes field (some ([], fields, records)) ≡ some (field, fields, records)
+all-bytes [] fields records = refl
+all-bytes (byte ∷ field) fields records = ap (with_byte byte) (all-bytes field fields records)
+
+mod _ (sep : ℕ) (valid : IsSeparator sep) where
+  -- ---- One byte
+
+  abbrev Kind : ℕ → Type 0
+  Kind byte = (byte ≡ sep) ⊎ (byte ≡ 10) ⊎ (byte ≡ 13) ⊎ (byte ≡ 34) ⊎ (is_special sep byte ≡ false)
+
+  kind : (byte : ℕ) → Kind byte
+  kind byte = go (eqb byte sep) (eqb byte 10) (eqb byte 13) (eqb byte 34) refl refl refl refl
+    where
+      go : (a b c d : Bool)
+          → eqb byte sep ≡ a
+          → eqb byte 10 ≡ b
+          → eqb byte 13 ≡ c
+          → eqb byte 34 ≡ d
+          → Kind byte
+      go true _ _ _ is _ _ _ = inl ((eqb-eq-true_iff _ _).0 is)
+      go false true _ _ _ is _ _ = inr (inl ((eqb-eq-true_iff _ _).0 is))
+      go false false true _ _ _ is _ = inr (inr (inl ((eqb-eq-true_iff _ _).0 is)))
+      go false false false true _ _ _ is = inr (inr (inr (inl ((eqb-eq-true_iff _ _).0 is))))
+      go false false false false a b c d = inr (inr (inr (inr (grind only (a, b, c, d)))))
+
+  -- What can follow a field.
+  abbrev Ends : List ℕ → Type 0
+  Ends [] = Unit
+  Ends (byte ∷ _) = (byte ≡ sep) ⊎ (byte ≡ 10) ⊎ (byte ≡ 13)
+
+  same-line : (text : List ℕ) → run sep line text ≡ run sep start text
+  same-line [] = refl
+  same-line (_ ∷ _) = refl
+
+  same-closed : (text : List ℕ) → Ends text → run sep closed text ≡ run sep plain text
+  same-closed [] _ = refl
+  same-closed (byte ∷ text) ends = grind
+
+  same-start : (text : List ℕ) → Ends text → run sep start text ≡ run sep plain text
+  same-start [] _ = refl
+  same-start (byte ∷ text) ends = grind
+
+  at-separator : (text : List ℕ) → run sep plain (sep ∷ text) ≡ with_field (run sep start text)
+  at-separator text = grind
+
+  at-lf : (text : List ℕ) → run sep plain (10 ∷ text) ≡ with_record text (run sep start text)
+  at-lf text = grind only valid
+
+  at-cr : (text : List ℕ) → run sep plain (13 ∷ text) ≡ run sep return text
+  at-cr text = grind only valid
+
+  -- ---- What the grammar describes is read
+
+  plain-run : (field : Field) (rest : List ℕ)
+      → has_special sep field ≡ false
+      → run sep plain (field ++ rest) ≡ with_bytes field (run sep plain rest)
+  plain-run [] rest _ = refl
+  plain-run (byte ∷ field) rest nothing =
+      let more = plain-run field rest (grind only nothing) in grind only (more, nothing)
+
+  quoted-run : (field : Field) (rest : List ℕ)
+      → run sep inside (doubled field ++ 34 ∷ rest) ≡ with_bytes field (run sep closed rest)
+  quoted-run [] rest = refl
+  quoted-run (byte ∷ field) rest = grind only (quoted-run field rest, valid)
+
+  field-run : (text rest : List ℕ) (field : Field)
+      → IsField sep text field
+      → Ends rest
+      → run sep start (text ++ rest) ≡ with_bytes field (run sep plain rest)
+  field-run text rest [] (inl (_, is)) ends =
+      ap (λ list. run sep start (list ++ rest)) is ∙ same-start rest ends
+  field-run text rest (byte ∷ field) (inl (nothing, is)) ends =
+      let more = plain-run field rest (grind only nothing) in
+      ap (λ list. run sep start (list ++ rest)) is ∙ grind only (more, nothing)
+  field-run text rest field (inr is) ends =
+      let all : quoted field ++ rest ≡ 34 ∷ doubled field ++ 34 ∷ rest =
+        ap (λ list. 34 ∷ list) (append-more (doubled field) [ 34 ] rest) in
+      let first : run sep start (34 ∷ doubled field ++ 34 ∷ rest)
+          ≡ run sep inside (doubled field ++ 34 ∷ rest) =
+        grind only valid in
+      ap (λ list. run sep start (list ++ rest)) is
+      ∙ ap (run sep start) all
+      ∙ first
+      ∙ quoted-run field rest
+      ∙ ap (with_bytes field) (same-closed rest ends)
+
+  record-run : (text rest : List ℕ) (field : Field) (fields : List Field) (records : List Record)
+      → IsRecord sep text (field ∷ fields)
+      → Ends rest
+      → run sep plain rest ≡ some ([], [], records)
+      → run sep start (text ++ rest) ≡ some (field, fields, records)
+  record-run text rest field [] records is ends after =
+      field-run text rest field is ends ∙ ap (with_bytes field) after ∙ all-bytes field [] records
+  record-run text rest field (next ∷ fields) records (first, others, whole, is, are) ends after =
+      let more = record-run others rest next fields records are ends after in
+      ap (λ list. run sep start (list ++ rest)) whole
+      ∙ ap (run sep start) (append-more first (sep ∷ others) rest)
+      ∙ field-run first (sep ∷ others ++ rest) field is (inl refl)
+      ∙ ap (with_bytes field) (at-separator (others ++ rest) ∙ ap with_field more)
+      ∙ all-bytes field (next ∷ fields) records
+
+  abbrev pub parsed : List ℕ → Option (List Record)
+  parsed text = resume sep line [] [] [] text
+
+  parsed-rest : (text : List ℕ) (records : List Record)
+      → parsed text ≡ some records
+      → with_record text (run sep start text) ≡ some ([], [], records)
+  parsed-rest [] records is = grind only is
+  parsed-rest (byte ∷ text) records is = go (run sep start (byte ∷ text)) refl
+    where
+      go : (it : Option Rest)
+          → run sep start (byte ∷ text) ≡ it
+          → with_record (byte ∷ text) it ≡ some ([], [], records)
+      go none what = absurd (grind only (is, what, same-line (byte ∷ text)))
+      go (some (field, fields, others)) what = grind only (is, what, same-line (byte ∷ text))
+
+  parsed-some : (text : List ℕ) (field : Field) (fields : List Field) (records : List Record)
+      → text ≢ []
+      → run sep start text ≡ some (field, fields, records)
+      → parsed text ≡ some ((field ∷ fields) ∷ records)
+  parsed-some [] field fields records some-text _ = absurd (some-text refl)
+  parsed-some (byte ∷ text) field fields records _ is = grind only (is, same-line (byte ∷ text))
+
+  not-nothing : (text rest : List ℕ) (byte : ℕ) → text ++ byte ∷ rest ≢ []
+  not-nothing [] rest byte is = grind only is
+  not-nothing (_ ∷ _) rest byte is = grind only is
+
+  pub complete :
+      (text : List ℕ) (records : List Record) → IsCsv sep text records → parsed text ≡ some records
+  complete text [] is = ap parsed is
+  complete text ([] ∷ records) (first, rest, is, _) = elim is [ ]
+  complete text ((field ∷ fields) ∷ records) (first, rest, is, inl (inl whole, more)) =
+      let after = at-cr (10 ∷ rest) ∙ parsed-rest rest records (complete rest records more) in
+      ap parsed whole
+      ∙ parsed-some (first ++ 13 ∷ 10 ∷ rest) field fields records
+          (not-nothing first (10 ∷ rest) 13)
+          (record-run first (13 ∷ 10 ∷ rest) field fields records is (inr (inr refl)) after)
+  complete text ((field ∷ fields) ∷ records) (first, rest, is, inl (inr whole, more)) =
+      let after = at-lf rest ∙ parsed-rest rest records (complete rest records more) in
+      ap parsed whole
+      ∙ parsed-some (first ++ 10 ∷ rest) field fields records (not-nothing first rest 10)
+          (record-run first (10 ∷ rest) field fields records is (inr (inl refl)) after)
+  complete text ((field ∷ fields) ∷ records) (first, rest, is, inr (whole, some-text, last)) =
+      ap parsed whole
+      ∙ parsed-some first field fields records some-text (
+          ap (run sep start) (sym (append-nothing first))
+          ∙ record-run first [] field fields records is (record {}) (grind only last))
+
+  -- ---- What is read is as the grammar describes it
+
+  with_byte-some :
+      (byte : ℕ) (it : Option Rest) (field : Field) (fields : List Field) (records : List Record)
+      → with_byte byte it ≡ some (field, fields, records)
+      → (tail : Field) × (it ≡ some (tail, fields, records)) × (field ≡ byte ∷ tail)
+  with_byte-some byte none field fields records is = absurd (grind only is)
+  with_byte-some byte (some (tail, more, others)) field fields records is =
+      (tail, grind only is, grind only is)
+
+  -- What follows a field: the end, another field, or other records.
+  abbrev After :
+      (rest : List ℕ) (field : Field) (fields : List Field) (records : List Record) → Type 0
+  After rest field fields records =
+      (field ≡ [])
+      × (((rest ≡ []) × (fields ≡ []) × (records ≡ []))
+          ⊎ ((text : List ℕ) × (next : Field) × (more : List Field) × (rest ≡ sep ∷ text)
+              × (fields ≡ next ∷ more)
+              × (run sep start text ≡ some (next, more, records)))
+          ⊎ ((text : List ℕ) × ((rest ≡ 13 ∷ 10 ∷ text) ⊎ (rest ≡ 10 ∷ text))
+              × (fields ≡ [])
+              × (parsed text ≡ some records)))
+
+  ended : (text : List ℕ) (field : Field) (fields : List Field) (records : List Record)
+      → with_record text (run sep start text) ≡ some (field, fields, records)
+      → (field ≡ []) × (fields ≡ []) × (parsed text ≡ some records)
+  ended [] field fields records is = (grind only is, grind only is, grind only is)
+  ended (byte ∷ text) field fields records is = go (run sep start (byte ∷ text)) refl
+    where
+      go : (it : Option Rest)
+          → run sep start (byte ∷ text) ≡ it
+          → (field ≡ []) × (fields ≡ []) × (parsed (byte ∷ text) ≡ some records)
+      go none what = absurd (grind only (is, what))
+      go (some (next, more, others)) what = (grind only (is, what), grind only (is, what),
+          parsed-some (byte ∷ text) next more others (λ it. absurd (grind only it)) what
+            ∙ grind only (is, what))
+
+  after : (rest : List ℕ) (field : Field) (fields : List Field) (records : List Record)
+      → Ends rest
+      → run sep plain rest ≡ some (field, fields, records)
+      → After rest field fields records
+  after [] field fields records _ is = (grind only is, inl (refl, grind only is, grind only is))
+  after (byte ∷ text) field fields records (inl same) is = go (run sep start text) refl
+    where
+      split : with_field (run sep start text) ≡ some (field, fields, records)
+      split = sym (at-separator text) ∙ ap (λ b. run sep plain (b ∷ text)) (sym same) ∙ is
+
+      go : (it : Option Rest) → run sep start text ≡ it → After (byte ∷ text) field fields records
+      go none what = absurd (grind only (split, what))
+      go (some (next, more, others)) what =
+          let others-are : others ≡ records = grind only (split, what) in
+          (grind only (split, what),
+            inr (
+              inl (text, next, more, ap (λ b. b ∷ text) same, grind only (split, what),
+                what ∙ ap (λ list. some (next, more, list)) others-are)))
+  after (byte ∷ text) field fields records (inr (inl same)) is =
+      let (one, two, three) =
+        ended text field fields records
+          (sym (at-lf text) ∙ ap (λ b. run sep plain (b ∷ text)) (sym same) ∙ is) in
+      (one, inr (inr (text, inr (ap (λ b. b ∷ text) same), two, three)))
+  after [ byte ] field fields records (inr (inr same)) is =
+      let nothing : none ≡ some (field, fields, records) =
+        sym (at-cr []) ∙ ap (λ b. run sep plain [ b ]) (sym same) ∙ is in
+      absurd (grind only nothing)
+  after (byte ∷ next ∷ text) field fields records (inr (inr same)) is = go (eqb next 10) refl
+    where
+      split : run sep return (next ∷ text) ≡ some (field, fields, records)
+      split = sym (at-cr (next ∷ text)) ∙ ap (λ b. run sep plain (b ∷ next ∷ text)) (sym same) ∙ is
+
+      go : (test : Bool) → eqb next 10 ≡ test → After (byte ∷ next ∷ text) field fields records
+      go false other = absurd (grind only (split, other))
+      go true lf =
+          let here : next ≡ 10 = (eqb-eq-true_iff _ _).0 lf in
+          let (one, two, three) = ended text field fields records (grind only (split, lf)) in
+          (one,
+            inr (
+              inr (text, inl (ap (λ b. b ∷ next ∷ text) same ∙ ap (λ b. 13 ∷ b ∷ text) here), two,
+                three)))
+
+  -- The rest of a field, and what follows it.
+  abbrev Parts :
+      (IsText : List ℕ → Type 0) (text : List ℕ) (fields : List Field) (records : List Record)
+      → Type 0
+  Parts IsText text fields records =
+      (first rest : List ℕ) × (text ≡ first ++ rest)
+      × IsText first
+      × Ends rest
+      × (run sep plain rest ≡ some ([], fields, records))
+
+  nothing-before : (text : List ℕ) (field : Field) (fields : List Field) (records : List Record)
+      → Ends text
+      → run sep plain text ≡ some (field, fields, records)
+      → (field ≡ []) × (run sep plain text ≡ some ([], fields, records))
+  nothing-before text field fields records ends is =
+      let same = (after text field fields records ends is).0 in
+      (same, is ∙ ap (λ it. some (it, fields, records)) same)
+
+  plain-parts : (text : List ℕ) (field : Field) (fields : List Field) (records : List Record)
+      → run sep plain text ≡ some (field, fields, records)
+      → Parts (λ first. (first ≡ field) × (has_special sep field ≡ false)) text fields records
+  plain-parts [] field fields records is =
+      let (same, here) = nothing-before [] field fields records (record {}) is in
+      ([], [], refl, (sym same, ap (has_special sep) same), record {}, here)
+  plain-parts (byte ∷ text) field fields records is = elim (kind byte) [
+    | inl it ↦ ending (inl it)
+    | inr (inl it) ↦ ending (inr (inl it))
+    | inr (inr (inl it)) ↦ ending (inr (inr it))
+    | inr (inr (inr (inl it))) ↦ absurd (grind only (is, it, valid))
+    | inr (inr (inr (inr it))) ↦
+        let (tail, found, same) =
+          with_byte-some byte (run sep plain text) field fields records (grind only (is, it)) in
+        let (first, rest, whole, (here, nothing), ends, more) =
+          plain-parts text tail fields records found in
+        (byte ∷ first, rest, ap (λ list. byte ∷ list) whole,
+          (ap (λ list. byte ∷ list) here ∙ sym same, grind only (same, it, nothing)), ends, more)
+  ]
+    where
+      ending :
+          Ends (byte ∷ text)
+          → Parts
+              (λ first. (first ≡ field) × (has_special sep field ≡ false))
+              (byte ∷ text)
+              fields records
+      ending ends =
+          let (same, here) = nothing-before (byte ∷ text) field fields records ends is in
+          ([], byte ∷ text, refl, (sym same, ap (has_special sep) same), ends, here)
+
+  mutual
+    quoted-parts : (text : List ℕ) (field : Field) (fields : List Field) (records : List Record)
+        → run sep inside text ≡ some (field, fields, records)
+        → Parts (λ first. first ≡ doubled field ++ [ 34 ]) text fields records
+    quoted-parts [] field fields records is = absurd (grind only is)
+    quoted-parts (byte ∷ text) field fields records is =
+        go (closed-parts text field fields records) (λ tail. quoted-parts text tail fields records)
+          (eqb byte 34) refl
+      where
+        go :
+            (run sep closed text ≡ some (field, fields, records)
+              → Parts (λ first. first ≡ doubled field ++ [ 34 ]) (34 ∷ text) fields records)
+            → ((tail : Field)
+                → run sep inside text ≡ some (tail, fields, records)
+                → Parts (λ first. first ≡ doubled tail ++ [ 34 ]) text fields records)
+            → (test : Bool) → eqb byte 34 ≡ test
+            → Parts (λ first. first ≡ doubled field ++ [ 34 ]) (byte ∷ text) fields records
+        go closes _ true it =
+            let (first, rest, whole, here, ends, more) = closes (grind only (is, it)) in
+            (first, rest, ap (λ b. b ∷ text) ((eqb-eq-true_iff _ _).0 it) ∙ whole, here, ends, more)
+        go _ goes-on false it =
+            let (tail, found, same) =
+              with_byte-some byte (run sep inside text) field fields records
+                (grind only (is, it)) in
+            let (first, rest, whole, here, ends, more) = goes-on tail found in
+            (byte ∷ first, rest, ap (λ list. byte ∷ list) whole, grind only (here, same, it), ends,
+              more)
+
+    closed-parts : (text : List ℕ) (field : Field) (fields : List Field) (records : List Record)
+        → run sep closed text ≡ some (field, fields, records)
+        → Parts (λ first. first ≡ doubled field ++ [ 34 ]) (34 ∷ text) fields records
+    closed-parts [] field fields records is =
+        let (same, here) = nothing-before [] field fields records (record {}) is in
+        ([ 34 ], [], refl, ap (λ it. doubled it ++ [ 34 ]) (sym same), record {}, here)
+    closed-parts (byte ∷ text) field fields records is = elim (kind byte) [
+      | inl it ↦ ending (inl it)
+      | inr (inl it) ↦ ending (inr (inl it))
+      | inr (inr (inl it)) ↦ ending (inr (inr it))
+      | inr (inr (inr (inl it))) ↦
+          let (tail, found, same) =
+            with_byte-some 34 (run sep inside text) field fields records
+              (grind only (is, it, valid)) in
+          let (first, rest, whole, here, ends, more) =
+            quoted-parts text tail fields records found in
+          (34 ∷ 34 ∷ first, rest, ap (λ b. 34 ∷ b ∷ text) it ∙ ap (λ list. 34 ∷ 34 ∷ list) whole,
+            grind only (here, same), ends, more)
+      | inr (inr (inr (inr it))) ↦ absurd (grind only (is, it))
+    ]
+      where
+        ending :
+            Ends (byte ∷ text)
+            → Parts (λ first. first ≡ doubled field ++ [ 34 ]) (34 ∷ byte ∷ text) fields records
+        ending ends =
+            let (same, here) =
+              nothing-before (byte ∷ text) field fields records ends
+                (sym (same-closed (byte ∷ text) ends) ∙ is) in
+            ([ 34 ], byte ∷ text, refl, ap (λ it. doubled it ++ [ 34 ]) (sym same), ends, here)
+
+  start-parts : (text : List ℕ) (field : Field) (fields : List Field) (records : List Record)
+      → run sep start text ≡ some (field, fields, records)
+      → Parts (λ first. IsField sep first field) text fields records
+  start-parts [] field fields records is =
+      let (first, rest, whole, (same, nothing), ends, more) =
+        plain-parts [] field fields records is in
+      (first, rest, whole, inl (nothing, same), ends, more)
+  start-parts (byte ∷ text) field fields records is = go (eqb byte 34) refl
+    where
+      go : (test : Bool)
+          → eqb byte 34 ≡ test
+          → Parts (λ first. IsField sep first field) (byte ∷ text) fields records
+      go true it =
+          let (first, rest, whole, here, ends, more) =
+            quoted-parts text field fields records (grind only (is, it, valid)) in
+          (34 ∷ first, rest,
+            ap (λ b. b ∷ text) ((eqb-eq-true_iff _ _).0 it) ∙ ap (λ list. 34 ∷ list) whole,
+            inr (ap (λ list. 34 ∷ list) here), ends, more)
+      go false it =
+          let (first, rest, whole, (same, nothing), ends, more) =
+            plain-parts (byte ∷ text) field fields records (grind only (is, it)) in
+          (first, rest, whole, inl (nothing, same), ends, more)
+
+  -- A line, and the records after it.
+  abbrev Line :
+      (text : List ℕ) (field : Field) (fields : List Field) (records : List Record) → Type 0
+  Line text field fields records =
+      (first rest : List ℕ) × IsRecord sep first (field ∷ fields)
+      × (((text ≡ first ++ 13 ∷ 10 ∷ rest) ⊎ (text ≡ first ++ 10 ∷ rest)) × IsCsv sep rest records
+          ⊎ (text ≡ first) × (records ≡ []))
+
+  from-lines : (text : List ℕ) (records : List Record)
+      → ((field : Field) (fields : List Field) (others : List Record)
+          → run sep start text ≡ some (field, fields, others)
+          → Line text field fields others)
+      → parsed text ≡ some records
+      → IsCsv sep text records
+  from-lines [] records _ is =
+      let same : [] ≡ records = grind only is in subst (IsCsv sep []) same refl
+  from-lines (byte ∷ text) records lines is = go (run sep start (byte ∷ text)) refl
+    where
+      go : (it : Option Rest) → run sep start (byte ∷ text) ≡ it → IsCsv sep (byte ∷ text) records
+      go none what = absurd (grind only (is, what, same-line (byte ∷ text)))
+      go (some (field, fields, others)) what =
+          let same : (field ∷ fields) ∷ others ≡ records =
+            grind only (is, what, same-line (byte ∷ text)) in
+          let (first, rest, row, tail) = lines field fields others what in
+          subst (IsCsv sep (byte ∷ text)) same (first, rest, row,
+            elim tail [
+              | inl more ↦ inl more
+              | inr (whole, last) ↦ inr (whole, λ it. absurd (grind only (whole, it)), last)
+            ])
+
+  longer : (first rest : List ℕ) → length rest ≤ length (first ++ rest)
+  longer first rest = omega only (length-append first rest)
+
+  line-parts :
+      (fuel : ℕ) (text : List ℕ) (field : Field) (fields : List Field) (records : List Record)
+      → length text < fuel
+      → run sep start text ≡ some (field, fields, records)
+      → Line text field fields records
+  line-parts zero text field fields records short is = absurd omega
+  line-parts (suc fuel) text field fields records short is =
+      let (first, rest, whole, here, ends, more) = start-parts text field fields records is in
+      let long : length text ≡ length (first ++ rest) = ap length whole in
+      elim (after rest [] fields records ends more).1 [
+        | inl (no-rest, no-fields, no-records) ↦ (first, [],
+            subst (λ list. IsRecord sep first (field ∷ list)) (sym no-fields) here,
+            inr (whole ∙ ap (λ list. first ++ list) no-rest ∙ append-nothing first, no-records))
+        | inr (inl (others, next, fields2, at, same, what)) ↦
+            let (first2, rest2, row, tail) =
+              line-parts fuel others next fields2 records
+                (omega only (short, long, longer first rest, ap length at)) what in
+            let row2 : IsRecord sep (first ++ sep ∷ first2) (field ∷ next ∷ fields2) =
+              (first, first2, refl, here, row) in
+            let around : (end : List ℕ)
+                → others ≡ first2 ++ end
+                → text ≡ (first ++ sep ∷ first2) ++ end =
+              λ end it.
+                whole
+                ∙ ap (λ list. first ++ list) (at ∙ ap (λ list. sep ∷ list) it)
+                ∙ sym (append-more first (sep ∷ first2) end) in
+            (first ++ sep ∷ first2, rest2,
+              subst (λ list. IsRecord sep (first ++ sep ∷ first2) (field ∷ list)) (sym same) row2,
+              elim tail [
+                | inl (inl it, others-are) ↦ inl (inl (around (13 ∷ 10 ∷ rest2) it), others-are)
+                | inl (inr it, others-are) ↦ inl (inr (around (10 ∷ rest2) it), others-are)
+                | inr (it, last) ↦
+                    inr
+                      (around [] (it ∙ sym (append-nothing first2))
+                          ∙ append-nothing (first ++ sep ∷ first2),
+                        last)
+              ])
+        | inr (inr (others, at, no-fields, what)) ↦
+            let less : length others < length rest = elim at [
+              | inl it ↦ omega only (ap length it)
+              | inr it ↦ omega only (ap length it)
+            ] in
+            let more-records =
+              from-lines others records
+                (λ field2 fields2 records2 is2.
+                  line-parts fuel others field2 fields2 records2
+                    (omega only (short, long, longer first rest, less)) is2)
+                what in
+            (first, others, subst (λ list. IsRecord sep first (field ∷ list)) (sym no-fields) here,
+              inl
+                (elim at [
+                  | inl it ↦ inl (whole ∙ ap (λ list. first ++ list) it)
+                  | inr it ↦ inr (whole ∙ ap (λ list. first ++ list) it)
+                ],
+                  more-records))
+      ]
+
+  pub sound :
+      (text : List ℕ) (records : List Record) → parsed text ≡ some records → IsCsv sep text records
+  sound text records is =
+      from-lines text records
+        (λ field fields others what.
+          line-parts (suc (length text)) text field fields others omega what)
+        is

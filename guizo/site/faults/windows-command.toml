@@ -1,0 +1,50 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "`std::process::Command` starts programs on Windows. By AlxcBTW, in [commit 0ff86ee5](https://github.com/rattle-foundation/rattle/commit/0ff86ee57a0356df5b62bdf80d260de2284882de) of the Rattle Foundation's repository. It was tried under Wine, and on no Windows."
+files = [
+  "rattle/compiler/backend/abi/ffi/foreign/src/windows/known_imports.rt",
+  "rattle/library/std/src/os.windows.rt",
+  "rattle/library/std/src/os/unproved.windows.rt",
+  "rattle/library/std/src/os/windows.rt",
+  "rattle/library/std/src/os/windows/consts.rt",
+  "rattle/library/std/src/os/windows/kernel32.rt",
+  "rattle/library/std/src/os/windows/process.rt",
+  "rattle/library/std/src/os/windows/process/commandline.rt",
+  "rattle/library/std/src/os/windows/process/environment.rt",
+  "rattle/library/std/src/os/windows/process/search.rt",
+  "rattle/library/std/src/os/windows/types.rt",
+  "rattle/library/std/src/process/child.windows.rt",
+  "rattle/library/std/src/process/spawn.windows.rt",
+  "rattle/library/std/src/process/status.windows.rt",
+]
+
+[[tests]]
+text = "The crate `windows` loads a DLL, calls its functions and opens windows. By Qubitpage, in [commit 7ba930c0](https://github.com/lambda-world-zen/rattle-zen/commit/7ba930c0da791bd5e48c6f04a87bb947c404acfa) of their fork. It was tried under Wine, and on no Windows."
+files = [
+  "rattle/docs/windows.md",
+  "rattle/library/unproved/README.md",
+  "rattle/library/unproved/windows/BUILD.bazel",
+  "rattle/library/unproved/windows/src/gui.rt",
+  "rattle/library/unproved/windows/src/lib.rt",
+  "rattle/tests/windows/library/build.sh",
+  "rattle/tests/windows/library/run.py",
+  "rattle/tests/windows/library/src/call.rt",
+  "rattle/tests/windows/library/src/clicks.rt",
+  "rattle/tests/windows/library/src/command.rt",
+  "rattle/tests/windows/library/src/everyday.rt",
+  "rattle/tests/windows/library/src/hello_gui.rt",
+  "rattle/tests/windows/library/src/queue.rt",
+  "rattle/tests/windows/library/src/soak.rt",
+  "rattle/tests/windows/std/run_wine.py",
+]
+
+[[tests]]
+text = "On Windows the program that runs the tests of the standard library stopped at the first test with an empty variable, because PowerShell takes such a variable away. It now sets it as Windows does. It also stopped at a test that left other programs running, because those held the output open. It now ends them first. The count of Windows functions that the library calls is the one of this library."
+files = [
+  "rattle/tests/windows/imports/expected.txt",
+  "rattle/tests/windows/imports/run.cmd",
+  "rattle/tests/windows/programs/differences.py",
+  "rattle/tests/windows/std/run.ps1",
+]

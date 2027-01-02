@@ -1,0 +1,50 @@
+[
+  {
+    "id": "source_end",
+    "description": "Source ABCD, ADD EF, COPY 4 at address 0. Only the last patch byte varies.",
+    "source_b64": "QUJDRA==",
+    "patch_b64": "1sPEAAABBAALBgACAwFFRgMTBAA=",
+    "expected": {
+      "ok": "RUZBQkNE"
+    }
+  },
+  {
+    "id": "cross_by_one",
+    "description": "Source ABCD, ADD EF, COPY 4 at address 1. Only the last patch byte varies.",
+    "source_b64": "QUJDRA==",
+    "patch_b64": "1sPEAAABBAALBgACAwFFRgMTBAE=",
+    "expected": {
+      "err": "CrossSegmentCopy"
+    },
+    "xdelta3": {
+      "reject": "size too large: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "ok": "RUZCQ0RF"
+    }
+  },
+  {
+    "id": "cross_segment_copy",
+    "description": "Source ABCD, ADD EF, COPY 4 at address 2. Only the last patch byte varies.",
+    "source_b64": "QUJDRA==",
+    "patch_b64": "1sPEAAABBAALBgACAwFFRgMTBAI=",
+    "expected": {
+      "err": "CrossSegmentCopy"
+    },
+    "xdelta3": {
+      "reject": "size too large: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "ok": "RUZDREVG"
+    }
+  },
+  {
+    "id": "target_start",
+    "description": "Source ABCD, ADD EF, COPY 4 at address 4. Only the last patch byte varies.",
+    "source_b64": "QUJDRA==",
+    "patch_b64": "1sPEAAABBAALBgACAwFFRgMTBAQ=",
+    "expected": {
+      "ok": "RUZFRkVG"
+    }
+  }
+]

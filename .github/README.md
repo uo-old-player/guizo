@@ -2,24 +2,34 @@
 
 <p align="center">
 <a href="https://guizo-lang.org/"><picture>
-<source media="(prefers-color-scheme: dark)" srcset="banner-dark.svg">
-<img src="banner.svg" width="100%" alt="Guizo. It rattles before the bug bites. A woodcut of a coiled rattlesnake with its rattle up.">
+<source media="(prefers-color-scheme: dark)" srcset="https://guizo-lang.org/readme/banner-dark.svg">
+<img src="https://guizo-lang.org/readme/banner.svg" width="100%" alt="Guizo. It rattles before the bug bites. A woodcut of a coiled rattlesnake with its rattle up.">
 </picture></a>
 </p>
 
-**Guizo is a language close to Rust in which a program carries its own proof, checked from the compiler's intermediate form down to a model of the machine code** ([what is trusted](../guizo/docs/TRUSTED_COMPUTING_BASE.md)). It is an independent fork of [Rattle](https://github.com/anthropics/rattle), which Anthropic published as a research preview and does not maintain. Guizo does: 75 faults corrected so far, and a compiler that installs with one command.
+**Guizo is a language close to Rust in which a program carries its own proof.** The proof is checked from the compiler's intermediate form down to a model of the machine code ([what is trusted](../guizo/docs/TRUSTED_COMPUTING_BASE.md)).
+
+It is an independent, unofficial fork of [Rattle](https://github.com/anthropics/rattle), which Anthropic published as a research preview and does not maintain. Here, faults get corrected: [each correction](https://guizo-lang.org/faults/) has a test that fails without it. The compiler installs with one command. See how it compares with [Rattle](#why-not-plain-rattle), with [Blood](#why-not-blood) and with [the other forks](#which-fork-is-for-you).
+
+Experimental and not audited. Not affiliated with Anthropic. AI agents wrote most of what the fork added.
+
+> [!NOTE]
+> The project goes on here. Nobody can change [its first repository](https://github.com/guizo-lang/guizo) for now. The issues and pull requests there can still be read, and new ones belong here.
 
 <p>
 <a href="https://guizo-lang.org/#statement"><picture><source media="(prefers-color-scheme: dark)" srcset="try-dark.svg"><img src="try.svg" height="42" alt="Try it in your browser"></picture></a>
 <a href="#prove-a-program-in-seconds"><picture><source media="(prefers-color-scheme: dark)" srcset="install-dark.svg"><img src="install.svg" height="42" alt="Install it"></picture></a>
+<a href="#your-first-pull-request"><picture><source media="(prefers-color-scheme: dark)" srcset="contribute-dark.svg"><img src="contribute.svg" height="42" alt="Send your first pull request"></picture></a>
 </p>
+
+<sub>Want to follow it? **Star** the repository to find it again, or choose **Watch, Custom, Releases** to hear only of new versions.</sub>
 
 ## A false statement walks into two checkers
 
 <p align="center">
 <a href="https://guizo-lang.org/#statement"><picture>
-<source media="(prefers-color-scheme: dark)" srcset="verdicts-dark.svg">
-<img src="verdicts.svg" width="100%" alt="The statement: 5 equals 4. Rattle, as published: accepted. Guizo: rejected.">
+<source media="(prefers-color-scheme: dark)" srcset="https://guizo-lang.org/readme/verdicts-dark.svg">
+<img src="https://guizo-lang.org/readme/verdicts.svg" width="100%" alt="The statement: 5 equals 4. Rattle, as published: accepted. Guizo: rejected.">
 </picture></a>
 </p>
 
@@ -27,7 +37,7 @@ A proof is worth what its checker is worth. Here two plus signs look alike, and 
 
 ## Prove a program in seconds
 
-You write what a function must do beside its code. The compiler writes the program only if a proof shows that it does.
+You write what a function must do beside its code. `guizo prove` writes the program only if a proof shows that it does. `guizo build` checks no proof, and says so.
 
 ```sh
 curl -fsSL https://guizo-lang.org/install.sh | sh
@@ -35,7 +45,7 @@ export PATH="$HOME/.guizo/bin:$PATH"
 guizo run --proved ~/.guizo/examples/installments 10000 3
 ```
 
-For Linux on x86-64, with AVX2: 315 MB to download, 3.4 GB on disk, no password. [About the install](https://guizo-lang.org/install/)
+For Linux on x86-64, with a processor of the level x86-64-v3 (AVX2 alone is not enough): 316 MB to download, 3.4 GB on disk, no password. [About the install](https://guizo-lang.org/install/)
 
 Rather check first? [Verify the signed statement of who made the archive](https://guizo-lang.org/install/#first) before anything runs.
 
@@ -51,7 +61,7 @@ fn split(total: u64, count: u64) -> Vec<u64>
 ```
 
 > [!WARNING]
-> This is an [alpha](https://github.com/cfigueiroa/guizo/releases). No person has audited it, and its checker [can still be fooled](../guizo/docs/KNOWN_LIMITATIONS.md) in seven known ways. Do not use it to protect anyone.
+> This is an [alpha](https://github.com/guizo-project/guizo/releases). No person has audited it, and its checker [can still be fooled](../guizo/docs/KNOWN_LIMITATIONS.md) in six known ways. Do not use it to protect anyone.
 > Most of the text and code of this fork was written by AI agents under the owner's direction, and [no second person reviews changes](../guizo/docs/THREAT_MODEL.md#not-mitigated-yet).
 
 ## Now break it
@@ -83,26 +93,24 @@ This makes a small program that gives change, with a promise and its proof, for 
 
 You know Rust? Write 30 to 300 lines that do something you like: a game, a parser, a report. It is ordinary Rust, with no contract and no proof. The checks build it with `rustc` and with Guizo, which has to prove first that it is safe on every input, if [what is taken on trust](../guizo/docs/GUARANTEES.md#taken-on-trust) is right. It stands on [the page of the programs](https://guizo-lang.org/programs/#everyday) with your name. If Guizo refuses it, you found a fault, and that is worth as much.
 
-It takes a browser, and nothing to install: [the five steps](../guizo/everyday/README.md), [ideas that wait for someone](https://github.com/cfigueiroa/guizo/labels/everyday%20program), and [a machine in the browser](https://codespaces.new/cfigueiroa/guizo?quickstart=1) with both compilers on it.
+It takes a browser, and nothing to install: [the five steps](../guizo/everyday/README.md), [ideas that wait for someone](https://github.com/guizo-project/guizo/labels/everyday%20program), and [a machine in the browser](https://codespaces.new/guizo-project/guizo?quickstart=1) with both compilers on it.
 
 ## What works today
 
-A row counts as working only when a test in this repository uses it and passed in a public run. Most of it came with Rattle. [The whole list](../guizo/docs/FEATURES.md) has 136 rows, and says for each what shows it and who wrote it.
+A row counts as working only when a test in this repository uses it and passed in a public run. Most of it came with Rattle. [The whole list](../guizo/docs/FEATURES.md) has 174 rows, and says for each what shows it and who wrote it.
 
-| | Works today | Not there | Rows that work |
-|---|---|---|---|
-| [**The language**](../guizo/docs/FEATURES.md#the-language) | `match`, `?`, `const fn`, macros, raw pointers, files in `.rs` | Procedural macros, `union`, inline `asm!` | 15 of 19 |
-| [**Types and traits**](../guizo/docs/FEATURES.md#types-and-traits) | Generics, trait objects, `impl Trait`, destructors, and values that must be used up | A check, while it builds, of types that grow without end | 10 of 11 |
-| [**Async**](../guizo/docs/FEATURES.md#async) | `async fn`, `.await`, a runtime with timers and sockets, `select!` | `async` closures that lend what they hold | 6 of 7 |
-| [**Collections, text and numbers**](../guizo/docs/FEATURES.md#collections-text-and-numbers) | `Vec`, maps, sets, strings, formatting, SIMD | Contracts for most of it | 16 of 18 |
-| [**Files, time and threads**](../guizo/docs/FEATURES.md#files-time-and-threads) | Files, pipes, clocks, signals, threads, locks, channels | Starting another program | 14 of 16 |
-| [**Networking**](../guizo/docs/FEATURES.md#networking) | Addresses, TCP, UDP, and HTTP without its sockets | TLS, QUIC | 4 of 9 |
-| [**C and Rust**](../guizo/docs/FEATURES.md#c-and-rust) | Calls in both directions | A proof of the program that mixes them | 6 of 8 |
-| [**Proofs**](../guizo/docs/FEATURES.md#proofs) | What a function returns, what a program reads and writes, and that it ends | A proof for every safe program, and time | 6 of 8 |
-| [**The command `guizo`**](../guizo/docs/FEATURES.md#the-command-guizo) | `new`, `check`, `prove`, `run` and `test` | Crates from crates.io | 7 of 8 |
-| [**Tools**](../guizo/docs/FEATURES.md#tools) | Errors that point at the line, a formatter, an interpreter | Line numbers in a debugger | 8 of 10 |
-| [**Libraries for programs**](../guizo/docs/FEATURES.md#libraries-for-programs) | JSON, CSV, TOML, dates, gzip, a small database, regular expressions, SHA-256 | A web server, an interface on a screen | 13 of 17 |
-| [**Systems**](../guizo/docs/FEATURES.md#systems) | Linux on x86-64 with AVX2. The checker alone also on ARM64: on Linux, and in part on macOS | Windows, and programs for ARM64 and macOS | 1 of 5 |
+- [**The language**](../guizo/docs/FEATURES.md#the-language): 15 of 19 rows<br>**Works:** `match`, `?`, `const fn`, macros, raw pointers, files in `.rs`<br>**Not there:** Procedural macros, `union`, inline `asm!`
+- [**Types and traits**](../guizo/docs/FEATURES.md#types-and-traits): 11 of 12 rows<br>**Works:** Generics, trait objects, `impl Trait`, destructors, and values that must be used up<br>**Not there:** A limit, while it builds, on generic calls that make larger types each time
+- [**Async**](../guizo/docs/FEATURES.md#async): 9 of 10 rows<br>**Works:** `async fn`, `.await`, a runtime with timers and sockets, `select!`, tests in every order of the tasks<br>**Not there:** `async` closures that lend what they hold
+- [**Collections, text and numbers**](../guizo/docs/FEATURES.md#collections-text-and-numbers): 21 of 23 rows<br>**Works:** `Vec`, maps, sets, strings, formatting, SIMD<br>**Not there:** Contracts for the rest of it
+- [**Files, time and threads**](../guizo/docs/FEATURES.md#files-time-and-threads): 15 of 17 rows<br>**Works:** Files, pipes, clocks, signals, threads, locks, channels<br>**Not there:** Starting another program
+- [**Networking**](../guizo/docs/FEATURES.md#networking): 8 of 10 rows<br>**Works:** Addresses, TCP, UDP, HTTP/1.1, HTTP/2 and WebSocket<br>**Not there:** A client of QUIC, a review of the TLS
+- [**C and Rust**](../guizo/docs/FEATURES.md#c-and-rust): 6 of 9 rows<br>**Works:** Calls in both directions<br>**Not there:** A proof of the program that mixes them
+- [**Proofs**](../guizo/docs/FEATURES.md#proofs): 6 of 8 rows<br>**Works:** What a function returns, what a program reads and writes, and that it ends<br>**Not there:** A proof for every safe program, and time
+- [**The command `guizo`**](../guizo/docs/FEATURES.md#the-command-guizo): 7 of 19 rows<br>**Works:** `new`, `check`, `prove`, `run` and `test`<br>**Not there:** Most crates from crates.io
+- [**Tools**](../guizo/docs/FEATURES.md#tools): 11 of 14 rows<br>**Works:** Errors that point at the line, a formatter, an interpreter<br>**Not there:** Line numbers in a debugger
+- [**Libraries for programs**](../guizo/docs/FEATURES.md#libraries-for-programs): 25 of 27 rows<br>**Works:** JSON, CSV, TOML, dates, gzip, a web server and a client, apps with accounts, PostgreSQL, Redis, a small database, regular expressions, SHA-256<br>**Not there:** A review of the encryption, an interface on a screen
+- [**Systems**](../guizo/docs/FEATURES.md#systems): 5 of 6 rows<br>**Works:** Linux on a processor of the level x86-64-v3. Programs for Linux on ARM64 and for Windows, from this tree alone. The checker alone also on ARM64, on Linux and on macOS<br>**Not there:** The compiler itself on any other system, and programs for macOS
 
 ## Why not plain Rattle?
 
@@ -116,16 +124,44 @@ A row counts as working only when a test in this repository uses it and passed i
 | **A clone on Windows** | It stops, and leaves an empty folder | [Every file comes out](https://guizo-lang.org/faults/#names-that-windows-refuses) |
 | **The next fault that you find** | ["Not maintained and not accepting contributions"](../README.md) | [It is read](../SECURITY.md), then corrected or listed as open |
 
-[Every correction](https://guizo-lang.org/faults/) has a test that fails without it, and the name of who wrote it. By Rattle's own record, ten of the faults let a false statement pass.
+[Every correction](https://guizo-lang.org/faults/) has a test that fails without it, and the name of who wrote it. By Rattle's own record, some of the faults let a false statement pass.
+
+## Why not Blood?
+
+[Blood](https://github.com/anomalyco/blood) is another young language for fast native programs, and its compiler runs on more machines today. The difference is what stands behind the word "safe". Each line comes from [the full comparison](../guizo/docs/GUIZO_AND_BLOOD.md), read from the source of both on 31 December 2026, which also says where Blood is ahead.
+
+| | Blood | Guizo |
+|---|---|---|
+| **A promise on a function** | Checked while the program runs. "[They are not proofs](https://github.com/anomalyco/blood/blob/63a0c19c18d48c8789183b847d10446208451af2/.github/SECURITY.md#L31)" | Proved for every input, before there is a program |
+| **Unsafe code that gets through** | Its checker "[still accepts some unsafe programs](https://github.com/anomalyco/blood/blob/63a0c19c18d48c8789183b847d10446208451af2/.github/SECURITY.md#L28)" | `guizo prove` refuses it, but for [the open faults that we list](../guizo/docs/KNOWN_LIMITATIONS.md) |
+| **Tests of tasks** | One order for each seed | [Every order that the tasks can take](../guizo/stack/runtime/README.md) |
+| **What you know already** | A syntax and packages of its own | Rust's syntax, and [some crates of Cargo](../guizo/crates/README.md) |
+| **Your pull request** | "[We're not taking outside pull requests](https://github.com/anomalyco/blood/blob/63a0c19c18d48c8789183b847d10446208451af2/README.md#L254)" | [Welcome](#your-first-pull-request) |
+| **The same programs, timed and broken** | | [Side by side with Rust](../guizo/against-blood/README.md), on a public machine, with a command to run it yourself |
+
+## Which fork is for you?
+
+Several people continue Rattle, and the forks share work. This is what the page of each project said on 28 December 2026. Tell us if a line is wrong.
+
+| | Guizo | [Open Rattle](https://github.com/openrattleorg/rattle) | [Rattle Foundation](https://github.com/rattle-foundation/rattle) |
+|---|---|---|---|
+| **In a few words** | Corrects faults one at a time, and keeps the evidence | The open community fork, with front end and UI, for many platforms | A continuation with the core first |
+| **The compiler** | Linux on x86-64, with one command | Linux on x86-64, built from source | Linux on x86-64, with one command. For Windows, a preview that does not prove yet |
+| **Check the download** | SHA-256, and [a signed statement](https://guizo-lang.org/install/#first) of the run that made it | There is no release to download | SHA-256 |
+| **On a Mac** | The proof checker, [built from source](../guizo/docs/ANTT_ON_A_MAC.md) | The proof checker, built from source | The proof checker, from Homebrew |
+| **In a browser** | [Two proof checkers](https://guizo-lang.org/check/), which run in the page | A page of recorded examples | [A playground](https://rattleplayground.dev) by an independent author, which proves and runs programs |
+| **Choose it if** | You want to see what was wrong, and the test that shows it | You want to build with a large community, or work on UI | You want Homebrew, Docker or Windows |
+
+None of them is affiliated with Anthropic. Most corrections in Guizo were written first by other people, many of them in other forks, and [each one is named](https://guizo-lang.org/faults/).
 
 ## Do not take our word for it
 
 - **The same bytes, twice.** Two machines built the compiler that you download, both from the same earlier compiler, and it came out equal. No one outside the project has built it yet. [Both runs, and what they began with](https://guizo-lang.org/install/#before)
-- **None failed.** The compiler that you download passed all 4,517 of Rattle's own tests, in [a public run](../guizo/docs/TESTING.md#what-runs-when-someone-asks-for-the-original-tests). The checker has 9,866 more, and passed them too. That is a test and not a proof: no theorem covers the compiler, and [faults are known to be open](../guizo/docs/GUARANTEES.md#known-to-be-false).
+- **4,535 tests passed, and one failed.** The compiler that you download ran Rattle's own tests and ours in [a public run](../guizo/docs/TESTING.md#what-runs-when-someone-asks-for-the-original-tests). The one that failed shows a known difference from Rust, on tuples of 13 fields. The checker passed all of its own. That is a test and not a proof: no theorem covers the compiler, and [faults are known to be open](../guizo/docs/GUARANTEES.md#known-to-be-false).
 - **A first tool of its own.** [A program proved in Guizo](../guizo/programs/README.md) reads the paths of the tree and names those that Windows cannot check out. The other checks are still in Python.
 - **Every claim has a receipt.** [The status](../guizo/docs/STATUS.md) gives its evidence and a label, down to "unknown".
 
-Right now: [![guizo-checks](https://github.com/cfigueiroa/guizo/actions/workflows/guizo-checks.yml/badge.svg?branch=main)](https://github.com/cfigueiroa/guizo/actions/workflows/guizo-checks.yml) The compiler to install is [v0.1.0-alpha.6](https://github.com/cfigueiroa/guizo/releases/tag/v0.1.0-alpha.6), of 26 December 2026, with 74 of the 75 corrections. The last correction came in on 26 December 2026.
+Right now: [![guizo-checks](https://github.com/guizo-project/guizo/actions/workflows/guizo-checks.yml/badge.svg?branch=main)](https://github.com/guizo-project/guizo/actions/workflows/guizo-checks.yml) The compiler to install is [v0.1.0-alpha.7](https://github.com/guizo-project/guizo/releases/tag/v0.1.0-alpha.7), of 28 December 2026. [What it can and cannot do](https://guizo-lang.org/install/), and [what changed since](https://guizo-lang.org/changelog/).
 
 ## Fair questions
 
@@ -133,7 +169,9 @@ Was it made with AI, who reviews, how do you check this without trusting us? [Qu
 
 **What does a proof cover?** The promises, down to a model of Linux on x86-64. [Not time, and not the hardware itself](../guizo/toolchain/README.md#what-a-verdict-says).
 
-**Who wrote the corrections?** Other people did, first, but for three. Guizo tests their work, brings it together, and [names each one](https://guizo-lang.org/faults/).
+**Who wrote the corrections?** Other people did, first, but for a few. Guizo tests their work, brings it together, and [names each one](https://guizo-lang.org/faults/).
+
+**Who runs it?** [Caio Figueiroa](https://github.com/shipsfromrio), a lawyer and engineer in Rio de Janeiro. Caio started the fork, and decides what goes in.
 
 **I know Rust. Where do I start?** [The guide](../rattle/docs/GUIDE.md), then [the primer](../antt/docs/primer.md) on proofs. For an AI agent there are [skills](../skills).
 
@@ -143,22 +181,22 @@ Was it made with AI, who reviews, how do you check this without trusting us? [Qu
 
 <p align="center">
 <a href="https://guizo-lang.org/faults/"><picture>
-<source media="(prefers-color-scheme: dark)" srcset="tail-dark.svg">
-<img src="tail.svg" width="100%" alt="The rattle, lying down, with one segment for every five faults corrected. Bring the next one.">
+<source media="(prefers-color-scheme: dark)" srcset="https://guizo-lang.org/readme/tail-dark.svg">
+<img src="https://guizo-lang.org/readme/tail.svg" width="100%" alt="The rattle, lying down, with one segment for every five faults corrected. Bring the next one.">
 </picture></a>
 </p>
 
 A rattlesnake gains a segment each time it sheds its skin. This one, for every five faults corrected.
 
-[Open an issue](https://github.com/cfigueiroa/guizo/issues) with a text that shows a fault, or with a link to your correction. Your name goes with it. A new way to make a false statement pass goes [in private](../SECURITY.md) first.
+[Open an issue](https://github.com/guizo-project/guizo/issues) with a text that shows a fault, or with a link to your correction. Your name goes with it. A new way to make a false statement pass goes [in private](../SECURITY.md) first.
 
 ## Your first pull request
 
-Most of what is open needs no compiler, only Python. One command, `python3 guizo/tools/run.py check`, runs every check of a change and says what to do about each one that fails. [The five steps](../CONTRIBUTING.md#your-first-pull-request) go from the clone to the pull request.
+Most of what is open needs no compiler, only Python. One command, `python3 guizo/tools/run.py check`, runs the checks that every change has to pass, and says what to do about each one that fails. A change to a library or a program has [tests of its own](../guizo/docs/TESTING.md), which need the compiler. [The five steps](../CONTRIBUTING.md#your-first-pull-request) go from the clone to the pull request.
 
 | You know | Start with |
 |---|---|
-| Python, shell, HTML or how to write | [A good first issue](https://github.com/cfigueiroa/guizo/labels/good%20first%20issue): each one says which files to change, and how to see that it is done |
+| Python, shell, HTML or how to write | [A good first issue](https://github.com/guizo-project/guizo/labels/good%20first%20issue): each one says which files to change, and how to see that it is done |
 | Rust | [An everyday program](../guizo/everyday/README.md) of what you like, or [one with a promise and its proof](../guizo/programs/README.md) |
 | Proofs | [The ways in which the checker can still be fooled](../guizo/docs/KNOWN_LIMITATIONS.md) |
 | None of this, but you have an AI agent | Give it [the rules](../guizo/AGENTS.md) and [the skills](../skills). The checks are the same for you and for it |

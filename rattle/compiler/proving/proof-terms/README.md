@@ -1,3 +1,4 @@
+<!-- Modified by the Guizo project: correction pinned-copy-fields of guizo/registry/corrections.toml. -->
 # Proof terms
 
 This crate turns a function's derivation into its goals, and a proof of the function from their answers. AnTT checks that proof, so nothing here is trusted.
@@ -76,7 +77,7 @@ If it has over 65,536 scalars, a repeat that is longer than each of its other ar
 
 No contract speaks of a value that the compiler computed. So a type `X` with an `impl Owns` can be in such a static only if it is [one integer](#a-struct-of-one-integer), or its crate's `specs/Lib.antt` exports `X-first_values`, as `library/core/specs/Lemmas/Threads/FirstValues.antt` has for atomics.
 
-A type that hides its fields can be in another crate's static if its own crate's `specs/Lib.antt` exports `X-first_value`, the shape of what its `const fn` gives. That crate then proves the value's invariants once, as `X-first-invariants`, and the static's author owes nothing for them. `String` and the collections have one, and `tests/examples/constants/registry` is an example. The exceptions are `HashMap` and `HashSet`, so put those in an `Option` that starts as `None`. If the value holds a third crate's hidden type, its crate needs `const_eval`.
+A type that hides its fields can be in another crate's static if its own crate's `specs/Lib.antt` exports `X-first_value`, the shape of what its `const fn` gives. That crate then proves the value's invariants once, as `X-first-invariants`, and the static's author owes nothing for them. `String` and the collections have one, and `tests/examples/constants/registry` is an example. If the type has an allocator parameter, the law speaks only of a value whose allocator is `Global`. The exceptions are `HashMap` and `HashSet`, so put those in an `Option` that starts as `None`. If the value holds a third crate's hidden type, its crate needs `const_eval`.
 
 Another crate can borrow a public one, by a law that its own crate proves. Goals there don't know its value. `tests/examples/constants/counting` is an example. `Invariants.antt` can describe only its own crate's statics, and only those that no other crate can borrow.
 
@@ -348,7 +349,10 @@ Most of these apply only to a type that isn't `Unpin`.
 - Calling a `pin self` method that has a result or another argument.
 - A `pin self` method with clauses about IO.
 - Calling a `pin self` method by a triple that changes the thread's account.
-- Overwriting a pinned variable or a `pin` field that is `Copy`.
+- Overwriting a pinned variable that is `Copy`.
+- Overwriting a `pin` field that is `Copy`, beside one that may not be `Unpin`.
+- Overwriting a `pin` field that is `Copy`, beside a field like `T::Item`.
+- Overwriting a pinned `Copy` value through a `&pin mut` parameter that lasts across an `await`. Reborrow it into a variable first.
 - Dropping a pinned struct's fields, if one `pin` field needs a drop and another doesn't.
 - A reborrow of a `&pin mut` that outlasts the field that holds it.
 - Using a `&pin mut dyn` from behind a `&`.

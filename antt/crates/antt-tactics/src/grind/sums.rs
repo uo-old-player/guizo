@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see guizo/registry/policy/grind-numerals.toml.
 
 //! Numbers as sums over atoms, and the laws of `-`, `min` and `max` as closed terms. What a term adds up to does not depend on the case.
 
@@ -7,7 +8,7 @@ use super::Search;
 use super::proof::{Of, P, Pf};
 use super::terms::{Head, N};
 use crate::int::Int;
-use crate::linear::{Answer, Block, Constraint, Refutation, decide};
+use crate::linear::{Answer, Constraint, decide};
 use crate::omega::kit::{K, Kit};
 use crate::omega::write::{Asked, Ex, Exs, Node, Says, Written, refutation};
 use crate::tc::Tc;
@@ -200,21 +201,7 @@ fn an_order(tc: &mut Tc, kit: &mut Kit, given: &[(bool, [Side; 2])], goal: [Side
     refutation(tc, kit, &asked, &it)
 }
 
-/// A proof of ⊥ from facts (whether an equation, the sides, a factor) whose sum with these factors is absurd.
-pub fn added_up(tc: &mut Tc, kit: &mut Kit, exs: &Exs, all: &[(bool, Ex, Ex, i128)]) -> Written {
-    let facts = &Vec::from_iter(all.iter().map(|&(eq, a, b, _)| Says { eq, a, b }));
-    let clash = Vec::from_iter(all.iter().map(|it| Int::from(it.3)).enumerate());
-    let (given, claims, rows) = (all.len(), Vec::new(), &|k| vec![(k, Int::ONE)]);
-    let (vars, goal, blocks) = (&[][..], None, vec![Block { claims, clash }]);
-    let asked = Asked {
-        exs,
-        facts,
-        rows,
-        vars,
-        goal,
-    };
-    refutation(tc, kit, &asked, &Refutation { given, blocks })
-}
+pub use crate::omega::write::added_up;
 
 impl Search<'_, '_, '_> {
     pub fn ex(&mut self, node: Node) -> Ex {

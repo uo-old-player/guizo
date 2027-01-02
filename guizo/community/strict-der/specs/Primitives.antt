@@ -1,0 +1,536 @@
+-- Strict ASN.1 DER primitive codecs (ITU-T X.690 §11):
+-- BOOLEAN, NULL, INTEGER (signed, positive, non-negative), and BIT STRING,
+-- plus semantic injectivity and unsigned big-endian normalization.
+
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.strict_der.specs.Parser use IsBytes, if◌then◌else◌, ◌==◌, ◌<?◌, ◌≤?◌
+from native.Bits use bit_and-two-pow-sub-one
+from native.List use get_or, length, length-append
+from native.Nat use div-div-eq-div-mul, one-le-pow, pow-le-pow_right, pow-suc, pow-succ'
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- BOOLEAN (0x01) & NULL (0x05)
+
+abbrev pub encode_bool_content : Bool → List ℕ
+encode_bool_content false = [ 0 ]
+encode_bool_content true = [ 255 ]
+
+abbrev pub parse_bool_content : List ℕ → Option Bool
+parse_bool_content [ b ] = if b == 0 then some false else if b == 255 then some true else none
+parse_bool_content _ = none
+
+pub bool_roundtrip : (b : Bool) → parse_bool_content (encode_bool_content b) ≡ some b
+bool_roundtrip false = refl
+bool_roundtrip true = refl
+
+pub bool_canonical : (bs : List ℕ) (b : Bool) → parse_bool_content bs ≡ some b → bs ≡ encode_bool_content b
+bool_canonical [] _ h = absurd (grind_qf only (h))
+bool_canonical [ x ] b h = grind
+bool_canonical (_ ∷ _ ∷ _) _ h = absurd (grind_qf only (h))
+
+abbrev pub encode_null_content : List ℕ
+encode_null_content = []
+
+abbrev pub parse_null_content : List ℕ → Option (Unit {0})
+parse_null_content [] = some tt
+parse_null_content (_ ∷ _) = none
+
+pub null_canonical : (bs : List ℕ) → parse_null_content bs ≡ some tt → bs ≡ encode_null_content
+null_canonical [] _ = refl
+null_canonical (_ ∷ _) h = absurd (grind_qf only (h))
+
+-- ---- INTEGER (0x02): canonical signed, strictly positive, & non-negative
+
+abbrev pub is_canonical_int : List ℕ → Bool
+is_canonical_int [] = false
+is_canonical_int [ _ ] = true
+is_canonical_int (b0 ∷ b1 ∷ _) =
+    if b0 == 0 then 128 ≤? b1 else if b0 == 255 then b1 <? 128 else true
+
+abbrev pub IsCanonicalInt : List ℕ → Type 0
+IsCanonicalInt bs = IsBytes bs × (is_canonical_int bs ≡ true)
+
+abbrev pub parse_int_content : List ℕ → Option (List ℕ)
+parse_int_content bs = if is_canonical_int bs then some bs else none
+
+pub int_roundtrip : (bs : List ℕ) → IsCanonicalInt bs → parse_int_content bs ≡ some bs
+int_roundtrip _ h = rw h.1 refl
+
+pub int_canonical : (bs val : List ℕ) → IsBytes bs → parse_int_content bs ≡ some val
+    → IsCanonicalInt val × (bs ≡ val)
+int_canonical bs val hbs h = grind
+
+abbrev pub is_canonical_pos_int : List ℕ → Bool
+is_canonical_pos_int [] = false
+is_canonical_pos_int [ b0 ] = (0 <? b0) && (b0 <? 128)
+is_canonical_pos_int (b0 ∷ b1 ∷ rest) = (b0 <? 128) && is_canonical_int (b0 ∷ b1 ∷ rest)
+
+abbrev pub IsCanonicalPosInt : List ℕ → Type 0
+IsCanonicalPosInt bs = IsBytes bs × (is_canonical_pos_int bs ≡ true)
+
+pub pos_int_is_canonical_int : (bs : List ℕ) → IsCanonicalPosInt bs → IsCanonicalInt bs
+pos_int_is_canonical_int [] h = absurd (grind_qf only (h.1))
+pos_int_is_canonical_int [ _ ] h = (h.0, refl)
+pos_int_is_canonical_int (_ ∷ _ ∷ _) h = (h.0, grind only (h.1))
+
+abbrev pub parse_pos_int_content : List ℕ → Option (List ℕ)
+parse_pos_int_content bs = if is_canonical_pos_int bs then some bs else none
+
+pub pos_int_roundtrip : (bs : List ℕ) → IsCanonicalPosInt bs → parse_pos_int_content bs ≡ some bs
+pos_int_roundtrip _ h = rw h.1 refl
+
+pub pos_int_canonical : (bs val : List ℕ) → IsBytes bs → parse_pos_int_content bs ≡ some val
+    → IsCanonicalPosInt val × (bs ≡ val)
+pos_int_canonical bs val hbs h = grind
+
+abbrev pub is_canonical_nonneg_int : List ℕ → Bool
+is_canonical_nonneg_int [] = false
+is_canonical_nonneg_int [ b0 ] = b0 <? 128
+is_canonical_nonneg_int (b0 ∷ b1 ∷ rest) = (b0 <? 128) && is_canonical_int (b0 ∷ b1 ∷ rest)
+
+abbrev pub IsCanonicalNonnegInt : List ℕ → Type 0
+IsCanonicalNonnegInt bs = IsBytes bs × (is_canonical_nonneg_int bs ≡ true)
+
+pub nonneg_int_is_canonical_int : (bs : List ℕ) → IsCanonicalNonnegInt bs → IsCanonicalInt bs
+nonneg_int_is_canonical_int [] h = absurd (grind_qf only (h.1))
+nonneg_int_is_canonical_int [ _ ] h = (h.0, refl)
+nonneg_int_is_canonical_int (_ ∷ _ ∷ _) h = (h.0, grind only (h.1))
+
+pub pos_int_is_nonneg_int : (bs : List ℕ) → IsCanonicalPosInt bs → IsCanonicalNonnegInt bs
+pos_int_is_nonneg_int [] h = absurd (grind_qf only (h.1))
+pos_int_is_nonneg_int [ _ ] h = (h.0, grind only (h.1))
+pos_int_is_nonneg_int (_ ∷ _ ∷ _) h = h
+
+abbrev pub parse_nonneg_int_content : List ℕ → Option (List ℕ)
+parse_nonneg_int_content bs = if is_canonical_nonneg_int bs then some bs else none
+
+pub nonneg_int_roundtrip : (bs : List ℕ) → IsCanonicalNonnegInt bs → parse_nonneg_int_content bs ≡ some bs
+nonneg_int_roundtrip _ h = rw h.1 refl
+
+pub nonneg_int_canonical : (bs val : List ℕ) → IsBytes bs → parse_nonneg_int_content bs ≡ some val
+    → IsCanonicalNonnegInt val × (bs ≡ val)
+nonneg_int_canonical bs val hbs h = grind
+
+-- ---- Integer Semantics, Sign-Zero Stripping, Normalization, & Semantic Injectivity
+
+unfoldable pub be_nat : List ℕ → ℕ
+be_nat [] = 0
+be_nat (b ∷ rest) = b * (256 ^ length rest) + be_nat rest
+
+pub data SignedInt : Type 0 where
+  s_nonneg : ℕ → SignedInt
+  s_neg : ℕ → SignedInt
+
+unfoldable pub twos_comp : List ℕ → SignedInt
+twos_comp [] = s_nonneg 0
+twos_comp (b ∷ rest) =
+    if b <? 128 then s_nonneg (be_nat (b ∷ rest))
+    else s_neg (256 ^ suc (length rest) - be_nat (b ∷ rest))
+
+pub be_nat_bound : (xs : List ℕ) → IsBytes xs → be_nat xs < 256 ^ length xs
+unfolding be_nat
+be_nat_bound [] _ = omega
+be_nat_bound (b ∷ rest) h =
+    grind (be_nat_bound rest h.1, pow-succ' 256 (length rest), h.0, one-le-pow (length rest) 256 omega)
+
+be_nat_same_len_inj : (a b : List ℕ) → IsBytes a → IsBytes b → length a ≡ length b → be_nat a ≡ be_nat b → a ≡ b
+unfolding be_nat
+be_nat_same_len_inj [] [] _ _ _ _ = refl
+be_nat_same_len_inj [] (_ ∷ _) _ _ hl _ = absurd omega
+be_nat_same_len_inj (_ ∷ _) [] _ _ hl _ = absurd omega
+be_nat_same_len_inj (x ∷ xs) (y ∷ ys) ha hb hl heq =
+    let len_eq : length xs ≡ length ys = omega hl in
+    let bx = be_nat_bound xs ha.1 in
+    let by_x : be_nat ys < 256 ^ length xs = rw (sym len_eq) at (be_nat_bound ys hb.1) in
+    let heq' : x * (256 ^ length xs) + be_nat xs ≡ y * (256 ^ length xs) + be_nat ys = rw (sym len_eq) at heq in
+    let xy : x ≡ y = grind (bx, by_x, heq') in
+    rw (xy, be_nat_same_len_inj xs ys ha.1 hb.1 len_eq (grind (xy, heq'))) refl
+
+pub pos_int_positive : (xs : List ℕ) → IsCanonicalPosInt xs → 0 < be_nat xs
+unfolding be_nat
+pos_int_positive [] h = absurd (grind_qf only (h.1))
+pos_int_positive [ _ ] h = grind only (h.1)
+pos_int_positive (_ ∷ _ ∷ rest) h =
+    grind (h.1, one-le-pow (length rest) 256 omega, one-le-pow (suc (length rest)) 256 omega)
+
+-- Strip a single sign-disambiguating leading 0x00 byte (preserving `[0]` as `[0]`).
+abbrev pub strip_sign_zero : List ℕ → List ℕ
+strip_sign_zero (b0 ∷ b1 ∷ rest) = if b0 == 0 then b1 ∷ rest else b0 ∷ b1 ∷ rest
+strip_sign_zero xs = xs
+
+pub strip_sign_zero_val : (xs : List ℕ) → be_nat (strip_sign_zero xs) ≡ be_nat xs
+unfolding be_nat
+strip_sign_zero_val [] = refl
+strip_sign_zero_val [ _ ] = refl
+strip_sign_zero_val (b0 ∷ b1 ∷ rest) =
+    elim (b0 == 0) as (λ k. (b0 == 0) ≡ k
+        → be_nat (if k then b1 ∷ rest else b0 ∷ b1 ∷ rest)
+          ≡ b0 * (256 ^ suc (length rest)) + (b1 * (256 ^ length rest) + be_nat rest)) [
+      | true ↦ λ e0. let b0z : b0 ≡ 0 = grind only (e0) in rw b0z omega
+      | false ↦ λ _. refl
+    ] refl
+
+strip_pos_bounds : (xs : List ℕ) → IsCanonicalPosInt xs
+    → IsBytes (strip_sign_zero xs) × (1 ≤ length (strip_sign_zero xs))
+      × (256 ^ (length (strip_sign_zero xs) - 1) ≤ be_nat (strip_sign_zero xs))
+      × (be_nat (strip_sign_zero xs) < 256 ^ length (strip_sign_zero xs))
+unfolding be_nat
+strip_pos_bounds [] h = absurd (grind_qf only (h.1))
+strip_pos_bounds [ _ ] h = (h.0, omega, grind only (h.1), grind only (h.0))
+strip_pos_bounds (b0 ∷ b1 ∷ rest) h =
+    let p0 = one-le-pow (length rest) 256 omega in
+    let p1 = pow-succ' 256 (length rest) in
+    elim (b0 == 0) as (λ k. (b0 == 0) ≡ k
+        → IsBytes (if k then b1 ∷ rest else b0 ∷ b1 ∷ rest)
+          × (1 ≤ length (if k then b1 ∷ rest else b0 ∷ b1 ∷ rest))
+          × (256 ^ (length (if k then b1 ∷ rest else b0 ∷ b1 ∷ rest) - 1) ≤ be_nat (if k then b1 ∷ rest else b0 ∷ b1 ∷ rest))
+          × (be_nat (if k then b1 ∷ rest else b0 ∷ b1 ∷ rest) < 256 ^ length (if k then b1 ∷ rest else b0 ∷ b1 ∷ rest))) [
+      | true ↦ λ e0.
+          let s1 : suc (length rest) - 1 ≡ length rest = omega in
+          (h.0.1, omega, rw s1 (grind (h.1, e0, p0)), be_nat_bound (b1 ∷ rest) h.0.1)
+      | false ↦ λ e0.
+          let s2 : suc (suc (length rest)) - 1 ≡ suc (length rest) = omega in
+          (h.0, omega, rw s2 (grind (h.1, e0, p0, p1)), be_nat_bound (b0 ∷ b1 ∷ rest) h.0)
+    ] refl
+
+strip_pos_reconstruct : (a b : List ℕ) → IsCanonicalPosInt a → IsCanonicalPosInt b
+    → strip_sign_zero a ≡ strip_sign_zero b → a ≡ b
+strip_pos_reconstruct [] _ ha _ _ = absurd (grind_qf only (ha.1))
+strip_pos_reconstruct _ [] _ hb _ = absurd (grind_qf only (hb.1))
+strip_pos_reconstruct [ _ ] [ _ ] _ _ eq = eq
+strip_pos_reconstruct [ a0 ] (b0 ∷ b1 ∷ brest) ha hb eq = grind (ha.1, hb.1, eq)
+strip_pos_reconstruct (a0 ∷ a1 ∷ arest) [ b0 ] ha hb eq = grind (ha.1, hb.1, eq)
+strip_pos_reconstruct (a0 ∷ a1 ∷ arest) (b0 ∷ b1 ∷ brest) ha hb eq = grind (ha.1, hb.1, eq)
+
+pub pos_int_semantic_injective : (a b : List ℕ)
+    → IsCanonicalPosInt a → IsCanonicalPosInt b → be_nat a ≡ be_nat b → a ≡ b
+pos_int_semantic_injective a b ha hb heq =
+    let sa = strip_sign_zero a in
+    let sb = strip_sign_zero b in
+    let ba = strip_pos_bounds a ha in
+    let bb = strip_pos_bounds b hb in
+    let val_eq : be_nat sa ≡ be_nat sb = strip_sign_zero_val a ∙ heq ∙ sym (strip_sign_zero_val b) in
+    let lo_b : 256 ^ (length sb - 1) ≤ be_nat sa = rw (sym val_eq) at bb.2 in
+    let hi_b : be_nat sa < 256 ^ length sb = rw (sym val_eq) at bb.3 in
+    let cases : (length sa < length sb) ⊎ ((length sb < length sa) ⊎ (length sa ≡ length sb)) = omega in
+    let len_eq : length sa ≡ length sb =
+      elim cases [
+        | inl lt ↦ absurd (omega (ba.3, lo_b, pow-le-pow_right {n = 256} omega {i = length sa} {j = length sb - 1} (omega (lt, bb.1))))
+        | inr rc ↦ elim rc [
+            | inl gt ↦ absurd (omega (hi_b, ba.2, pow-le-pow_right {n = 256} omega {i = length sb} {j = length sa - 1} (omega (gt, ba.1))))
+            | inr eq ↦ eq
+          ]
+      ] in
+    strip_pos_reconstruct a b ha hb (be_nat_same_len_inj sa sb ba.0 bb.0 len_eq val_eq)
+
+-- Unsigned big-endian scalar normalization -> canonical positive DER integer.
+abbrev pub strip_leading_zeros : List ℕ → List ℕ
+strip_leading_zeros [] = []
+strip_leading_zeros (b ∷ rest) = if b == 0 then strip_leading_zeros rest else b ∷ rest
+
+abbrev pub normalize_pos_int : List ℕ → Option (List ℕ)
+normalize_pos_int bs =
+    elim (strip_leading_zeros bs) [
+      | [] ↦ none
+      | b ∷ rest ↦ if b <? 128 then some (b ∷ rest) else some (0 ∷ b ∷ rest)
+    ]
+
+strip_leading_zeros_spec : (bs : List ℕ) → IsBytes bs
+    → IsBytes (strip_leading_zeros bs)
+      × (be_nat (strip_leading_zeros bs) ≡ be_nat bs)
+      × (elim (strip_leading_zeros bs) [ [] ↦ be_nat bs ≡ 0 | b ∷ _ ↦ 0 < b ])
+unfolding be_nat
+strip_leading_zeros_spec [] _ = (tt, refl, refl)
+strip_leading_zeros_spec (b ∷ rest) hbs =
+    elim (b == 0) as (λ k. (b == 0) ≡ k
+        → IsBytes (if k then strip_leading_zeros rest else b ∷ rest)
+          × (be_nat (if k then strip_leading_zeros rest else b ∷ rest) ≡ b * (256 ^ length rest) + be_nat rest)
+          × (elim (if k then strip_leading_zeros rest else b ∷ rest) [
+              | [] ↦ b * (256 ^ length rest) + be_nat rest ≡ 0 | x ∷ _ ↦ 0 < x
+            ])) [
+      | true ↦ λ e0.
+          let b0 : b ≡ 0 = grind only (e0) in
+          let ih = strip_leading_zeros_spec rest hbs.1 in
+          (ih.0, rw b0 (omega ih.1),
+           elim (strip_leading_zeros rest) as (λ s. elim s [ [] ↦ be_nat rest ≡ 0 | x ∷ _ ↦ 0 < x ]
+               → elim s [ [] ↦ b * (256 ^ length rest) + be_nat rest ≡ 0 | x ∷ _ ↦ 0 < x ]) [
+             | [] ↦ λ h0. rw (b0, h0) omega
+             | _ ∷ _ ↦ λ hp. hp
+           ] ih.2)
+      | false ↦ λ e0. (hbs, refl, grind only (e0))
+    ] refl
+
+pub normalize_pos_int_valid : (bs norm : List ℕ) → IsBytes bs → normalize_pos_int bs ≡ some norm
+    → IsCanonicalPosInt norm × (be_nat norm ≡ be_nat bs)
+unfolding be_nat
+normalize_pos_int_valid bs norm hbs h =
+    let sp = strip_leading_zeros_spec bs hbs in
+    elim (strip_leading_zeros bs) as (λ s. IsBytes s → be_nat s ≡ be_nat bs
+        → elim s [ [] ↦ be_nat bs ≡ 0 | x ∷ _ ↦ 0 < x ]
+        → elim s [ [] ↦ none | b ∷ rest ↦ if b <? 128 then some (b ∷ rest) else some (0 ∷ b ∷ rest) ] ≡ some norm
+        → IsCanonicalPosInt norm × (be_nat norm ≡ be_nat bs)) [
+      | [] ↦ λ _ _ _ eq. absurd (grind_qf only (eq))
+      | b ∷ rest ↦ λ hs hval hpos eq.
+          elim (b <? 128) as (λ k. (b <? 128) ≡ k
+              → (if k then some (b ∷ rest) else some (0 ∷ b ∷ rest)) ≡ some norm
+              → IsCanonicalPosInt norm × (be_nat norm ≡ be_nat bs)) [
+            | true ↦ λ lt e.
+                let neq : b ∷ rest ≡ norm = grind_qf only (e) in
+                rw (sym neq) ((hs, elim rest [ [] ↦ grind (hpos, lt) | _ ∷ _ ↦ grind (hpos, lt) ]), hval)
+            | false ↦ λ ge e.
+                let neq : 0 ∷ b ∷ rest ≡ norm = grind_qf only (e) in
+                let zval : be_nat (0 ∷ b ∷ rest) ≡ be_nat (b ∷ rest) = omega in
+                rw (sym neq) (((omega, hs), grind only (ge)), zval ∙ hval)
+          ] refl eq
+    ] sp.0 sp.1 sp.2 h
+
+pub normalize_pos_int_none_zero : (bs : List ℕ) → IsBytes bs → normalize_pos_int bs ≡ none → be_nat bs ≡ 0
+normalize_pos_int_none_zero bs hbs h =
+    let sp = strip_leading_zeros_spec bs hbs in
+    elim (strip_leading_zeros bs) as (λ s. elim s [ [] ↦ be_nat bs ≡ 0 | x ∷ _ ↦ 0 < x ]
+        → elim s [ [] ↦ none | b ∷ rest ↦ if b <? 128 then some (b ∷ rest) else some (0 ∷ b ∷ rest) ] ≡ none
+        → be_nat bs ≡ 0) [
+      | [] ↦ λ h0 _. h0
+      | _ ∷ _ ↦ λ _ eq. absurd (grind only (eq))
+    ] sp.2 h
+
+neg_int_bounds : (b0 : ℕ) (rest : List ℕ) → IsCanonicalInt (b0 ∷ rest) → 128 ≤ b0
+    → let m = 256 ^ suc (length rest) - be_nat (b0 ∷ rest) in
+      (0 < m) × (m ≤ 128 * (256 ^ length rest)) × ((k : ℕ) → length rest ≡ suc k → 128 * (256 ^ k) < m)
+unfolding be_nat
+neg_int_bounds b0 [] hc hge = (grind (hc.0, hge), grind (hc.0, hge), λ _ hk. absurd omega)
+neg_int_bounds b0 (x1 ∷ tail) hc hge =
+    let k = length tail in
+    let pk = one-le-pow k 256 omega in
+    let psk = pow-succ' 256 k in
+    let pssk = pow-succ' 256 (suc k) in
+    let bt = be_nat_bound tail hc.0.1.1 in
+    let hcr : (b0 ≡ 255 → x1 < 128) = grind only (hc.1) in
+    (grind (hge, pk, psk, pssk, bt, hc.0.0, hc.0.1.0, hcr),
+     grind (hge, pk, psk, pssk, bt, hc.0.0, hc.0.1.0, hcr),
+     λ k0 hk. let kk : k0 ≡ k = omega hk in rw kk (grind (hge, pk, psk, pssk, bt, hc.0.0, hc.0.1.0, hcr)))
+
+pub int_semantic_injective : (a b : List ℕ) → IsCanonicalInt a → IsCanonicalInt b → twos_comp a ≡ twos_comp b → a ≡ b
+unfolding twos_comp
+int_semantic_injective [] _ ha _ _ = absurd (grind_qf only (ha.1))
+int_semantic_injective _ [] _ hb _ = absurd (grind_qf only (hb.1))
+int_semantic_injective (a0 ∷ arest) (b0 ∷ brest) ha hb heq =
+    elim (a0 <? 128) as (λ ca. (a0 <? 128) ≡ ca → a0 ∷ arest ≡ b0 ∷ brest) [
+      | true ↦ λ ea.
+          elim (b0 <? 128) as (λ cb. (b0 <? 128) ≡ cb → a0 ∷ arest ≡ b0 ∷ brest) [
+            | false ↦ λ eb. absurd (grind_qf only (rw (ea, eb) at heq))
+            | true ↦ λ eb.
+                let veq : be_nat (a0 ∷ arest) ≡ be_nat (b0 ∷ brest) = grind_qf only (rw (ea, eb) at heq) in
+                nonneg_inj (a0 ∷ arest) (b0 ∷ brest) ha hb (grind only (ea)) (grind only (eb)) veq
+          ] refl
+      | false ↦ λ ea.
+          elim (b0 <? 128) as (λ cb. (b0 <? 128) ≡ cb → a0 ∷ arest ≡ b0 ∷ brest) [
+            | true ↦ λ eb. absurd (grind_qf only (rw (ea, eb) at heq))
+            | false ↦ λ eb.
+                let meq : 256 ^ suc (length arest) - be_nat (a0 ∷ arest)
+                    ≡ 256 ^ suc (length brest) - be_nat (b0 ∷ brest) = grind_qf only (rw (ea, eb) at heq) in
+                let na = neg_int_bounds a0 arest ha (grind only (ea)) in
+                let nb = neg_int_bounds b0 brest hb (grind only (eb)) in
+                let la = length arest in
+                let lb = length brest in
+                let cases : (la < lb) ⊎ ((lb < la) ⊎ (la ≡ lb)) = omega in
+                let len_eq : la ≡ lb =
+                  elim cases [
+                    | inl lt ↦ absurd (omega (na.1, meq, nb.2 (lb - 1) (omega lt), pow-le-pow_right {n = 256} omega {i = la} {j = lb - 1} omega))
+                    | inr rc ↦ elim rc [
+                        | inl gt ↦ absurd (omega (nb.1, meq, na.2 (la - 1) (omega gt), pow-le-pow_right {n = 256} omega {i = lb} {j = la - 1} omega))
+                        | inr eq ↦ eq
+                      ]
+                  ] in
+                let ba = be_nat_bound (a0 ∷ arest) ha.0 in
+                let bb = be_nat_bound (b0 ∷ brest) hb.0 in
+                let meq' : 256 ^ suc (length arest) - be_nat (a0 ∷ arest)
+                    ≡ 256 ^ suc (length arest) - be_nat (b0 ∷ brest) = rw (sym len_eq) at meq in
+                be_nat_same_len_inj (a0 ∷ arest) (b0 ∷ brest) ha.0 hb.0 (ap suc len_eq) (omega (meq', ba, rw (sym len_eq) at bb))
+          ] refl
+    ] refl
+  where
+    nonneg_inj : (x y : List ℕ) → IsCanonicalInt x → IsCanonicalInt y
+        → (elim x [ [] ↦ ⊥ | b ∷ _ ↦ b < 128 ]) → (elim y [ [] ↦ ⊥ | b ∷ _ ↦ b < 128 ])
+        → be_nat x ≡ be_nat y → x ≡ y
+    nonneg_inj [] _ hx _ _ _ _ = absurd (grind_qf only (hx.1))
+    nonneg_inj _ [] _ hy _ _ _ = absurd (grind_qf only (hy.1))
+    nonneg_inj [ x0 ] [ y0 ] _ _ _ _ veq = unfold be_nat in ap (λ n. [ n ]) (omega veq)
+    nonneg_inj [ x0 ] (y0 ∷ y1 ∷ yt) hx hy lx ly veq =
+        let hpy : IsCanonicalPosInt (y0 ∷ y1 ∷ yt) = (hy.0, grind (ly, hy.1)) in
+        let xpos : 0 < x0 = unfold be_nat in omega (veq, pos_int_positive (y0 ∷ y1 ∷ yt) hpy) in
+        pos_int_semantic_injective [ x0 ] (y0 ∷ y1 ∷ yt) (hx.0, grind (lx, xpos)) hpy veq
+    nonneg_inj (x0 ∷ x1 ∷ xt) [ y0 ] hx hy lx ly veq =
+        let hpx : IsCanonicalPosInt (x0 ∷ x1 ∷ xt) = (hx.0, grind (lx, hx.1)) in
+        let ypos : 0 < y0 = unfold be_nat in omega (veq, pos_int_positive (x0 ∷ x1 ∷ xt) hpx) in
+        pos_int_semantic_injective (x0 ∷ x1 ∷ xt) [ y0 ] hpx (hy.0, grind (ly, ypos)) veq
+    nonneg_inj (x0 ∷ x1 ∷ xt) (y0 ∷ y1 ∷ yt) hx hy lx ly veq =
+        pos_int_semantic_injective (x0 ∷ x1 ∷ xt) (y0 ∷ y1 ∷ yt) (hx.0, grind (lx, hx.1)) (hy.0, grind (ly, hy.1)) veq
+
+pub nonneg_int_twos_comp : (bs : List ℕ) → IsCanonicalNonnegInt bs → twos_comp bs ≡ s_nonneg (be_nat bs)
+unfolding twos_comp
+nonneg_int_twos_comp [] h = absurd (grind_qf only (h.1))
+nonneg_int_twos_comp [ _ ] h = grind only (h.1)
+nonneg_int_twos_comp (_ ∷ _ ∷ _) h = grind only (h.1)
+
+pub nonneg_int_semantic_injective : (a b : List ℕ)
+    → IsCanonicalNonnegInt a → IsCanonicalNonnegInt b → be_nat a ≡ be_nat b → a ≡ b
+nonneg_int_semantic_injective a b ha hb eq =
+    int_semantic_injective a b (nonneg_int_is_canonical_int a ha) (nonneg_int_is_canonical_int b hb)
+      (nonneg_int_twos_comp a ha ∙ rw eq (sym (nonneg_int_twos_comp b hb)))
+
+pub nonneg_int_positive_is_pos : (bs : List ℕ) → IsCanonicalNonnegInt bs → 0 < be_nat bs → IsCanonicalPosInt bs
+unfolding be_nat
+nonneg_int_positive_is_pos [] h _ = absurd (grind_qf only (h.1))
+nonneg_int_positive_is_pos [ _ ] h hpos = (h.0, grind (h.1, hpos))
+nonneg_int_positive_is_pos (_ ∷ _ ∷ _) h _ = h
+
+-- ---- BIT STRING (0x03) & Semantic Bit-Sequence Injectivity
+
+abbrev pub trailing_bits_zero : ℕ → List ℕ → Bool
+trailing_bits_zero unused [] = unused == 0
+trailing_bits_zero unused [ last ] = (last % (2 ^ unused)) == 0
+trailing_bits_zero unused (_ ∷ x ∷ xs) = trailing_bits_zero unused (x ∷ xs)
+
+pub trailing_bits_zero_last : (unused : ℕ) (xs : List ℕ) → unused < 8 → 0 < length xs
+    → trailing_bits_zero unused xs ≡ (bit_and (get_or xs (length xs - 1) 0) (2 ^ unused - 1) == 0)
+trailing_bits_zero_last _ [] _ hlen = absurd omega
+trailing_bits_zero_last unused [ last ] _ _ = rw (bit_and-two-pow-sub-one unused last) refl
+trailing_bits_zero_last unused (hd ∷ x ∷ xs) hu _ =
+    let e1 : suc (suc (length xs)) - 1 ≡ suc (length xs) = omega in
+    let e2 : suc (length xs) - 1 ≡ length xs = omega in
+    let idx_eq : get_or (hd ∷ x ∷ xs) (suc (suc (length xs)) - 1) 0 ≡ get_or (x ∷ xs) (suc (length xs) - 1) 0 =
+      ap (λ i. get_or (hd ∷ x ∷ xs) i 0) e1 ∙ ap (λ i. get_or (x ∷ xs) i 0) (sym e2) in
+    trailing_bits_zero_last unused (x ∷ xs) hu omega ∙ ap (λ v. bit_and v (2 ^ unused - 1) == 0) (sym idx_eq)
+
+abbrev pub is_canonical_bit_string : ℕ → List ℕ → Bool
+is_canonical_bit_string unused payload = (unused <? 8) && trailing_bits_zero unused payload
+
+abbrev pub IsCanonicalBitString : ℕ → List ℕ → Type 0
+IsCanonicalBitString unused payload = (unused < 8) × IsBytes payload × (is_canonical_bit_string unused payload ≡ true)
+
+abbrev pub encode_bit_string_content : ℕ → List ℕ → List ℕ
+encode_bit_string_content unused payload = unused ∷ payload
+
+abbrev pub parse_bit_string_content : List ℕ → Option (ℕ × List ℕ)
+parse_bit_string_content [] = none
+parse_bit_string_content (unused ∷ payload) =
+    if is_canonical_bit_string unused payload then some (unused, payload) else none
+
+pub encode_bit_string_is_bytes : (unused : ℕ) (payload : List ℕ)
+    → IsCanonicalBitString unused payload → IsBytes (encode_bit_string_content unused payload)
+encode_bit_string_is_bytes _ _ h = (omega h.0, h.1)
+
+pub bit_string_roundtrip : (unused : ℕ) (payload : List ℕ)
+    → IsCanonicalBitString unused payload
+    → parse_bit_string_content (encode_bit_string_content unused payload) ≡ some (unused, payload)
+bit_string_roundtrip _ _ h = rw h.2 refl
+
+pub bit_string_canonical : (bs : List ℕ) (unused : ℕ) (payload : List ℕ)
+    → IsBytes bs → parse_bit_string_content bs ≡ some (unused, payload)
+    → IsCanonicalBitString unused payload × (bs ≡ encode_bit_string_content unused payload)
+bit_string_canonical [] _ _ _ h = absurd (grind_qf only (h))
+bit_string_canonical (u ∷ rest) unused payload hbs h = grind
+
+unfoldable pub bits_from : (count : ℕ) (shift : ℕ) (b : ℕ) → List Bool
+bits_from zero _ _ = []
+bits_from (suc k) shift b = (((b / (2 ^ shift)) % 2) == 1) ∷ bits_from k (shift - 1) b
+
+unfoldable pub to_bits : ℕ → List ℕ → List Bool
+to_bits _ [] = []
+to_bits unused [ last ] = bits_from (8 - unused) 7 last
+to_bits unused (b ∷ x ∷ xs) = bits_from 8 7 b ++ to_bits unused (x ∷ xs)
+
+bits_from_length : (count shift b : ℕ) → length (bits_from count shift b) ≡ count
+unfolding bits_from
+bits_from_length zero _ _ = refl
+bits_from_length (suc k) shift b = ap suc (bits_from_length k (shift - 1) b)
+
+to_bits_length : (unused : ℕ) (payload : List ℕ) → IsCanonicalBitString unused payload
+    → length (to_bits unused payload) ≡ 8 * length payload - unused
+unfolding to_bits
+to_bits_length _ [] h = grind only (h.2)
+to_bits_length unused [ last ] _ = bits_from_length (8 - unused) 7 last
+to_bits_length unused (b ∷ x ∷ xs) h =
+    omega (to_bits_length unused (x ∷ xs) (h.0, h.1.1, h.2),
+           length-append (bits_from 8 7 b) (to_bits unused (x ∷ xs)), bits_from_length 8 7 b, h.0)
+
+bits_from_div_eq : (k shift a b : ℕ) → k ≤ suc shift
+    → a / (2 ^ suc shift) ≡ b / (2 ^ suc shift)
+    → bits_from k shift a ≡ bits_from k shift b
+    → a / (2 ^ (suc shift - k)) ≡ b / (2 ^ (suc shift - k))
+unfolding bits_from
+bits_from_div_eq zero shift _ _ _ hdiv _ =
+    let e : suc shift - 0 ≡ suc shift = omega in rw e hdiv
+bits_from_div_eq (suc k) shift a b hle hdiv eq =
+    let bit_eq : (a / (2 ^ shift)) % 2 ≡ (b / (2 ^ shift)) % 2 = grind only (eq) in
+    let tl_eq : bits_from k (shift - 1) a ≡ bits_from k (shift - 1) b = grind_qf only (eq) in
+    let da = div-div-eq-div-mul a (2 ^ shift) 2 ∙ ap (λ d. a / d) (sym (pow-suc 2 shift)) in
+    let db = div-div-eq-div-mul b (2 ^ shift) 2 ∙ ap (λ d. b / d) (sym (pow-suc 2 shift)) in
+    let q_eq : a / (2 ^ shift) ≡ b / (2 ^ shift) = omega (da ∙ hdiv ∙ sym db, bit_eq) in
+    elim shift as (λ s. (suc k ≤ suc s) → (a / (2 ^ s) ≡ b / (2 ^ s))
+        → (bits_from k (s - 1) a ≡ bits_from k (s - 1) b)
+        → a / (2 ^ (suc s - suc k)) ≡ b / (2 ^ (suc s - suc k))) [
+      | zero ↦ λ hle0 q0 _. let kz : k ≡ 0 = omega hle0 in rw kz q0
+      | suc s ↦ λ hle0 q0 tl0.
+          let e1 : suc (suc s) - suc k ≡ suc s - k = omega in
+          let e2 : suc s - 1 ≡ s = omega in
+          rw e1 (bits_from_div_eq k s a b (omega hle0) q0 (rw e2 at tl0))
+    ] hle q_eq tl_eq
+
+bits_from_byte_inj : (u a b : ℕ) → u < 8 → a < 256 → b < 256
+    → a % (2 ^ u) ≡ 0 → b % (2 ^ u) ≡ 0
+    → bits_from (8 - u) 7 a ≡ bits_from (8 - u) 7 b → a ≡ b
+bits_from_byte_inj u a b hu ha hb ma mb eq =
+    let hdiv_u = bits_from_div_eq (8 - u) 7 a b (omega hu) (grind (ha, hb)) eq in
+    let eu : 8 - (8 - u) ≡ u = omega hu in
+    let q_eq : a / (2 ^ u) ≡ b / (2 ^ u) = rw eu at hdiv_u in
+    grind (one-le-pow u 2 omega, q_eq, ma, mb)
+
+append_eq_same_len {ℓ} : {A : Type ℓ} (x1 x2 y1 y2 : List A)
+    → length x1 ≡ length x2 → x1 ++ y1 ≡ x2 ++ y2 → (x1 ≡ x2) × (y1 ≡ y2)
+append_eq_same_len [] [] _ _ _ eq = (refl, eq)
+append_eq_same_len [] (_ ∷ _) _ _ hl _ = absurd omega
+append_eq_same_len (_ ∷ _) [] _ _ hl _ = absurd omega
+append_eq_same_len (a ∷ at_) (b ∷ bt) y1 y2 hl eq =
+    let ab : a ≡ b = grind_qf only (eq) in
+    let ih = append_eq_same_len at_ bt y1 y2 (omega hl) (grind_qf only (eq)) in
+    (rw (ab, ih.0) refl, ih.1)
+
+pub bit_string_semantic_injective : (u1 u2 : ℕ) (p1 p2 : List ℕ)
+    → IsCanonicalBitString u1 p1 → IsCanonicalBitString u2 p2
+    → to_bits u1 p1 ≡ to_bits u2 p2 → (u1 ≡ u2) × (p1 ≡ p2)
+bit_string_semantic_injective u1 u2 p1 p2 h1 h2 eq =
+    let leq : 8 * length p1 - u1 ≡ 8 * length p2 - u2 =
+      sym (to_bits_length u1 p1 h1) ∙ ap length eq ∙ to_bits_length u2 p2 h2 in
+    let sh = same_shape u1 u2 p1 p2 h1 h2 leq in
+    (sh.0, go u1 p1 p2 h1 (rw (sym sh.0) at h2) sh.1 (rw (sym sh.0) at eq))
+  where
+    same_shape : (a b : ℕ) (xs ys : List ℕ) → IsCanonicalBitString a xs → IsCanonicalBitString b ys
+        → 8 * length xs - a ≡ 8 * length ys - b → (a ≡ b) × (length xs ≡ length ys)
+    same_shape _ _ [] [] ha hb _ = (grind (ha.2, hb.2), refl)
+    same_shape _ _ [] (_ ∷ _) ha hb eq0 = absurd (omega (ha.0, hb.0, eq0))
+    same_shape _ _ (_ ∷ _) [] ha hb eq0 = absurd (omega (ha.0, hb.0, eq0))
+    same_shape _ _ (_ ∷ _) (_ ∷ _) ha hb eq0 = (omega (ha.0, hb.0, eq0), omega (ha.0, hb.0, eq0))
+
+    go : (u : ℕ) (xs ys : List ℕ) → IsCanonicalBitString u xs → IsCanonicalBitString u ys
+        → length xs ≡ length ys → to_bits u xs ≡ to_bits u ys → xs ≡ ys
+    go _ [] [] _ _ _ _ = refl
+    go _ [] (_ ∷ _) _ _ hl _ = absurd omega
+    go _ (_ ∷ _) [] _ _ hl _ = absurd omega
+    go u [ a ] [ b ] ha hb _ eq0 =
+        ap (λ x. [ x ]) (bits_from_byte_inj u a b ha.0 ha.1.0 hb.1.0 (grind only (ha.2)) (grind only (hb.2)) (unfold to_bits in eq0))
+    go _ [ _ ] (_ ∷ _ ∷ _) _ _ hl _ = absurd omega
+    go _ (_ ∷ _ ∷ _) [ _ ] _ _ hl _ = absurd omega
+    go u (a ∷ a1 ∷ at_) (b ∷ b1 ∷ bt) ha hb hl eq0 =
+        let eq_un : bits_from 8 7 a ++ to_bits u (a1 ∷ at_) ≡ bits_from 8 7 b ++ to_bits u (b1 ∷ bt) =
+          unfold to_bits in eq0 in
+        let sp = append_eq_same_len (bits_from 8 7 a) (bits_from 8 7 b)
+              (to_bits u (a1 ∷ at_)) (to_bits u (b1 ∷ bt))
+              (bits_from_length 8 7 a ∙ sym (bits_from_length 8 7 b)) eq_un in
+        let ab = bits_from_byte_inj 0 a b omega ha.1.0 hb.1.0 omega omega sp.0 in
+        rw (ab, go u (a1 ∷ at_) (b1 ∷ bt) (ha.0, ha.1.1, ha.2) (hb.0, hb.1.1, hb.2) (omega hl) sp.1) refl

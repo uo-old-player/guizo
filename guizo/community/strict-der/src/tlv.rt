@@ -1,0 +1,124 @@
+//! Strict ASN.1 DER single-byte-tag Tag-Length-Value (TLV) framing (ITU-T X.690 §8.1).
+//! Rejects high-tag-number lead octets (`(tag & 0x1F) == 0x1F`, §8.1.2.4) and
+//! reserved UNIVERSAL-0 / BER End-of-Contents octets (`0x00`, `0x20`).
+
+pub use crate::length::MAX_DER_LEN;
+use crate::length::{parse_length, push_length};
+
+ghost { use Rattle.strict_der.specs.Tlv as twin };
+ghost { use Rattle.strict_der.specs.Length as len_spec };
+ghost { from Rattle.strict_der.specs.Parser use if◌then◌else◌, option_map, ◌leaving◌, ◌<?◌ };
+ghost { from std.Bool use ◌&&◌ };
+
+pub const TAG_BOOLEAN: u8 = 0x01;
+pub const TAG_INTEGER: u8 = 0x02;
+pub const TAG_BIT_STRING: u8 = 0x03;
+pub const TAG_OCTET_STRING: u8 = 0x04;
+pub const TAG_NULL: u8 = 0x05;
+pub const TAG_OID: u8 = 0x06;
+pub const TAG_SEQUENCE: u8 = 0x30;
+pub const TAG_SET: u8 = 0x31;
+pub const TAG_CONTEXT_PRIM_BASE: u8 = 0x80;
+pub const TAG_CONTEXT_CONS_BASE: u8 = 0xA0;
+
+/// Returns `true` iff `tag` is a single-byte primitive context-specific tag (`0x80..=0x9E`, `[0]..[30]`).
+pub fn is_context_prim_tag(tag: u8) -> bool
+    ensures { result ≡ twin.is_context_prim_tag tag }
+{
+    tag >= 0x80 && tag <= 0x9E
+}
+
+/// Returns `true` iff `tag` is a single-byte constructed context-specific tag (`0xA0..=0xBE`, `[0]..[30]`).
+pub fn is_context_cons_tag(tag: u8) -> bool
+    ensures { result ≡ twin.is_context_cons_tag tag }
+{
+    tag >= 0xA0 && tag <= 0xBE
+}
+
+/// Single shared byte-slice appender used across the crate (avoids duplicating copy loops).
+pub(crate) fn push_bytes(bytes: &[u8], out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ bytes.now }
+{
+    'push_bytes: for &b in bytes {
+        out.push(b);
+    }
+}
+
+pub(crate) fn copy_bytes(bytes: &[u8]) -> Vec<u8>
+    ensures { result ≡ bytes.now }
+{
+    let mut out = Vec::new();
+    push_bytes(bytes, &mut out);
+    out
+}
+
+/// Returns `true` iff `tag` is a valid single-byte X.690 §8.1.2.2 DER identifier octet.
+pub fn is_single_byte_tag(tag: u8) -> bool
+    ensures { result ≡ twin.is_single_byte_tag tag }
+{
+    tag != 0x00 && tag != 0x20 && (tag % 32) < 31
+}
+
+pub fn push_tlv(tag: u8, content: &[u8], out: &mut Vec<u8>)
+    requires { twin.is_single_byte_tag tag ≡ true }
+    requires { length content.now < len_spec.MAX_DER_LEN }
+    ensures { out.new ≡ out.old ++ twin.encode_tlv tag content.now }
+{
+    out.push(tag);
+    push_length(content.len(), out);
+    push_bytes(content, out);
+}
+
+pub fn encode_tlv(tag: u8, content: &[u8]) -> Vec<u8>
+    requires { twin.is_single_byte_tag tag ≡ true }
+    requires { length content.now < len_spec.MAX_DER_LEN }
+    ensures { result ≡ twin.encode_tlv tag content.now }
+{
+    let mut out = Vec::new();
+    push_tlv(tag, content, &mut out);
+    out
+}
+
+/// Runtime-checked TLV appender; returns `false` without mutating `out` if `!is_single_byte_tag(tag)`
+/// or `content.len() >= MAX_DER_LEN`.
+pub fn try_push_tlv(tag: u8, content: &[u8], out: &mut Vec<u8>) -> bool
+    ensures { result ≡ (twin.is_single_byte_tag tag && (length content.now <? len_spec.MAX_DER_LEN)) }
+    ensures out_eq { out.new ≡ if result then out.old ++ twin.encode_tlv tag content.now else out.old }
+{
+    if !is_single_byte_tag(tag) || content.len() >= MAX_DER_LEN { return false; }
+    push_tlv(tag, content, out);
+    true
+}
+
+/// Runtime-checked TLV encoder; returns `None` if `!is_single_byte_tag(tag)` or `content.len() >= MAX_DER_LEN`.
+pub fn try_encode_tlv(tag: u8, content: &[u8]) -> Option<Vec<u8>>
+    ensures {
+        result ≡ if twin.is_single_byte_tag tag && (length content.now <? len_spec.MAX_DER_LEN) then
+            Some (twin.encode_tlv tag content.now)
+        else
+            None
+    }
+{
+    if !is_single_byte_tag(tag) || content.len() >= MAX_DER_LEN { return None; }
+    Some(encode_tlv(tag, content))
+}
+
+/// Parses one canonical single-byte-tag TLV frame, advancing `*input` only on success.
+pub fn parse_tlv<'a>(input: &mut &'a [u8]) -> Option<(u8, &'a [u8])>
+    ensures { option_map (λ p. (p.0, p.1.now)) result leaving input.new.now ≡ twin.parse_tlv input.old.now }
+    ensures unchanged { result ≡ None → input.new.now ≡ input.old.now }
+    ensures bounds {
+        elim result [
+          | None ↦ ⊤
+          | Some p ↦ (twin.is_single_byte_tag p.0 ≡ true) × (length p.1.now < len_spec.MAX_DER_LEN)
+        ]
+    }
+{
+    let &[tag, ref after_tag @ ..] = *input else { return None };
+    if !is_single_byte_tag(tag) { return None; }
+    let mut rest = after_tag;
+    let len = parse_length(&mut rest)?;
+    if len > rest.len() { return None; }
+    *input = &rest[len..];
+    Some((tag, &rest[..len]))
+}

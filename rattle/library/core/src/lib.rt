@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: `asm!`.
 
 //! The library that every crate gets: what the language needs, and what needs no heap.
 
@@ -8,6 +9,7 @@
 pub mod algebra;
 pub mod alloc;
 pub mod any;
+pub mod arch;
 pub mod array;
 pub mod cell;
 pub mod char;
@@ -46,6 +48,7 @@ pub mod task;
 mod third_party;
 mod tuple;
 pub mod time;
+pub mod unwinding;
 
 pub use char::escape::ascii;
 pub use num::constants::{f32, f64};

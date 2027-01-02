@@ -1,0 +1,112 @@
+//! When to go back and decide anew:
+//! - in focused mode: often, when the clauses learned lately have more glue than usual (Glucose)
+//! - in calm mode: rarely, after 1, 1, 2, 1, 1, 2, 4, .. times a fixed number of conflicts (Luby)
+
+use core::num::MaybeNan;
+
+type Average = MaybeNan<f64>;
+
+const LEAST_CONFLICTS: u64 = 2;
+const LUBY_CONFLICTS: u64 = 1024;
+const MARGIN: f64 = 1.1;
+const FAST: f64 = 0.03;
+const SLOW: f64 = 0.00001;
+
+/// A moving average. `weight` is how much of it comes from numbers, and not from the 0 at the start.
+#[derive(Clone, Copy)]
+struct Moving {
+    value: Average,
+    weight: Average,
+}
+
+impl Moving {
+    fn new() -> Moving {
+        Moving { value: Average::from(0.0), weight: Average::from(0.0) }
+    }
+
+    fn add(self, number: Average, share: f64) -> Moving {
+        let share = Average::from(share);
+        let one = Average::from(1.0);
+        Moving {
+            value: self.value + share * (number - self.value),
+            weight: self.weight + share * (one - self.weight),
+        }
+    }
+
+    fn get(self) -> Average {
+        self.value / self.weight
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct Restarts {
+    fast: Moving,
+    slow: Moving,
+    since_restart: u64,
+    /// Luby's sequence, by Knuth: `length` is the current term.
+    step: u64,
+    length: u64,
+    margin: Average,
+    luby: u64,
+}
+
+impl Restarts {
+    pub fn new() -> Restarts {
+        Restarts {
+            fast: Moving::new(),
+            slow: Moving::new(),
+            since_restart: 0,
+            step: 1,
+            length: 1,
+            margin: Average::from(MARGIN),
+            luby: LUBY_CONFLICTS,
+        }
+    }
+
+    pub fn configure(&mut self, margin: f64, luby: u64) {
+        self.margin = Average::from(margin);
+        self.luby = luby;
+    }
+
+    pub fn count(&mut self, glue: u32, is_calm: bool) {
+        self.since_restart = self.since_restart.wrapping_add(1);
+        if !is_calm {
+            let glue = Average::from(glue as f64);
+            self.fast = self.fast.add(glue, FAST);
+            self.slow = self.slow.add(glue, SLOW);
+        }
+    }
+
+    /// Resets per-turn restart state after switching between focused and calm modes.
+    pub fn reset_mode(&mut self) {
+        self.since_restart = 0;
+        self.step = 1;
+        self.length = 1;
+    }
+
+    /// If a restart is due, resets the counter and says so.
+    pub fn is_due(&mut self, is_calm: bool) -> bool {
+        let is_due = if is_calm { self.is_luby_due() } else { self.is_glue_high() };
+        if is_due {
+            self.since_restart = 0;
+        }
+        is_due
+    }
+
+    fn is_glue_high(&self) -> bool {
+        self.since_restart >= LEAST_CONFLICTS && self.fast.get() > self.margin * self.slow.get()
+    }
+
+    fn is_luby_due(&mut self) -> bool {
+        if self.since_restart < self.length.wrapping_mul(self.luby) {
+            return false;
+        }
+        if self.step & self.step.wrapping_neg() == self.length {
+            self.step = self.step.wrapping_add(1);
+            self.length = 1;
+        } else {
+            self.length = self.length.wrapping_mul(2);
+        }
+        true
+    }
+}

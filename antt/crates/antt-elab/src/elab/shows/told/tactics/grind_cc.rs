@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: correction report-values of guizo/registry/corrections.toml.
 
 //! What `grind` and `cc` hand over, where what is said turns on how it prints.
 
@@ -43,7 +44,7 @@ fn number(part: &Part) -> usize {
     }
 }
 
-/// The pairs that a refusal gives: by rank, a value other than 0 first, those that are short or are to be kept at any length; twelve, or one more if that is all. If there is none, the first.
+/// The pairs that a refusal gives: by rank, a value other than 0 first, those that are short or are to be kept at any length. If there is none, the first.
 fn pairs_said(all: Vec<Option<told::TermAt>>, ranks: &[(u32, bool)]) -> Vec<told::TermAt> {
     let text = |it: &ShownTerm| {
         crate::message::Message::from(Parts::from(it.part()))
@@ -59,8 +60,8 @@ fn pairs_said(all: Vec<Option<told::TermAt>>, ranks: &[(u32, bool)]) -> Vec<told
             said.push(((*rank, value == "0"), it.clone()));
         }
     }
+    // (all of them: the finding's wording names the first twelve, and `antt report` has every one)
     said.sort_by_key(|it| it.0);
-    said.truncate(if said.len() > 13 { 12 } else { 13 });
     match said.is_empty() {
         true => all.into_iter().flatten().take(1).collect(),
         false => said.into_iter().map(|it| it.1).collect(),

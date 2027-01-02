@@ -1,0 +1,13 @@
+[package]
+name = "names"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+fancy-regex = "=0.14.0"
+log = { version = "=0.4.35", features = ["std"] }
+rand = { version = "=0.8.8", default-features = false, features = ["alloc", "small_rng"] }
+semver = "=1.0.28"
+uuid = "=1.30.0"

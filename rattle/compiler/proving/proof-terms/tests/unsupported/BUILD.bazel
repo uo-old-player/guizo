@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project: see guizo/registry/policy/unsupported-exit-status.toml.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
@@ -30,5 +31,16 @@ sh_test(
     ],
     tags = [
         "cpu:8",
+    ],
+)
+
+sh_test(
+    name = "check_test",
+    size = "small",
+    srcs = ["check_test.sh"],
+    args = ["$(rootpath :check.sh)"],
+    data = [
+        "check.sh",
+        "compare.awk",
     ],
 )

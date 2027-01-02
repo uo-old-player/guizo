@@ -1,0 +1,162 @@
+//! Numbers that no integer type holds, as signed digits to the base 2^43. Digits are added and multiplied without
+//! carries, since an `i64` or `i128` has room for them to grow.
+
+use crate::Sign;
+
+/// The number `high * 2^86 + middle * 2^43 + low`.
+#[derive(Clone, Copy)]
+pub struct Digits {
+    pub high: i64,
+    pub middle: i64,
+    pub low: i64,
+}
+
+/// The number `c4 * 2^172 + c3 * 2^129 + c2 * 2^86 + c1 * 2^43 + c0`.
+#[derive(Clone, Copy)]
+pub struct Places {
+    pub c4: i128,
+    pub c3: i128,
+    pub c2: i128,
+    pub c1: i128,
+    pub c0: i128,
+}
+
+pub fn product(p: i128, q: i128) -> Digits
+    requires { specs.Small (2 ^ 64 - 1) p × specs.Small (2 ^ 64 - 1) q }
+    ensures value { specs.number result ≡ p *ℤ q }
+    ensures small { specs.SmallDigits (2 ^ 43) result }
+{
+    let (x, y) = (p.unsigned_abs() as u64, q.unsigned_abs() as u64);
+    let size = x as u128 * y as u128;
+    let high = (size >> 86) as i64;
+    let middle = digit(size >> 43);
+    let low = digit(size);
+
+    if (p < 0) == (q < 0) {
+        Digits { high, middle, low }
+    } else {
+        Digits { high: -high, middle: -middle, low: -low }
+    }
+}
+
+// A u128 remainder can compile to a division even for a power of two.
+fn digit(n: u128) -> i64
+    ensures { result ≡ pos (n % (2 ^ 43)) }
+{
+    (n & ((1 << 43) - 1)) as i64
+}
+
+pub fn difference(m: Digits, n: Digits) -> Digits
+    requires { specs.SmallDigits (2 ^ 43) m × specs.SmallDigits (2 ^ 43) n }
+    ensures value { specs.number result ≡ specs.number m -ℤ specs.number n }
+    ensures small { specs.SmallDigits (2 ^ 44) result }
+{
+    Digits {
+        high: m.high - n.high,
+        middle: m.middle - n.middle,
+        low: m.low - n.low,
+    }
+}
+
+pub fn sum(m: Digits, n: Digits) -> Digits
+    requires { specs.SmallDigits (2 ^ 43) m × specs.SmallDigits (2 ^ 43) n }
+    ensures value { specs.number result ≡ specs.number m +ℤ specs.number n }
+    ensures small { specs.SmallDigits (2 ^ 44) result }
+{
+    Digits {
+        high: m.high + n.high,
+        middle: m.middle + n.middle,
+        low: m.low + n.low,
+    }
+}
+
+pub fn times(m: Digits, n: Digits) -> Places
+    requires { specs.SmallDigits (2 ^ 44) m × specs.SmallDigits (2 ^ 44) n }
+    ensures value { specs.whole result ≡ specs.number m *ℤ specs.number n }
+    ensures small { specs.SmallPlaces (3 * 2 ^ 88) result }
+{
+    Places {
+        c4: wide(m.high, n.high),
+        c3: wide(m.high, n.middle) + wide(m.middle, n.high),
+        c2: wide(m.high, n.low) + wide(m.middle, n.middle) + wide(m.low, n.high),
+        c1: wide(m.middle, n.low) + wide(m.low, n.middle),
+        c0: wide(m.low, n.low),
+    }
+}
+
+fn wide(p: i64, q: i64) -> i128
+    requires { specs.Small (2 ^ 44) p × specs.Small (2 ^ 44) q }
+    ensures value { result ≡ p *ℤ q }
+    ensures small { specs.Small (2 ^ 88) result }
+{
+    p as i128 * q as i128
+}
+
+pub fn sum_of_three(l: Places, m: Places, n: Places) -> Places
+    requires {
+        specs.SmallPlaces (3 * 2 ^ 88) l × specs.SmallPlaces (3 * 2 ^ 88) m × specs.SmallPlaces (3 * 2 ^ 88) n
+    }
+    ensures value { specs.whole result ≡ specs.whole l +ℤ specs.whole m +ℤ specs.whole n }
+    ensures small { specs.SmallPlaces (2 ^ 92) result }
+{
+    Places {
+        c4: l.c4 + m.c4 + n.c4,
+        c3: l.c3 + m.c3 + n.c3,
+        c2: l.c2 + m.c2 + n.c2,
+        c1: l.c1 + m.c1 + n.c1,
+        c0: l.c0 + m.c0 + n.c0,
+    }
+}
+
+pub fn sign_of(n: Places) -> Sign
+    requires { specs.SmallPlaces (2 ^ 92) n }
+    ensures { result ≡ specs.sign (specs.whole n) }
+{
+    let top = match settle(n.c4, n.c3) {
+        Ok(top) => top,
+        Err(sign) => return sign,
+    };
+    let top = match settle(top, n.c2) {
+        Ok(top) => top,
+        Err(sign) => return sign,
+    };
+    let top = match settle(top, n.c1) {
+        Ok(top) => top,
+        Err(sign) => return sign,
+    };
+    let top = match settle(top, n.c0) {
+        Ok(top) => top,
+        Err(sign) => return sign,
+    };
+
+    if top > 0 {
+        Sign::Positive
+    } else if top < 0 {
+        Sign::Negative
+    } else {
+        Sign::Zero
+    }
+}
+
+/// The leading part with one more digit, or the sign if no later digit can change it.
+fn settle(top: i128, next: i128) -> Result<i128, Sign>
+    requires { specs.Small (2 ^ 92) next }
+    ensures open {
+        (more : ℤ) → result ≡ Ok more
+        → (more ≡ top *ℤ pos (2 ^ 43) +ℤ next) × specs.Small (2 ^ 94) more
+    }
+    ensures decided {
+        (s : types.Sign) → result ≡ Err s → (unit : ℕ) (rest : ℤ)
+        → (pos 0 -ℤ pos (2 ^ 93 * unit) <ℤ rest) → (rest <ℤ pos (2 ^ 93 * unit))
+        → specs.sign (top *ℤ pos (2 ^ 43 * unit) +ℤ rest) ≡ s
+    }
+{
+    // From 2^50 on, the leading part outweighs what follows: at most 2^92 and a bit, against 2^50 * 2^43.
+    if top >= 1 << 50 {
+        return Err(Sign::Positive);
+    }
+    if top <= -(1 << 50) {
+        return Err(Sign::Negative);
+    }
+    Ok(top * (1 << 43) + next)
+}

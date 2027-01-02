@@ -1,8 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: the corrections of Onyx Box, from OnyxBoxApp/rattle.
 
 //! The passes over all items. The first finds what signatures and bodies must unfold, and so which definitions are open everywhere.
-//! The second translates. The third drops what isn't used, names closed terms and writes the text. OUT gets one draft for each module (a JSON line for each declaration), fail.tsv and changed.tsv.
+//! The second translates. The third drops what isn't used, names closed terms and writes the text. OUT gets one draft for each module (a JSON line for each declaration), asked.tsv, fail.tsv and changed.tsv.
 use crate::base;
 use crate::decl::*;
 use crate::env::*;
@@ -51,7 +52,7 @@ const DEAR: u64 = 300_000;
 pub fn main(args: &[String]) {
     let t0 = std::time::Instant::now();
     let (out, base_dir) = (&args[0], &args[1]);
-    let asked = args[2..].iter().map(|s| find(s).unwrap_or_else(|| { eprintln!("{s} isn't in the dump"); std::process::exit(2) })).collect();
+    let asked = args[2..].iter().map(|s| asked(s).unwrap_or_else(|| { eprintln!("{s} isn't in the dump"); std::process::exit(2) })).collect();
     let _ = crate::sig::ASKED.set(asked);
     base::load(&format!("{base_dir}/NAMES.tsv"));
     level::load_base(&format!("{base_dir}/NAMES.tsv"));
@@ -62,7 +63,9 @@ pub fn main(args: &[String]) {
     fixed.insert("◌≡◌".into(), "std.Path".into());
     for n in ["◌↔◌", "◌∨₁◌"] { fixed.insert(n.into(), "std.Logic".into()); }
     for c in items::all_constants() { for r in base::all(c) { if r.part != "fields" { fixed.insert(r.antt.clone(), r.module.clone()); } } }
-    let roots: Vec<ItemId> = if sigs::on() { sigs::roots() } else { items::all_constants().into_iter().filter(|c| !env().twinned.contains_key(c)).collect() };
+    let mut roots: Vec<ItemId> = if sigs::on() { sigs::roots() } else { items::all_constants().into_iter().filter(|c| !env().twinned.contains_key(c)).collect() };
+    // Nothing may use at Prop what was asked for, so its copies there are roots too.
+    for &c in crate::sig::ASKED.get().unwrap() { roots.extend(level::copies(c)) }
     let threads = items::threads();
     let cl = items::closure_of(&roots, threads, &base::is_base);
     let mut order = cl.order;

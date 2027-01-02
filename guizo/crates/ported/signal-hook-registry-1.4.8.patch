@@ -1,0 +1,89 @@
+signal-hook-registry 1.4.8, MIT OR Apache-2.0, https://github.com/vorner/signal-hook
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/half_lock.rs
++++ b/src/half_lock.rs
+@@ -182,8 +182,7 @@
+                     thread::yield_now();
+                 } else {
+                     // Replaced by hint::spin_loop, but we want to support older compiler
+-                    #[allow(deprecated)]
+-                    atomic::spin_loop_hint();
++                    std::hint::spin_loop();
+                 }
+             }
+ 
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -74,8 +74,6 @@
+ use std::sync::atomic::{AtomicPtr, Ordering};
+ // Once::new is now a const-fn. But it is not stable in all the rustc versions we want to support
+ // yet.
+-#[allow(deprecated)]
+-use std::sync::ONCE_INIT;
+ use std::sync::{Arc, Once};
+ 
+ use errno::Errno;
+@@ -137,7 +135,7 @@
+ // This should be dyn Fn(...), but we want to support Rust 1.26.0 and that one doesn't allow dyn
+ // yet.
+ #[allow(unknown_lints, bare_trait_objects)]
+-type Action = Fn(&siginfo_t) + Send + Sync;
++type Action = dyn Fn(&siginfo_t) + Send + Sync;
+ 
+ #[derive(Clone)]
+ struct Slot {
+@@ -151,7 +149,7 @@
+     fn new(signal: libc::c_int) -> Result<Self, Error> {
+         let old = unsafe { libc::signal(signal, handler as *const () as sighandler_t) };
+         if old == SIG_ERR {
+-            return Err(Error::last_os_error());
++            return Err(Error::from_raw_os_error(unsafe { *libc::__errno_location() }));
+         }
+         Ok(Slot {
+             prev: Prev { signal, info: old },
+@@ -178,7 +176,7 @@
+         //
+         // See #169.
+ 
+-        new.sa_sigaction = handler as *const () as usize; // If it doesn't compile on AIX, upgrade the libc dependency
++        new.sa_sigaction = unsafe { mem::transmute::<extern "C" fn(c_int, *mut siginfo_t, *mut c_void), usize>(handler) }; // If it doesn't compile on AIX, upgrade the libc dependency
+ 
+         #[cfg(target_os = "nto")]
+         let flags = 0;
+@@ -197,7 +195,7 @@
+         let mut old: libc::sigaction = unsafe { mem::zeroed() };
+         // FFI ‒ pointers are valid, it doesn't take ownership.
+         if unsafe { libc::sigaction(signal, &new, &mut old) } != 0 {
+-            return Err(Error::last_os_error());
++            return Err(Error::from_raw_os_error(unsafe { *libc::__errno_location() }));
+         }
+         Ok(Slot {
+             prev: Prev { signal, info: old },
+@@ -226,7 +224,7 @@
+     fn detect(signal: c_int) -> Result<Self, Error> {
+         let old = unsafe { libc::signal(signal, SIG_GET) };
+         if old == SIG_ERR {
+-            return Err(Error::last_os_error());
++            return Err(Error::from_raw_os_error(unsafe { *libc::__errno_location() }));
+         }
+         Ok(Prev { signal, info: old })
+     }
+@@ -237,7 +235,7 @@
+         let mut old: libc::sigaction = unsafe { mem::zeroed() };
+         // FFI ‒ pointers are valid, it doesn't take ownership.
+         if unsafe { libc::sigaction(signal, ptr::null(), &mut old) } != 0 {
+-            return Err(Error::last_os_error());
++            return Err(Error::from_raw_os_error(unsafe { *libc::__errno_location() }));
+         }
+ 
+         Ok(Prev { signal, info: old })
+@@ -310,7 +308,7 @@
+ 
+ static GLOBAL_DATA: AtomicPtr<GlobalData> = AtomicPtr::new(ptr::null_mut());
+ #[allow(deprecated)]
+-static GLOBAL_INIT: Once = ONCE_INIT;
++static GLOBAL_INIT: Once = Once::new();
+ 
+ impl GlobalData {
+     fn get() -> &'static Self {

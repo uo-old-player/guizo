@@ -1,0 +1,79 @@
+//! On the signed 32-bit grid, differences fit in i64.
+
+use crate::{Point, Sign};
+
+ghost { from Rattle.cocircle.specs.Internal use MapCoordinate, MapPoint, lift, minor };
+
+pub fn turn(a: Point, b: Point, c: Point) -> Sign
+    requires { MapPoint a × MapPoint b × MapPoint c }
+    ensures { result ≡ specs.sign (specs.cross a b c) }
+{
+    let left = multiply(b.x - a.x, c.y - a.y);
+    let right = multiply(b.y - a.y, c.x - a.x);
+    compare(left, right)
+}
+
+fn compare(left: i128, right: i128) -> Sign
+    ensures { result ≡ specs.sign (left -ℤ right) }
+{
+    if left == right {
+        Sign::Zero
+    } else if left < right {
+        Sign::Negative
+    } else {
+        Sign::Positive
+    }
+}
+
+// Bias the signed range to [0, 2^32). OR combines the upper bits for a single test.
+pub fn extent(p: Point) -> u64
+    ensures { result < 2 ^ 32 → MapPoint p }
+{
+    biased(p.x) | biased(p.y)
+}
+
+fn biased(n: i64) -> u64
+    ensures { result < 2 ^ 32 → MapCoordinate n }
+{
+    n.cast_unsigned().wrapping_add(1 << 31)
+}
+
+fn multiply(x: i64, y: i64) -> i128
+    ensures { result ≡ x *ℤ y }
+{
+    x as i128 * y as i128
+}
+
+pub fn circle(a: Point, b: Point, c: Point, d: Point) -> Sign
+    requires { MapPoint a × MapPoint b × MapPoint c × MapPoint d }
+    ensures { result ≡ specs.sign (specs.circle a b c d) }
+{
+    let (ha, hb, hc, hd) = (height(a), height(b), height(c), height(d));
+
+    // Expand along x and y. Each side fits in i128 even if the subtraction would overflow.
+    let left = term(a, b, hc - hd) + term(b, c, ha - hd) + term(c, a, hb - hd);
+    let right = term(d, a, hb - hc) + term(d, b, hc - ha) + term(d, c, ha - hb);
+    compare(left, right)
+}
+
+// Adding the x and y columns to the squares leaves the determinant unchanged.
+// Every n*(n+1) is even, so halving this column preserves the sign and saves one bit.
+fn height(p: Point) -> i64
+    requires { MapPoint p }
+    ensures value { result +ℤ result ≡ lift p }
+    ensures range { pos 0 ≤ℤ result × result <ℤ pos (2 ^ 62) }
+{
+    let x = p.x * (p.x + 1);
+    let y = p.y * (p.y + 1);
+    prove! { pos 0 ≤ℤ x +ℤ y };
+    (((x + y) as u64) >> 1) as i64
+}
+
+fn term(a: Point, b: Point, delta: i64) -> i128
+    requires { MapPoint a × MapPoint b × specs.Small (2 ^ 62) delta }
+    ensures value { result ≡ minor a b *ℤ delta }
+    ensures small { specs.Small (2 ^ 125) result }
+{
+    let area = a.x * b.y - a.y * b.x;
+    area as i128 * delta as i128
+}

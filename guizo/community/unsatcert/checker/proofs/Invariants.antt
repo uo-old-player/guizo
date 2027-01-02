@@ -1,0 +1,189 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.unsatcert.crate.given use
+  dimacs-has_stray_return-given, dimacs-read_dimacs-given, dimacs-read_number-given, lrat-binary_number-given, lrat-count_blanks-given,
+  lrat-impl-StepReader-a-added-given, lrat-impl-StepReader-a-next-given, lrat-impl-StepReader-a-read_hints-given,
+  lrat-line_length-given, lrat-read_lrat-given, lrat-text_number-given,
+  add_marks-given, count_variables-given, false_negation-given, follows-given, has-given, impl-Checker-new-given, replay-given, reserve-given, resolvent-given,
+  resolvents_follow-given, scan-given, lrat-impl-Blocks-consume-given, verify-given, widened-given
+from Rattle.unsatcert.specs use
+  AllEntailed, AllFalse, AllFalseBut, Assignment, Clause, Entails, Followed, Forced, Formula, Older, Widens, Within, clause_holds,
+  formula_holds, has as has_literal, negation, values_of, without
+from Rattle.unsatcert.specs.Dimacs use Dimacs, digits, has_stray_return, starts_with_newline
+from Rattle.unsatcert.specs.Reading use read, start
+from Rattle.unsatcert.types use Literal
+from native.List use get_elem?
+from RattleGenerated.Prelude use not, ◌&&◌, ◌||◌, None, Some, [], drop, false, length, true, ⊤, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+
+-- An assignment that satisfies the formula satisfies the clauses that are left, so each of them is entailed.
+abbrev pub impl-Checker-new {𝓁} : impl-Checker-new-given {𝓁, _}
+impl-Checker-new = record {
+  loop-clause = λ now.
+    (1 ≤ length now.slots)
+    × AllEntailed now.seen.1 now.slots
+    × (now.refuted ≡ true → Entails now.seen.1 [])
+    × ((a : Assignment) → formula_holds a now.seen.1 ≡ true → formula_holds a now.clause-iterator ≡ true);
+  loop-literal = λ now. ⊤;
+  fill = λ now. Older now.marks 1;
+  fill-measure = λ now. now.variable_count - length now.marks;
+}
+
+abbrev pub add_marks {𝓁} : add_marks-given {𝓁, _}
+add_marks = record {
+  fill = λ now.
+    ((step : ℕ) → 0 < step → Older now.args.marks.old step → Older now.marks.old step)
+    × ((step v : ℕ) → 0 < step → values_of now.marks.old step v ≡ values_of now.args.marks.old step v);
+  fill-measure = λ now. now.index + 1 - length now.marks;
+}
+
+abbrev pub count_variables {𝓁} : count_variables-given {𝓁, _}
+count_variables = record { loop-literal = λ now. now.next ≤ now.count }
+
+abbrev pub reserve {𝓁} : reserve-given {𝓁, _}
+reserve = record {
+  reserve = λ now. Within now.slots.old now.args.slots.old;
+  reserve-measure = λ now. now.id + 1 - length now.slots;
+}
+
+-- Everything left of the clause is the claim's own premise, so that the end of the loop gives the claim for the whole.
+abbrev pub scan {𝓁} : scan-given {𝓁, _}
+scan = record {
+  loop-literal = λ now.
+    let values = values_of now.marks.now now.step in
+    (now.open ≡ None
+       → (AllFalse values now.literal-iterator → AllFalse values now.clause.now)
+         × ((u : Literal) → AllFalseBut values u now.literal-iterator → AllFalseBut values u now.clause.now))
+    × ((u : Literal) → now.open ≡ Some u
+       → AllFalseBut values u now.literal-iterator → AllFalseBut values u now.clause.now);
+}
+
+-- Marks of the candidate, then hints. `Forced` holds for any formula that the store is entailed by.
+abbrev pub follows {𝓁} : follows-given {𝓁, _}
+follows = record {
+  loop-literal = λ now.
+    Older now.marks.old (now.step + 1)
+    × ((formula : Formula)
+       → Forced formula now.candidate.now (values_of now.marks.old now.step)
+       × ((a : Assignment) → clause_holds a now.candidate.now ≡ false
+            → clause_holds a now.literal-iterator ≡ false));
+  loop-hint = λ now.
+    Older now.marks.old (now.step + 1)
+    × ((formula : Formula) → AllEntailed formula now.slots.now
+       → Forced formula now.candidate.now (values_of now.marks.old now.step));
+}
+
+-- Each slot below `id` has its resolvent refuted.
+abbrev pub resolvents_follow {𝓁} : resolvents_follow-given {𝓁, _}
+resolvents_follow = record {
+  scan = λ now.
+    (0 < now.stamp.old) × Older now.marks.old now.stamp.old
+    × ((i : ℕ) (c : Clause) → i < now.id → get_elem? now.slots.now i ≡ Some (Some c) → has_literal (negation now.pivot) c ≡ true
+       → Followed now.slots.now (now.wide ++ without (negation now.pivot) c));
+  scan-measure = λ now. length now.slots - now.id;
+}
+
+abbrev pub widened {𝓁} : widened-given {𝓁, _}
+widened = record { loop-hint = λ now. Widens now.slots.now now.wide now.candidate.now }
+
+abbrev pub false_negation {𝓁} : false_negation-given {𝓁, _}
+false_negation = record { loop-literal = λ now. ⊤ }
+
+abbrev pub has {𝓁} : has-given {𝓁, _}
+has = record { loop-literal = λ now. has_literal now.wanted now.clause.now ≡ has_literal now.wanted now.literal-iterator }
+
+abbrev pub resolvent {𝓁} : resolvent-given {𝓁, _}
+resolvent = record {
+  loop-literal = λ now.
+    now.joined ++ without now.opposite now.literal-iterator ≡ now.candidate.now ++ without now.opposite now.stored.now;
+}
+
+-- Contracts see a checker as the formula given to `new`, whatever calls came in between.
+abbrev pub replay {𝓁} : replay-given {𝓁, _}
+replay = record {
+  loop-step = λ now. now.checker.formula ≡ now.args.formula;
+}
+
+-- The checker stands for the formula that the file describes.
+abbrev pub verify {𝓁} : verify-given {𝓁, _}
+verify = record {
+  replay = λ now. Dimacs now.args.formula.now now.checker.formula;
+  replay-measure = λ now. length now.steps.rest.now;
+}
+
+-- The LRAT reader: only that it goes on, and stops.
+abbrev pub lrat-read_lrat {𝓁} : lrat-read_lrat-given {𝓁, _}
+lrat-read_lrat = record { loop-reader = λ now. ⊤; loop-reader-measure = λ now. length now.reader.rest.now }
+
+abbrev pub lrat-impl-StepReader-a-next {𝓁} : lrat-impl-StepReader-a-next-given {𝓁, _}
+lrat-impl-StepReader-a-next = record {
+  steps = λ now. length now.self.old.rest.now ≤ length now.args.self.old.rest.now;
+  steps-measure = λ now. length now.self.rest.now;
+}
+
+abbrev pub lrat-impl-StepReader-a-added {𝓁} : lrat-impl-StepReader-a-added-given {𝓁, _}
+lrat-impl-StepReader-a-added = record {
+  literals = λ now. length now.self.old.rest.now < length now.args.self.old.rest.now;
+  literals-measure = λ now. length now.self.rest.now;
+  resolvents = λ now. length now.self.old.rest.now < length now.args.self.old.rest.now;
+  resolvents-measure = λ now. length now.self.rest.now;
+}
+
+abbrev pub lrat-impl-StepReader-a-read_hints {𝓁} : lrat-impl-StepReader-a-read_hints-given {𝓁, _}
+lrat-impl-StepReader-a-read_hints = record {
+  hints = λ now. length now.self.old.rest.now < length now.args.self.old.rest.now;
+  hints-measure = λ now. length now.self.rest.now;
+}
+
+abbrev pub lrat-binary_number {𝓁} : lrat-binary_number-given {𝓁, _}
+lrat-binary_number = record {
+  groups = λ now. now.index ≤ length now.bytes.now;
+  groups-measure = λ now. length now.bytes - now.index;
+}
+
+abbrev pub lrat-text_number {𝓁} : lrat-text_number-given {𝓁, _}
+lrat-text_number = record {
+  digits = λ now. (now.start ≤ now.index) × (now.index ≤ length now.bytes.now) × (now.magnitude ≤ 10 * 2 ^ 40 + 9);
+  digits-measure = λ now. length now.bytes - now.index;
+}
+
+abbrev pub lrat-count_blanks {𝓁} : lrat-count_blanks-given {𝓁, _}
+lrat-count_blanks = record {
+  blanks = λ now. now.index ≤ length now.bytes.now;
+  blanks-measure = λ now. length now.bytes - now.index;
+}
+
+abbrev pub lrat-line_length {𝓁} : lrat-line_length-given {𝓁, _}
+lrat-line_length = record {
+  line = λ now. now.index ≤ length now.bytes.now;
+  line-measure = λ now. length now.bytes - now.index;
+}
+
+-- Reading the rest, with the bytes since `start` as a word begun, comes to the same as reading the whole.
+abbrev pub dimacs-read_dimacs {𝓁} : dimacs-read_dimacs-given {𝓁, _}
+dimacs-read_dimacs = record {
+  loop-index = λ now.
+    let bytes = now.bytes.now in
+    (now.start ≤ now.index) × (now.index ≤ length bytes)
+    × (read now.reader (between bytes now.start now.index) (drop now.index bytes) ≡ read start [] bytes);
+  loop-index-measure = λ now. length now.bytes - now.index;
+}
+
+abbrev pub dimacs-has_stray_return {𝓁} : dimacs-has_stray_return-given {𝓁, _}
+dimacs-has_stray_return = record {
+  loop-byte = λ now.
+    has_stray_return now.bytes.now
+    ≡ ((now.is_after_return && not (starts_with_newline now.byte-iterator)) || has_stray_return now.byte-iterator);
+}
+
+abbrev pub dimacs-read_number {𝓁} : dimacs-read_number-given {𝓁, _}
+dimacs-read_number = record {
+  loop-byte = λ now. (now.value ≤ 2147483647) × (digits now.value now.byte-iterator ≡ digits 0 now.word.now);
+}
+
+abbrev pub lrat-impl-Blocks-consume {𝓁} : lrat-impl-Blocks-consume-given {𝓁, _}
+lrat-impl-Blocks-consume = record {
+  replay = λ now. now.self.old.checker.formula ≡ now.args.self.old.checker.formula;
+  replay-measure = λ now. length now.steps.rest.now;
+}

@@ -165,6 +165,18 @@ class Pages(unittest.TestCase):
                 ids = page.values("id")
                 self.assertEqual(sorted(it for it in set(ids) if ids.count(it) > 1), [])
 
+    def test_copy_buttons_name_their_text(self) -> None:
+        for name, page in self.pages.items():
+            with self.subTest(page=name):
+                for target in page.values("data-copy", "button"):
+                    self.assertIn(target, page.values("id"))
+        install = self.pages["install/index.html"]
+        commands = [attrs for tag, attrs in install.elements
+                    if tag == "pre" and "code" in attrs.get("class", "").split()
+                    and "said" not in attrs.get("class", "").split()]
+        self.assertTrue(commands)
+        self.assertCountEqual([attrs.get("id") for attrs in commands], install.values("data-copy", "button"))
+
     def test_every_link_leads_somewhere(self) -> None:
         for name, page in self.pages.items():
             with self.subTest(page=name):
@@ -187,6 +199,9 @@ class Pages(unittest.TestCase):
         for link in sorted(links):
             with self.subTest(link):
                 path, _, anchor = link.removeprefix(HERE).partition("#")
+                if path.endswith(".svg"):
+                    self.assertTrue((self.output / path).is_file())
+                    continue
                 page = self.pages[f"{path}index.html"]
                 if anchor:
                     self.assertIn(anchor, page.values("id"))
@@ -243,6 +258,14 @@ class Pages(unittest.TestCase):
                 with self.subTest(file=path.name):
                     self.assertNotIn("{{", path.read_text(encoding="utf-8"))
 
+    def test_the_first_link_of_the_page_for_a_missing_address_leads_to_its_message(self) -> None:
+        text = (self.output / "404.html").read_text(encoding="utf-8")
+        self.assertIn('<a class="skip" href="#content">', text)
+        content = re.search(r'<main [^>]*id="content"[^>]*>(.*?)</main>', text, re.S)
+        self.assertIsNotNone(content)
+        self.assertIn("<h1>Nothing at this address</h1>", content[1])
+        self.assertIn("The page may have moved.", content[1])
+
     def test_the_rattle_has_a_segment_for_every_five_faults(self) -> None:
         listed = [it["id"] for it in build.faults()]
         for name, prefix in {"index.html": "faults/#", "faults/index.html": "#", "404.html": HERE + "faults/#"}.items():
@@ -252,6 +275,16 @@ class Pages(unittest.TestCase):
                 self.assertEqual(segments, [prefix + it for it in reversed(listed[::5])])
         entries = [(attrs["id"], attrs["data-segment"]) for tag, attrs in self.pages["faults/index.html"].elements if tag == "article"]
         self.assertEqual(entries, [(it, listed[at // 5 * 5]) for at, it in enumerate(listed)])
+
+    def test_the_pictures_of_the_page_of_the_repository_are_on_the_site(self) -> None:
+        """They count the corrections, and are drawn again with each build."""
+        self.assertEqual({it.name: it.read_text(encoding="utf-8") for it in (self.output / "readme").iterdir()}, build.banner.pictures())
+
+    def test_the_page_of_the_evidence_says_how_large_each_trusted_part_is(self) -> None:
+        text = (self.output / "evidence/index.html").read_text(encoding="utf-8")
+        rows = re.findall(r'<tr><th scope="row">(.+?)</th><td>(Yes|No)</td><td>([\d,]+)</td><td>([\d,]+)</td></tr>', text)
+        parts, together = build.trusted_base.parts(ROOT)
+        self.assertEqual([(trusted == "Yes", files, lines) for _, trusted, files, lines in rows], [(it.trusted, f"{it.files:,}", f"{it.lines:,}") for it in [*parts, together]])
 
     def test_the_page_of_the_faults_lists_every_one(self) -> None:
         text = (self.output / "faults/index.html").read_text(encoding="utf-8")
@@ -339,6 +372,20 @@ class Build(unittest.TestCase):
         self.assertEqual(script.count(self.record["files"][0]["sha256"]), 1)
         self.assertIn(self.record["build_info"]["version"], said["version"])
 
+    def test_what_checks_the_signature_names_the_repository_that_signed(self) -> None:
+        """The forge keeps a signed statement under the name that the repository had, so nothing may write that name by hand."""
+        self.record["build_info"]["packed_by"] = "https://github.com/before/its-name/actions/runs/7"
+        self.write()
+        script, said = build.released(self.root)
+        self.assertEqual((said["signed_by"], said["signed_in"]), ("before", "before/its-name"))
+        self.assertEqual(script.count("https://github.com/before/its-name/releases/download/$version/"), 1)
+        page = (ROOT / "guizo/site/pages/install.html").read_text(encoding="utf-8")
+        self.assertIn("gh attestation verify {{archive}} --owner {{signed_by}} --signer-workflow {{signed_in}}/.github/workflows/toolchain.yml\n", page)
+        self.record["build_info"]["packed_by"] = "//actions/runs/"
+        self.write()
+        with self.assertRaisesRegex(build.Unfit, "does not say which repository packed the build"):
+            build.released(self.root)
+
     def test_a_record_without_an_archive(self) -> None:
         self.record["files"] = [it for it in self.record["files"] if not it["file"].endswith(".tar.gz") or "recorded" in it["file"]]
         self.write()
@@ -386,13 +433,15 @@ class Build(unittest.TestCase):
 @contextmanager
 def alone():
     """A stand-in for what the site reads outside guizo/: the history, the ways that upstream's record leaves open, the
-    changelog and SECURITY.md. The tests that the mutation gate runs need it, because the gate copies guizo/ alone."""
+    sizes of the trusted parts, the changelog and SECURITY.md. The tests that the mutation gate runs need it, because the
+    gate copies guizo/ alone."""
     def days(root: Path) -> dict[str, str]:
         return {it["id"]: "2026-12-23" for it in build.load(root / corrections.REGISTRY)["correction"]}
 
     history = mock.patch.multiple(corrections, days=days, within=lambda root, commit: ["one"], open_ways=lambda root: ["R1"])
     contact = mock.patch.object(build, "security_contact", lambda day_built: "")
-    with history, contact, mock.patch.multiple(changes, page=lambda: "", contents=lambda: ""):
+    sizes = mock.patch.object(build, "base_rows", lambda: "")
+    with history, contact, sizes, mock.patch.multiple(changes, page=lambda: "", contents=lambda: ""):
         yield
 
 
@@ -456,8 +505,8 @@ class Sources(unittest.TestCase):
     """What the site says of the faults and of the evidence, against what the repository declares and recorded."""
 
     def setUp(self) -> None:
-        self.listed = {name: tomllib.loads((SITE / name).read_text(encoding="utf-8")) for name in ("faults.toml", "evidence.toml")}
-        self.registry = tomllib.loads((ROOT / corrections.REGISTRY).read_text(encoding="utf-8"))
+        self.listed = {name: build.load(SITE / name) for name in ("faults.toml", "evidence.toml")}
+        self.registry = build.load(ROOT / corrections.REGISTRY)
         self.listed["corrections.toml"] = self.registry
         self.addCleanup(setattr, build, "load", build.load)
         own = build.load
@@ -477,7 +526,7 @@ class Sources(unittest.TestCase):
         for entry in self.registry["correction"]:
             it = told[entry.get("anchor", entry["id"])]
             self.assertEqual((it["name"], it["where"], it["base"], it["guizo"]), tuple(entry[key] for key in ("title", "part", "base", "here")))
-            made_here = f"https://github.com/cfigueiroa/guizo/commit/{entry['commit']}"
+            made_here = f"{build.FORGE}/commit/{entry['commit']}"
             self.assertIn(f"[The correction]({entry['from'][0] if entry['from'] else made_here})", it["credit"])
             self.assertRegex(it["date"], r"^2026-\d\d-\d\d$")
             self.assertRegex(it["test"], "^Without the correction .* fails?\\. With it .* pass(es)?\\.$")
@@ -501,10 +550,11 @@ class Sources(unittest.TestCase):
             "In the base's own list of known faults: a/b.md, lines 7 and 9.": ("On the base's own list of known faults", f"{base}/a/b.md?plain=1#L7"),
             "Upstream issue 12: x.": ("Upstream issue 12", "https://github.com/anthropics/rattle/issues/12"),
             "Upstream pull request 13 by x.": ("Upstream pull request 13", "https://github.com/anthropics/rattle/pull/13"),
-            "Issue 14 of this repository.": ("Issue 14 of Guizo", "https://github.com/cfigueiroa/guizo/issues/14"),
+            "Issue 14 of this repository.": ("Issue 14 of Guizo", f"{build.PLACE.issues}/14"),
             "In the base's own list of what differs from Rust: a/b.md, line 7 there.": ("On the base's own list of what differs from Rust", f"{base}/a/b.md?plain=1#L7"),
             f"Fault E9 of the record of A Fork (a-fork/rattle {'c' * 40}:a/b.md:8), which x.": ("Fault E9 of the record of A Fork", f"https://github.com/a-fork/rattle/blob/{'c' * 40}/a/b.md?plain=1#L8"),
             f"In the list of A Fork (a-fork/rattle {'c' * 40}:a.md:8) of x.": ("On the list of A Fork", f"https://github.com/a-fork/rattle/blob/{'c' * 40}/a.md?plain=1#L8"),
+            f"The commit that corrected it in A Fork (a-fork/rattle {'c' * 40}).": ("The commit that corrected it in A Fork", f"https://github.com/a-fork/rattle/commit/{'c' * 40}"),
         }.items():
             with self.subTest(fault=fault):
                 self.assertEqual(build.written_down(fault), link)
@@ -520,6 +570,12 @@ class Sources(unittest.TestCase):
         first, second = self.listed["faults.toml"]["fault"][:2]
         second["files"].append(first["files"][0])
         with self.assertRaisesRegex(build.Unfit, "names a file twice"):
+            build.faults()
+
+    def test_a_fault_that_nothing_shows(self) -> None:
+        for key in ("run", "script"):
+            self.listed["faults.toml"]["fault"][0].pop(key, None)
+        with self.assertRaisesRegex(build.Unfit, "neither the run nor the script"):
             build.faults()
 
     def test_a_run_without_a_record(self) -> None:
@@ -593,7 +649,9 @@ class Programs(unittest.TestCase):
         listed = programs.groups()
         named = [it for group in listed for names, _, _ in group.rows for it in names]
         self.assertEqual(sorted(named), sorted(it.parent.parent.name for it in ROOT.glob("guizo/programs/*/src/main.rt")))
-        self.assertEqual(sum(it.refused for it in listed), len(records.newest(ROOT, "programs")[1]["mistakes"]))
+        # No program here uses the library for version numbers, so its mistakes are not on the page.
+        told = [it for it in records.newest(ROOT, "programs")[1]["mistakes"] if not it["file"].startswith("guizo/programs/versions/")]
+        self.assertEqual(sum(it.refused for it in listed), len(told))
 
     def test_every_everyday_program_has_the_name_of_who_wrote_it(self) -> None:
         listed, _ = everyday.read(ROOT)
@@ -619,7 +677,7 @@ class Programs(unittest.TestCase):
 
 class Changes(unittest.TestCase):
     def test_every_line_of_the_changelog_is_on_the_page(self) -> None:
-        text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        text = changes.lists.changelog(ROOT)
         page = changes.page()
         self.assertEqual(page.count("<li>"), len(re.findall(r"^ *- ", text, re.M)))
         self.assertEqual(page.count("<article"), len(re.findall(r"^## ", text, re.M)))

@@ -1,0 +1,87 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! A counter that hands out numbers, each on a ticket that can be used once.
+//!
+//! The key owns the counter, so nobody who asks for a ticket can choose its number. A ticket is neither `Copy` nor
+//! `Drop`: the compiler refuses a program that uses one twice, or that loses one. The proof says that no two tickets
+//! of a key have the same number. There is no secret and no cryptography here.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use core::marker::Model;
+
+#[cfg(test)]
+mod tests;
+
+/// It can't be copied, because a copy would hand out the same numbers again.
+#[derive(Drop)]
+pub struct Key {
+    next: u64,
+}
+
+/// A contract sees a key as the number that its counter stands at.
+impl Model for Key {
+    ghost Value = { ℕ };
+    ghost Key = { λ next. next };
+}
+
+/// Only `Key::next` makes one, and only `spend` uses it up.
+pub struct Ticket {
+    number: u64,
+}
+
+/// A contract sees a ticket as its number.
+impl Model for Ticket {
+    ghost Value = { ℕ };
+    ghost Ticket = { λ number. number };
+}
+
+impl Key {
+    pub fn new() -> Key
+        ensures { result ≡ 0 }
+    {
+        Key { next: 0 }
+    }
+
+    /// The next ticket, or `None` for good when the numbers are used up.
+    pub fn next(&mut self) -> Option<Ticket>
+        ensures took { (ticket : ℕ) → result ≡ Some ticket → specs.Took self.old ticket self.new }
+        ensures used_up { result ≡ None → (self.old ≡ 2 ^ 64 - 1) × (self.new ≡ self.old) }
+    {
+        if self.next == u64::MAX {
+            return None;
+        }
+        let number = self.next;
+        self.next += 1;
+        Some(Ticket { number })
+    }
+}
+
+impl Ticket {
+    /// Uses the ticket up, and gives its number.
+    pub fn spend(self) -> u64
+        ensures { result ≡ self }
+    {
+        let Ticket { number } = self;
+        number
+    }
+}
+
+/// Takes two tickets of a key and spends both. When the key has no two left it gives `None` and takes none, so the
+/// last number is still there for `next`.
+pub fn two_numbers(key: &mut Key) -> Option<(u64, u64)>
+    ensures both {
+        key.old + 2 ≤ 2 ^ 64 - 1 → (result ≡ Some (key.old , key.old + 1)) × (key.new ≡ key.old + 2)
+    }
+    ensures neither { 2 ^ 64 - 1 < key.old + 2 → (result ≡ None) × (key.new ≡ key.old) }
+    ensures differ { (first second : ℕ) → result ≡ Some (first , second) → first ≢ second }
+{
+    if key.next >= u64::MAX - 1 {
+        return None;
+    }
+    let first = key.next()?.spend();
+    let second = key.next()?.spend();
+    Some((first, second))
+}

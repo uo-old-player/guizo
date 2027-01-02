@@ -31,11 +31,13 @@ CONTRACTS = ("contracts", "contracts.below", "contracts.layouts", "contracts.rec
 # What only some crates have.
 OPTIONAL = ("baseline.rto", "rtm", "theorem", "typing", "test-list")
 STEPS = {"RattleBodies": "bodies", "RattleTheorem": "theorem", "RattleVerdict": "verdict"}
-COMMANDS = ("rattle", "guizo")
+COMMANDS = ("rattle", "guizo", "guizo-lsp", "guizo-fmt", "guizo-doc")
 TOP = (
-    "BUILD-INFO", "COMMIT", "LICENSE", "NOTICE", "UPSTREAM_COMMIT", "examples/hello.rt",
+    "BUILD-INFO", "COMMIT", "LICENSE", "NOTICE", "UPSTREAM_COMMIT", "editor/helix/languages.toml",
+    "editor/nvim/lsp/guizo.lua", "editor/sublime/Rattle.sublime-syntax", "editor/zed/settings.json", "examples/hello.rt",
     "examples/installments/mistake.diff", "examples/installments/proofs/Lib.antt",
-    "examples/installments/src/main.rt", "new/proofs/Lib.antt", "new/src/main.rt", "notices/README.md",
+    "examples/installments/src/main.rt", "guide/language.md", "guide/reference.md", "guide/topics.tsv",
+    "new/proofs/Lib.antt", "new/src/main.rt", "notices/README.md",
 )
 CRATE = re.compile(r"[a-z_][a-z0-9_]*")
 RUN_JSON_FIELDS = "databaseId,url,headSha,headBranch,event,createdAt,conclusion,workflowName"

@@ -2,12 +2,12 @@
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/json/src/lib.rs, commit
 // a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and nothing else changed.
+// Modified by the Guizo project: this note was added, and pull request 389, by uo-old-player, changed it.
 
 //! `json`: JSON values, read and written, for the Rattle back end.
 //! See issue #69 (B3).
 //!
-//! Owns: `Value`, `decode`, `encode`, `wire` (a program's own types as
+//! Owns: `Value`, `decode`, `encode`, `encode_pretty`, `wire` (a program's own types as
 //! JSON: `Wire`, `record!`, `to_string`, `from_str`), `pointer` (JSON Pointer,
 //! RFC 6901), `patch` (JSON Patch, RFC 6902) and `schema` (a subset of JSON
 //! Schema draft 2020-12). Pure: no I/O.
@@ -38,7 +38,7 @@ pub mod schema;
 pub mod wire;
 
 pub use decode::{decode, Refused, MAX_DEPTH};
-pub use encode::{encode, quote};
+pub use encode::{encode, encode_pretty, quote};
 pub use wire::{from_str, to_string, Mismatch, Unreadable, Wire};
 
 use std::collections::hash_map::RandomState;

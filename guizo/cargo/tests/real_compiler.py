@@ -13,7 +13,8 @@
 The tests of cargo-guizo mostly use a stand-in for the compiler. A few classes build and run real
 programs, and are skipped unless $RATTLE_COMPILER names a compiler. This names the installation of Guizo
 in the folder INSTALLATION, and runs those classes of each MODULE. A test that is skipped here fails the
-run, and so does a module that has none: the point is that they ran.
+run, and so does a module that has none: the point is that they ran. The one exception is a test of what the
+published compiler does not have yet, which says so with `LATER`. It is listed by name, and in no count.
 
 .github/workflows/cargo.yml runs it with the published compiler.
 """
@@ -27,6 +28,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CLASSES = ("WithTheRealCompiler", "RealCompiler")
+# How the reason of such a test starts.
+LATER = "later than this compiler: "
 # Every test module here that has one of these classes.
 MODULES = sorted(path.stem for path in HERE.glob("test_*.py")
                  if re.search(r"^class (%s)\(" % "|".join(CLASSES), path.read_text(encoding="utf-8"), re.MULTILINE))
@@ -45,8 +48,15 @@ def load(names):
     return suite
 
 
+def left_out(result):
+    """The tests that were skipped, and those of them that no published compiler can pass yet."""
+    later = [it for it in result.skipped if it[1].startswith(LATER)]
+    return [it for it in result.skipped if it not in later], later
+
+
 def ran_all(result):
-    return result.wasSuccessful() and result.testsRun > 0 and not result.skipped
+    skipped, later = left_out(result)
+    return result.wasSuccessful() and result.testsRun > len(later) and not skipped
 
 
 def main(argv):
@@ -55,10 +65,13 @@ def main(argv):
     os.environ["RATTLE_COMPILER"] = str(Path(argv[0]).resolve())  # the modules read it when they are imported
     sys.path.insert(0, str(HERE))
     result = unittest.TextTestRunner(verbosity=2, stream=sys.stdout).run(load(argv[1:] or MODULES))
-    for test, why in result.skipped:
+    skipped, later = left_out(result)
+    for test, why in skipped:
         print("SKIPPED, which is a failure here: %s (%s)" % (test, why))
+    for test, why in later:
+        print("NOT COUNTED: %s (%s)" % (test, why))
     print("real compiler: %d run, %d failed, %d skipped" % (
-        result.testsRun, len(result.failures) + len(result.errors), len(result.skipped)))
+        result.testsRun - len(later), len(result.failures) + len(result.errors), len(skipped)))
     return 0 if ran_all(result) else 1
 
 

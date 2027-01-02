@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: an `Index` impl for `str` or a slice.
 
 //! Expanding the calls outside bodies.
 //!
@@ -119,6 +120,8 @@ pub(crate) enum SiteKind<'s> {
     Derive(Path<'s>),
     /// A `#[global_allocator]`.
     Allocator,
+    /// An `impl Index<I>` for `str` or a slice, which a macro writes as one for `I`.
+    UnsizedIndex,
     /// The crate is a program, so it takes the default allocator unless it has another.
     Program,
     /// It is for an item in this function's body, which starts this far into the function.
@@ -180,7 +183,11 @@ impl Definitions {
         let home = self
             .home(function)
             .ok_or((Span::new(0, 0), Error::Internal))?;
-        let mut locals = Locals::new(self.names().root(), 0);
+        let edition = self
+            .settings
+            .conditions_in(self.names(), home.module)
+            .edition;
+        let mut locals = Locals::new(self.names().root(), 0, edition);
         if !blocks.is_empty() {
             add_locals(input, header.input().as_str().len(), &mut locals)?;
         }
@@ -721,11 +728,18 @@ fn expand_site(
 ) -> (Rewritten, Vec<Found>) {
     let (input, start) = (site.input, site.item.span().start());
     let limits = definitions.items().limits();
-    let mut locals = Locals::new(definitions.names().root(), start);
+    let edition = definitions
+        .settings
+        .conditions_in(definitions.names(), site.module.id())
+        .edition;
+    let mut locals = Locals::new(definitions.names().root(), start, edition);
     let bodies = match site.kind {
         SiteKind::Hoisted { offset } => return (parse_hoisted(input, start, offset), Vec::new()),
         SiteKind::Calls => early_bodies(&definitions.writers, site.item),
-        SiteKind::Derive(_) | SiteKind::Allocator | SiteKind::Program => Vec::new(),
+        SiteKind::Derive(_)
+        | SiteKind::Allocator
+        | SiteKind::UnsizedIndex
+        | SiteKind::Program => Vec::new(),
     };
     let calls = match calls_and_locals(site.item, &bodies, &mut locals) {
         Ok(calls) => calls,
@@ -747,6 +761,7 @@ fn expand_site(
             Expander::derive(&mut finder, input, start, path, limits)
         }
         SiteKind::Allocator => finder.beside("global_allocator", input, site.span),
+        SiteKind::UnsizedIndex => finder.beside("unsized_index", input, site.span),
         SiteKind::Program => finder.beside("default_allocator", Input::source(""), site.span),
         _ => Expander::item(&mut finder, input, TokenBuf::new(), start, &calls, limits),
     };

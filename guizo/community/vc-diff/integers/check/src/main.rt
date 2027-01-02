@@ -1,0 +1,36 @@
+//! One request per process. The offset counts bytes after the eight-byte header.
+
+#![targets("x86_64-linux")]
+
+use integers::{VarintError, VarintResult, decode_varint};
+use std::io::{self, Read};
+
+const STDOUT: u32 = 1;
+
+#[unconfined]
+fn run() -> io::Result<()> {
+    let mut input = io::stdin();
+    let mut header = [0; 8];
+    input.read_exact(&mut header)?;
+    let mut bytes = Vec::new();
+    input.read_to_end(&mut bytes)?;
+
+    match decode_varint(&bytes, usize::from_le_bytes(header)) {
+        Ok(decoded) => {
+            let VarintResult { value, next_offset } = decoded;
+            io::write_all(STDOUT, &[0])?;
+            io::write_all(STDOUT, &value.to_le_bytes())?;
+            io::write_all(STDOUT, &next_offset.to_le_bytes())
+        }
+        Err(VarintError::Truncated) => io::write_all(STDOUT, &[1]),
+        Err(VarintError::Overflow) => io::write_all(STDOUT, &[2]),
+    }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    match run() {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}

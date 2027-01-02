@@ -1,0 +1,156 @@
+pin-project-lite 0.2.19, Apache-2.0 OR MIT, https://github.com/taiki-e/pin-project-lite
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1066,7 +1066,7 @@
+             self: $crate::__private::Pin<&'__pin $($mut)? Self>,
+         ) -> $proj_ty_ident <'__pin, $($ty_generics)*> {
+             unsafe {
+-                let Self { $($field),* } = self.$get_method();
++                let Self { $($field),* } = $crate::__private::$get_method(self);
+                 $proj_ty_ident {
+                     $(
+                         $field: $crate::__pin_project_make_unsafe_field_proj!(
+@@ -1102,7 +1102,7 @@
+             replacement: Self,
+         ) -> $proj_ty_ident <$($ty_generics)*> {
+             unsafe {
+-                let __self_ptr: *mut Self = self.get_unchecked_mut();
++                let __self_ptr: *mut Self = $crate::__private::get_unchecked_mut(self);
+ 
+                 // Destructors will run in reverse order, so next create a guard to overwrite
+                 // `self` with the replacement value without calling destructors.
+@@ -1150,7 +1150,7 @@
+             self: $crate::__private::Pin<&'__pin $($mut)? Self>,
+         ) -> $proj_ty_ident <'__pin, $($ty_generics)*> {
+             unsafe {
+-                match self.$get_method() {
++                match $crate::__private::$get_method(self) {
+                     $(
+                         Self::$variant $({
+                             $($field),+
+@@ -1196,7 +1196,7 @@
+             replacement: Self,
+         ) -> $proj_ty_ident <$($ty_generics)*> {
+             unsafe {
+-                let __self_ptr: *mut Self = self.get_unchecked_mut();
++                let __self_ptr: *mut Self = $crate::__private::get_unchecked_mut(self);
+ 
+                 // Destructors will run in reverse order, so next create a guard to overwrite
+                 // `self` with the replacement value without calling destructors.
+@@ -1359,9 +1359,6 @@
+         $($where_clause)*
+         {
+             $crate::__pin_project_make_drop_impl! { @has_attrs [$(#[$drop_impl_attrs])*] {
+-                $crate::__private::verify_drop(
+-                    $crate::__private::DetectDrop::<$ident<$($ty_generics)*>>::NEW[0_usize],
+-                );
+             } }
+         }
+ 
+@@ -1411,7 +1408,7 @@
+                     // Safety - we're in 'drop', so we know that 'self' will
+                     // never move again.
+                     let pinned_self: $crate::__private::Pin<&mut Self>
+-                        = unsafe { $crate::__private::Pin::new_unchecked(self) };
++                        = unsafe { $crate::__private::new_unchecked(self) };
+                     // We call `__drop_inner` only once. Since `__DropInner::__drop_inner`
+                     // is not accessible by the users, it is never called again.
+                     __drop_inner(pinned_self);
+@@ -1433,13 +1430,6 @@
+         // 2. The user type does impl Drop. This will make the blanket impl applicable,
+         // which will then conflict with the explicit MustNotImplDrop impl below.
+         // This will result in a compilation error, which is exactly what we want.
+-        trait MustNotImplDrop {}
+-        #[allow(clippy::drop_bounds, drop_bounds)]
+-        impl<T: ?$crate::__private::Sized + $crate::__private::Drop> MustNotImplDrop for T {}
+-        impl<$($impl_generics)*> MustNotImplDrop for $ident <$($ty_generics)*>
+-        $($where_clause)*
+-        {
+-        }
+     };
+ }
+ 
+@@ -1458,7 +1448,7 @@
+ #[macro_export]
+ macro_rules! __pin_project_make_unsafe_field_proj {
+     (#[pin] $field:ident) => {
+-        $crate::__private::Pin::new_unchecked($field)
++        $crate::__private::new_unchecked($field)
+     };
+     ($field:ident) => {
+         $field
+@@ -1748,6 +1738,53 @@
+         ptr,
+     };
+ 
++    // The dialect has no `Pin::new_unchecked`, `get_unchecked_mut` or `get_ref`. `Pin` is `repr(transparent)`
++    // over the pointer, so these are the same operations, with the same safety contracts.
++    #[doc(hidden)]
++    pub unsafe fn new_unchecked<P: Pinnable>(pointer: P) -> P::Pinned {
++        unsafe { pointer.pin_unchecked() }
++    }
++    #[doc(hidden)]
++    pub trait Pinnable {
++        type Pinned;
++        unsafe fn pin_unchecked(self) -> Self::Pinned;
++    }
++    impl<'a, T: ?Sized> Pinnable for &'a mut T {
++        type Pinned = Pin<&'a mut T>;
++        unsafe fn pin_unchecked(self) -> Pin<&'a mut T> {
++            unsafe { core::mem::transmute::<&'a mut T, Pin<&'a mut T>>(self) }
++        }
++    }
++    impl<'a, T: ?Sized> Pinnable for &'a T {
++        type Pinned = Pin<&'a T>;
++        unsafe fn pin_unchecked(self) -> Pin<&'a T> {
++            unsafe { core::mem::transmute::<&'a T, Pin<&'a T>>(self) }
++        }
++    }
++    #[doc(hidden)]
++    pub unsafe fn new_ref_unchecked<T: ?Sized>(pointer: &T) -> Pin<&T> {
++        unsafe { core::mem::transmute::<&T, Pin<&T>>(pointer) }
++    }
++    #[doc(hidden)]
++    pub unsafe fn get_unchecked_mut<T: ?Sized>(pinned: Pin<&mut T>) -> &mut T {
++        unsafe { core::mem::transmute::<Pin<&mut T>, &mut T>(pinned) }
++    }
++    #[doc(hidden)]
++    pub fn get_ref<T: ?Sized>(pinned: Pin<&T>) -> &T {
++        unsafe { core::mem::transmute::<Pin<&T>, &T>(pinned) }
++    }
++
++    #[doc(hidden)]
++    pub fn as_pin_mut<T>(pinned: Pin<&mut Option<T>>) -> Option<Pin<&mut T>> {
++        // SAFETY: what is pinned in the `Option` stays where it is.
++        unsafe {
++            match get_unchecked_mut(pinned) {
++                Some(value) => Some(new_unchecked(value)),
++                None => None,
++            }
++        }
++    }
++
+     /// # Safety
+     ///
+     /// Except for the unit fallback below, only the generated pinned destructor
+@@ -1759,18 +1796,9 @@
+ 
+     #[doc(hidden)]
+     pub struct DetectDrop<T: ?Sized>(PhantomData<T>);
+-    impl<T: ?Sized> DetectDrop<T> {
+-        pub const NEW: Self = Self(PhantomData);
+-    }
+     // When T implements Drop, indexing picks PhantomData<T>, otherwise indexing via deref
+     // picks PhantomData<()>.
+     #[allow(unknown_lints, drop_bounds)]
+-    impl<T: ?Sized + Drop> core::ops::Index<usize> for DetectDrop<T> {
+-        type Output = PhantomData<T>;
+-        fn index(&self, _: usize) -> &Self::Output {
+-            &self.0
+-        }
+-    }
+     impl<T: ?Sized> core::ops::Deref for DetectDrop<T> {
+         type Target = [PhantomData<()>; 1];
+         fn deref(&self) -> &Self::Target {

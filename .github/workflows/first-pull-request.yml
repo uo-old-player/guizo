@@ -33,7 +33,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PAGE: https://raw.githubusercontent.com/${{ github.event.pull_request.head.repo.full_name || github.repository }}/${{ github.event.pull_request.head.sha || github.sha }}/CONTRIBUTING.md
         run: |
-          curl -fsSL "$PAGE" -o page.md
+          # The forge may not have the page of a commit yet in the seconds after a push, and says 503.
+          curl -fsSL --retry 5 --retry-delay 5 "$PAGE" -o page.md
           # The blocks of the section, without the push. After the branch is made, it goes to the
           # commit under test, and a file changes, as a newcomer would change one.
           awk '/^## /{on = ($0 == "## Your first pull request")} on && /^ *```/{block = !block; next} on && block' page.md |

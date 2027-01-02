@@ -1,0 +1,64 @@
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.layout.specs use
+    Table, size, legal, stamped, live, Span, More, Trace, Fits, Marked, Mapped, Layout, Distance
+from Rattle.layout.crate.proofs.Mapping use saved, distance
+from Rattle.plan.types use Part
+from native.Bool use ltb
+from native.List use length, lengths, get_or
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Bool use Bool, cond
+from std.Path use ◌≡◌, refl
+
+from Rattle.plan.specs use Ready, Legal, emit, tile, fold
+from Rattle.format.specs.Instructions use run, copy_back
+pub added : (a b : Table) (start count : ℕ) →
+    stamped a b (start / 128)
+      (cond (ltb start (start + count)) ((start + count + 127) / 128) (start / 128)) →
+    More a b × Span b start count
+added a b start count stamp =
+    (λ x old. grind_qf (stamp (x / 128)), λ x lo hi. grind_qf (stamp (x / 128)))
+
+mod _ (t : Table) (n : ℕ) (layout : Layout t n) (f : Bool) where
+  back : (end : ℕ) (p : Part) → legal end p → Marked t f end p →
+      (d k : ℕ) → p ≡ Part.Back d k → 0 < k → Distance t end d k
+  back end p ok marks d k same positive =
+      let bounds = rw same at ok in
+      let spans = rw same at marks in
+      distance t n layout end d k bounds.0 bounds.1 positive spans.0 (spans.1 end omega omega)
+
+  pub mapped : (limit end : ℕ) (ps : List Part) →
+      Trace (Marked t f) limit end ps → Trace (Mapped t n f) limit end ps
+  mapped limit end [] marks = marks
+  mapped limit end (p ∷ ps) marks =
+      (marks.0, marks.1,
+        (saved t n layout _ _ marks.2.0, saved t n layout _ _ marks.2.1, back end p marks.1 marks.2),
+        mapped limit (end + size p) ps marks.3)
+
+tile_length : (s : Table) (n : ℕ) → length (tile s n) ≡ n
+tile_length s zero = refl
+tile_length s (suc n) = grind (lengths, tile_length s n)
+
+back_length : (n d : ℕ) (xs : Table) → length (copy_back n d xs) ≡ length xs + n
+back_length zero d xs = omega
+back_length (suc n) d xs = grind (lengths, back_length n d (xs ++ [ get_or xs (length xs - d) 0 ]))
+
+fill_length : (n b : ℕ) (xs : Table) → length (run n b xs) ≡ length xs + n
+fill_length zero b xs = omega
+fill_length (suc n) b xs = grind (lengths, fill_length n b (xs ++ [ b ]))
+
+advance : (dict xs : Table) (p : Part) → Legal (length dict) (length xs) p →
+    legal (length xs) p × (length (emit dict xs p) ≡ length xs + size p)
+advance dict xs (Part.Read a n) ok = (tt, grind lengths)
+advance dict xs (Part.Literal _) ok = (tt, grind lengths)
+advance dict xs (Part.Fill b n) ok = (tt, fill_length n b xs)
+advance dict xs (Part.Back d n) ok = (ok, back_length n d xs)
+advance dict xs (Part.Tile seed n) ok = (tt, grind (lengths, tile_length))
+
+pub fits : (dict xs : Table) (ps : List Part) (limit : ℕ) →
+    Ready dict xs ps → length (fold dict xs ps) ≡ limit →
+    (length xs ≤ limit) × Fits limit (length xs) ps
+fits dict xs [] limit ready total = (omega, total)
+fits dict xs (p ∷ ps) limit ready total =
+    let step = advance dict xs p ready.0 in
+    let rest = fits dict (emit dict xs p) ps limit ready.1 total in
+    (omega, (omega, step.0, tt, rw (← step.1) rest.1))

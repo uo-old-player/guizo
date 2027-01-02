@@ -1,0 +1,172 @@
+-- Strict ASN.1 DER Tag-Length-Value (TLV) framing (ITU-T X.690).
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.strict_der.specs.Length use
+    MAX_DER_LEN, encode_length, encode_length_is_bytes, length_canonical, length_roundtrip,
+    parse_length, parse_length_shrinks
+from Rattle.strict_der.specs.Parser use
+    IsByte, IsBytes, Parser, and_then, and_then_some, if_some, if◌then◌else◌, is_bytes_append,
+    is_bytes_drop, is_bytes_take, option_map, option_map_some_inv, ◌==◌, ◌<?◌, ◌≤?◌
+from native.List use
+    drop, drop_left, length, length-append, length-drop, length-take_of_le, take, take-append-drop,
+    take_left
+from std.Bool use Bool, not, true, ◌&&◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub TAG_BOOLEAN : ℕ
+TAG_BOOLEAN = 1
+
+abbrev pub TAG_INTEGER : ℕ
+TAG_INTEGER = 2
+
+abbrev pub TAG_BIT_STRING : ℕ
+TAG_BIT_STRING = 3
+
+abbrev pub TAG_OCTET_STRING : ℕ
+TAG_OCTET_STRING = 4
+
+abbrev pub TAG_NULL : ℕ
+TAG_NULL = 5
+
+abbrev pub TAG_OID : ℕ
+TAG_OID = 6
+
+abbrev pub TAG_SEQUENCE : ℕ
+TAG_SEQUENCE = 48
+
+abbrev pub TAG_SET : ℕ
+TAG_SET = 49
+
+abbrev pub TAG_CONTEXT_PRIM_BASE : ℕ
+TAG_CONTEXT_PRIM_BASE = 128
+
+abbrev pub TAG_CONTEXT_CONS_BASE : ℕ
+TAG_CONTEXT_CONS_BASE = 160
+
+-- Single-byte context-specific tags (ITU-T X.690 §8.1.2.2): tag numbers 0..=30.
+-- Tag number 31 (`0x9F`, `0xBF`) is reserved for high-tag-number encoding (§8.1.2.4).
+abbrev pub is_context_prim_tag : ℕ → Bool
+is_context_prim_tag tag = (128 ≤? tag) && (tag ≤? 158)
+
+abbrev pub is_context_cons_tag : ℕ → Bool
+is_context_cons_tag tag = (160 ≤? tag) && (tag ≤? 190)
+
+-- Single-byte DER identifier octets (ITU-T X.690 §8.1.2.2): rejects high-tag-number
+-- lead octets (`(tag & 0x1F) == 0x1F`, §8.1.2.4) and reserved UNIVERSAL-0 / EOC (`0x00`, `0x20`).
+abbrev pub is_single_byte_tag : ℕ → Bool
+is_single_byte_tag tag = not (tag == 0) && not (tag == 32) && ((tag % 32) <? 31)
+
+abbrev pub IsSingleByteTag : ℕ → Type 0
+IsSingleByteTag tag = IsByte tag × (is_single_byte_tag tag ≡ true)
+
+abbrev pub encode_tlv : ℕ → List ℕ → List ℕ
+encode_tlv tag content = tag ∷ (encode_length (length content) ++ content)
+
+abbrev pub parse_tlv : Parser (ℕ × List ℕ)
+parse_tlv [] = none
+parse_tlv (tag ∷ after_tag) =
+    if is_single_byte_tag tag then
+      and_then (parse_length after_tag) (λ len bar.
+        if len ≤? length bar then some ((tag, take len bar), drop len bar) else none)
+    else
+      none
+
+abbrev pub parse_tagged_tlv : {A : Type 0} → ℕ → (List ℕ → Option A) → Parser A
+parse_tagged_tlv tag p bs =
+    and_then (parse_tlv bs) λ tv rest.
+      if tv.0 == tag then option_map (λ x. (x, rest)) (p tv.1) else none
+
+-- ---- Theorems
+
+pub context_prim_single_byte : (n : ℕ) → n < 31 → is_single_byte_tag (TAG_CONTEXT_PRIM_BASE + n) ≡ true
+context_prim_single_byte n hn = grind
+
+pub context_cons_single_byte : (n : ℕ) → n < 31 → is_single_byte_tag (TAG_CONTEXT_CONS_BASE + n) ≡ true
+context_cons_single_byte n hn = grind
+
+pub encode_tlv_is_bytes : (tag : ℕ) (content : List ℕ)
+    → IsByte tag → IsBytes content → length content < MAX_DER_LEN
+    → IsBytes (encode_tlv tag content)
+encode_tlv_is_bytes _ content htag hcontent hlen =
+    (htag, is_bytes_append (encode_length (length content)) content
+      (encode_length_is_bytes (length content) hlen) hcontent)
+
+pub encode_tlv_len_ge : (tag : ℕ) (content : List ℕ) → length content + 2 ≤ length (encode_tlv tag content)
+encode_tlv_len_ge _ content =
+    let le : 1 ≤ length (encode_length (length content)) = grind in
+    omega (le, length-append (encode_length (length content)) content)
+
+pub encode_tlv_len_ge_2 : (tag : ℕ) (content : List ℕ) → 2 ≤ length (encode_tlv tag content)
+encode_tlv_len_ge_2 tag content = omega (encode_tlv_len_ge tag content)
+
+pub tlv_roundtrip : (tag : ℕ) (content rest : List ℕ)
+    → is_single_byte_tag tag ≡ true → length content < MAX_DER_LEN
+    → parse_tlv (encode_tlv tag content ++ rest) ≡ some ((tag, content), rest)
+tlv_roundtrip _ content rest htag hlen =
+    let assoc = append_assoc (encode_length (length content)) content rest in
+    let plen = length_roundtrip (length content) (content ++ rest) hlen in
+    let lge : length content ≤ length (content ++ rest) = omega (length-append content rest) in
+    rw (htag, assoc, plen) (grind (lge, take_left content rest, drop_left content rest))
+
+pub tlv_canonical : (bs : List ℕ) (tag : ℕ) (content rest : List ℕ)
+    → IsBytes bs → parse_tlv bs ≡ some ((tag, content), rest)
+    → IsSingleByteTag tag × IsBytes content × (length content < MAX_DER_LEN)
+      × (bs ≡ encode_tlv tag content ++ rest) × IsBytes rest
+tlv_canonical [] _ _ _ _ h = absurd (grind_qf only (h))
+tlv_canonical (b ∷ after_tag) tag content rest hbs h =
+    let s1 = if_some (is_single_byte_tag b) _ _ h in
+    let s2 = and_then_some (parse_length after_tag) _ _ s1.1 in
+    let s3 = if_some (s2.0 ≤? length s2.1) _ _ s2.3 in
+    let lc = length_canonical after_tag s2.0 s2.1 hbs.1 s2.2 in
+    let b_eq : b ≡ tag = grind_qf only (s3.1) in
+    let c_eq : take s2.0 s2.1 ≡ content = grind_qf only (s3.1) in
+    let r_eq : drop s2.0 s2.1 ≡ rest = grind_qf only (s3.1) in
+    let len_c : length content ≡ s2.0 = ap length (sym c_eq) ∙ length-take_of_le s2.0 s2.1 (grind only (s3.0)) in
+    let split : content ++ rest ≡ s2.1 =
+      ap (λ x. x ++ rest) (sym c_eq) ∙ ap (λ y. take s2.0 s2.1 ++ y) (sym r_eq) ∙ take-append-drop s2.0 s2.1 in
+    let bs_eq : b ∷ after_tag ≡ encode_tlv tag content ++ rest =
+      ap (λ x. x ∷ after_tag) b_eq
+      ∙ ap (λ y. tag ∷ y) (lc.1 ∙ ap (λ k. encode_length k ++ s2.1) (sym len_c)
+                                ∙ ap (λ z. encode_length (length content) ++ z) (sym split)
+                                ∙ sym (append_assoc (encode_length (length content)) content rest)) in
+    ((subst IsByte b_eq hbs.0, subst (λ x. is_single_byte_tag x ≡ true) b_eq s1.0),
+     subst IsBytes c_eq (is_bytes_take s2.0 s2.1 lc.2),
+     omega (lc.0, len_c),
+     bs_eq,
+     subst IsBytes r_eq (is_bytes_drop s2.0 s2.1 lc.2))
+
+pub parse_tlv_shrinks : (bs : List ℕ) (tag : ℕ) (content rest : List ℕ)
+    → parse_tlv bs ≡ some ((tag, content), rest) → length rest + 2 ≤ length bs
+parse_tlv_shrinks [] _ _ _ h = absurd (grind_qf only (h))
+parse_tlv_shrinks (b ∷ after_tag) _ _ rest h =
+    let s1 = if_some (is_single_byte_tag b) _ _ h in
+    let s2 = and_then_some (parse_length after_tag) _ _ s1.1 in
+    let s3 = if_some (s2.0 ≤? length s2.1) _ _ s2.3 in
+    let ls = parse_length_shrinks after_tag s2.0 s2.1 s2.2 in
+    let r_eq : drop s2.0 s2.1 ≡ rest = grind_qf only (s3.1) in
+    let lr : length rest ≡ length s2.1 - s2.0 = ap length (sym r_eq) ∙ length-drop s2.0 s2.1 in
+    omega (ls, lr)
+
+pub tagged_tlv_roundtrip : {A : Type 0} (tag : ℕ) (p : List ℕ → Option A) (content rest : List ℕ) (v : A)
+    → is_single_byte_tag tag ≡ true → length content < MAX_DER_LEN → p content ≡ some v
+    → parse_tagged_tlv tag p (encode_tlv tag content ++ rest) ≡ some (v, rest)
+tagged_tlv_roundtrip tag _ content rest _ htag hlen hp =
+    rw (tlv_roundtrip tag content rest htag hlen, hp) (grind)
+
+pub tagged_tlv_canonical : {A : Type 0} (tag : ℕ) (p : List ℕ → Option A) (bs : List ℕ) (v : A) (rest : List ℕ)
+    → IsBytes bs → parse_tagged_tlv tag p bs ≡ some (v, rest)
+    → (content : List ℕ) × IsBytes content × (length content < MAX_DER_LEN)
+      × (p content ≡ some v) × (bs ≡ encode_tlv tag content ++ rest) × IsBytes rest
+tagged_tlv_canonical tag p bs v rest hbs h =
+    let s = and_then_some (parse_tlv bs) _ (v, rest) h in
+    let tc = tlv_canonical bs s.0.0 s.0.1 s.1 hbs s.2 in
+    let q = if_some (s.0.0 == tag) _ (v, rest) s.3 in
+    let m = option_map_some_inv (λ x. (x, s.1)) (p s.0.1) (v, rest) q.1 in
+    let teq : s.0.0 ≡ tag = grind only (q.0) in
+    let veq : m.0 ≡ v = grind_qf only (m.2) in
+    let req : s.1 ≡ rest = grind_qf only (m.2) in
+    let bs_eq : bs ≡ encode_tlv tag s.0.1 ++ rest =
+      tc.3 ∙ ap (λ t. encode_tlv t s.0.1 ++ s.1) teq ∙ ap (λ r. encode_tlv tag s.0.1 ++ r) req in
+    (s.0.1, tc.1, tc.2, m.1 ∙ ap some veq, bs_eq, subst IsBytes req tc.4)

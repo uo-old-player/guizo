@@ -1,0 +1,13 @@
+diff --git a/antt/crates/antt-elab/src/artifact.rs b/antt/crates/antt-elab/src/artifact.rs
+index 48c87f367..1f85dd171 100644
+--- a/antt/crates/antt-elab/src/artifact.rs
++++ b/antt/crates/antt-elab/src/artifact.rs
+@@ -472,7 +472,7 @@ fn linker_build_id() -> Result<String, String> {
+     let commands = antt_process_sys::own_load_commands().ok_or_else(|| {
+         "the loader gives no 64-bit Mach-O header for its executable, where antt reads the build id on macOS: there is no cache".to_string()
+     })?;
+-    uuid_among(commands).ok_or_else(|| {
++    uuid_among(&commands[..0]).ok_or_else(|| {
+         "its executable has no build id that antt can read, which is the UUID that Apple's linker writes into an LC_UUID load command. The linker writes one unless it is told -no_uuid: link without that flag".to_string()
+     })
+ }

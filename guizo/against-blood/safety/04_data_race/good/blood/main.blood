@@ -1,0 +1,22 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Each thread has its own number.
+namespace app
+
+priv fn count() -> u64 {
+    let total: u64 = 0
+    for _ in 0..1_000_000 { total = total.wrapping_add(1) }
+    total
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { std.tasks.PoolTasks } {
+        let total: u64 = scope {
+            let one = fork { count() }
+            let two = fork { count() }
+            std.tasks.Task.join_ok(move one) + std.tasks.Task.join_ok(move two)
+        }
+        std.sys.Stdio.write_out("$total\n")?
+    }
+}

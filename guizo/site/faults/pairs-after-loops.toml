@@ -1,0 +1,11 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "The optimizer builds no pair of words in a loop when only the lines after the loop read it."
+files = [
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/src/mates.rt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/tests/packs/BUILD.bazel",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/tests/packs/src/main.rt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/tests/packs/stdout",
+]

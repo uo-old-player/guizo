@@ -1,0 +1,10 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "antt/crates/antt-tactics/src/omega/read.rs",
+  "antt/crates/antt-tactics/src/omega/solve.rs",
+]
+kind = "modified"
+reason = "Correction 1756 of guizo/registry/corrections.toml: a numeral divided by 0 is worked out."

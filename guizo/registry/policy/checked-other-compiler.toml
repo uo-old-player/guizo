@@ -1,0 +1,15 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/bazel/checked.bzl",
+  "rattle/tests/config/BUILD.bazel",
+]
+kind = "modified"
+reason = "By Rishi Jindal, in rattlelang/rattle (https://github.com/rattlelang/rattle), commit a5bf185006a9e54e1c656ad1ba124d4ada5168ee, patch id eef19597e0527b1b31777ddde3f2ce221f83a7e9 (git patch-id --stable): `checked=take` and `checked=record` take only the usual compiler."
+
+[[divergence]]
+path = "rattle/tests/config/checked_compiler.sh"
+kind = "added"
+reason = "By Rishi Jindal, in rattlelang/rattle (https://github.com/rattlelang/rattle), commit a5bf185006a9e54e1c656ad1ba124d4ada5168ee, patch id eef19597e0527b1b31777ddde3f2ce221f83a7e9 (git patch-id --stable): `checked=take` and `checked=record` take only the usual compiler."

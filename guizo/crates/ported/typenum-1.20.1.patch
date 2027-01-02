@@ -1,0 +1,774 @@
+typenum 1.20.1, MIT OR Apache-2.0, https://github.com/paholg/typenum
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/bit.rs
++++ b/src/bit.rs
+@@ -41,7 +41,7 @@
+ }
+ 
+ impl Bit for B0 {
+-    const U8: u8 = 0;
++    fn U8() -> u8 { 0 }
+     const BOOL: bool = false;
+ 
+     #[inline]
+@@ -59,7 +59,7 @@
+ }
+ 
+ impl Bit for B1 {
+-    const U8: u8 = 1;
++    fn U8() -> u8 { 1 }
+     const BOOL: bool = true;
+ 
+     #[inline]
+--- a/src/int.rs
++++ b/src/int.rs
+@@ -86,13 +86,13 @@
+ impl<U: Unsigned + NonZero + PowerOfTwo> PowerOfTwo for PInt<U> {}
+ 
+ impl Integer for Z0 {
+-    const I8: i8 = 0;
+-    const I16: i16 = 0;
+-    const I32: i32 = 0;
+-    const I64: i64 = 0;
++    fn I8() -> i8 { 0 }
++    fn I16() -> i16 { 0 }
++    fn I32() -> i32 { 0 }
++    fn I64() -> i64 { 0 }
+     #[cfg(feature = "i128")]
+-    const I128: i128 = 0;
+-    const ISIZE: isize = 0;
++    fn I128() -> i128 { 0 }
++    fn ISIZE() -> isize { 0 }
+ 
+     #[inline]
+     fn to_i8() -> i8 {
+@@ -122,13 +122,13 @@
+ }
+ 
+ impl<U: Unsigned + NonZero> Integer for PInt<U> {
+-    const I8: i8 = U::I8;
+-    const I16: i16 = U::I16;
+-    const I32: i32 = U::I32;
+-    const I64: i64 = U::I64;
++    fn I8() -> i8 { U::I8() }
++    fn I16() -> i16 { U::I16() }
++    fn I32() -> i32 { U::I32() }
++    fn I64() -> i64 { U::I64() }
+     #[cfg(feature = "i128")]
+-    const I128: i128 = U::I128;
+-    const ISIZE: isize = U::ISIZE;
++    fn I128() -> i128 { U::I128() }
++    fn ISIZE() -> isize { U::ISIZE() }
+ 
+     #[inline]
+     fn to_i8() -> i8 {
+@@ -157,41 +157,41 @@
+     }
+ }
+ 
+-// Simply negating the result of e.g. `U::I8` will result in overflow for `std::i8::MIN`. Instead,
+-// we use the fact that `U: NonZero` by subtracting one from the `U::U8` before negating.
++// Simply negating the result of e.g. `U::I8()` will result in overflow for `std::i8::MIN`. Instead,
++// we use the fact that `U: NonZero` by subtracting one from the `U::U8()` before negating.
+ impl<U: Unsigned + NonZero> Integer for NInt<U> {
+-    const I8: i8 = -((U::U8 - 1) as i8) - 1;
+-    const I16: i16 = -((U::U16 - 1) as i16) - 1;
+-    const I32: i32 = -((U::U32 - 1) as i32) - 1;
+-    const I64: i64 = -((U::U64 - 1) as i64) - 1;
++    fn I8() -> i8 { -((U::U8() - 1) as i8) - 1 }
++    fn I16() -> i16 { -((U::U16() - 1) as i16) - 1 }
++    fn I32() -> i32 { -((U::U32() - 1) as i32) - 1 }
++    fn I64() -> i64 { -((U::U64() - 1) as i64) - 1 }
+     #[cfg(feature = "i128")]
+-    const I128: i128 = -((U::U128 - 1) as i128) - 1;
+-    const ISIZE: isize = -((U::USIZE - 1) as isize) - 1;
++    fn I128() -> i128 { -((U::U128() - 1) as i128) - 1 }
++    fn ISIZE() -> isize { -((U::USIZE() - 1) as isize) - 1 }
+ 
+     #[inline]
+     fn to_i8() -> i8 {
+-        Self::I8
++        Self::I8()
+     }
+     #[inline]
+     fn to_i16() -> i16 {
+-        Self::I16
++        Self::I16()
+     }
+     #[inline]
+     fn to_i32() -> i32 {
+-        Self::I32
++        Self::I32()
+     }
+     #[inline]
+     fn to_i64() -> i64 {
+-        Self::I64
++        Self::I64()
+     }
+     #[cfg(feature = "i128")]
+     #[inline]
+     fn to_i128() -> i128 {
+-        Self::I128
++        Self::I128()
+     }
+     #[inline]
+     fn to_isize() -> isize {
+-        Self::ISIZE
++        Self::ISIZE()
+     }
+ }
+ 
+@@ -1206,50 +1206,50 @@
+ impl ToInt<i8> for Z0 {
+     #[inline]
+     fn to_int() -> i8 {
+-        Self::I8
++        Self::I8()
+     }
+-    const INT: i8 = Self::I8;
++    fn INT() -> i8 { Self::I8() }
+ }
+ 
+ impl ToInt<i16> for Z0 {
+     #[inline]
+     fn to_int() -> i16 {
+-        Self::I16
++        Self::I16()
+     }
+-    const INT: i16 = Self::I16;
++    fn INT() -> i16 { Self::I16() }
+ }
+ 
+ impl ToInt<i32> for Z0 {
+     #[inline]
+     fn to_int() -> i32 {
+-        Self::I32
++        Self::I32()
+     }
+-    const INT: i32 = Self::I32;
++    fn INT() -> i32 { Self::I32() }
+ }
+ 
+ impl ToInt<i64> for Z0 {
+     #[inline]
+     fn to_int() -> i64 {
+-        Self::I64
++        Self::I64()
+     }
+-    const INT: i64 = Self::I64;
++    fn INT() -> i64 { Self::I64() }
+ }
+ 
+ impl ToInt<isize> for Z0 {
+     #[inline]
+     fn to_int() -> isize {
+-        Self::ISIZE
++        Self::ISIZE()
+     }
+-    const INT: isize = Self::ISIZE;
++    fn INT() -> isize { Self::ISIZE() }
+ }
+ 
+ #[cfg(feature = "i128")]
+ impl ToInt<i128> for Z0 {
+     #[inline]
+     fn to_int() -> i128 {
+-        Self::I128
++        Self::I128()
+     }
+-    const INT: i128 = Self::I128;
++    fn INT() -> i128 { Self::I128() }
+ }
+ 
+ // negative numbers
+@@ -1260,9 +1260,9 @@
+ {
+     #[inline]
+     fn to_int() -> i8 {
+-        Self::I8
++        Self::I8()
+     }
+-    const INT: i8 = Self::I8;
++    fn INT() -> i8 { Self::I8() }
+ }
+ 
+ impl<U> ToInt<i16> for NInt<U>
+@@ -1271,9 +1271,9 @@
+ {
+     #[inline]
+     fn to_int() -> i16 {
+-        Self::I16
++        Self::I16()
+     }
+-    const INT: i16 = Self::I16;
++    fn INT() -> i16 { Self::I16() }
+ }
+ 
+ impl<U> ToInt<i32> for NInt<U>
+@@ -1282,9 +1282,9 @@
+ {
+     #[inline]
+     fn to_int() -> i32 {
+-        Self::I32
++        Self::I32()
+     }
+-    const INT: i32 = Self::I32;
++    fn INT() -> i32 { Self::I32() }
+ }
+ 
+ impl<U> ToInt<i64> for NInt<U>
+@@ -1293,9 +1293,9 @@
+ {
+     #[inline]
+     fn to_int() -> i64 {
+-        Self::I64
++        Self::I64()
+     }
+-    const INT: i64 = Self::I64;
++    fn INT() -> i64 { Self::I64() }
+ }
+ 
+ impl<U> ToInt<isize> for NInt<U>
+@@ -1304,9 +1304,9 @@
+ {
+     #[inline]
+     fn to_int() -> isize {
+-        Self::ISIZE
++        Self::ISIZE()
+     }
+-    const INT: isize = Self::ISIZE;
++    fn INT() -> isize { Self::ISIZE() }
+ }
+ 
+ #[cfg(feature = "i128")]
+@@ -1316,9 +1316,9 @@
+ {
+     #[inline]
+     fn to_int() -> i128 {
+-        Self::I128
++        Self::I128()
+     }
+-    const INT: i128 = Self::I128;
++    fn INT() -> i128 { Self::I128() }
+ }
+ 
+ // positive numbers
+@@ -1329,9 +1329,9 @@
+ {
+     #[inline]
+     fn to_int() -> i8 {
+-        Self::I8
++        Self::I8()
+     }
+-    const INT: i8 = Self::I8;
++    fn INT() -> i8 { Self::I8() }
+ }
+ 
+ impl<U> ToInt<i16> for PInt<U>
+@@ -1340,9 +1340,9 @@
+ {
+     #[inline]
+     fn to_int() -> i16 {
+-        Self::I16
++        Self::I16()
+     }
+-    const INT: i16 = Self::I16;
++    fn INT() -> i16 { Self::I16() }
+ }
+ 
+ impl<U> ToInt<i32> for PInt<U>
+@@ -1351,9 +1351,9 @@
+ {
+     #[inline]
+     fn to_int() -> i32 {
+-        Self::I32
++        Self::I32()
+     }
+-    const INT: i32 = Self::I32;
++    fn INT() -> i32 { Self::I32() }
+ }
+ 
+ impl<U> ToInt<i64> for PInt<U>
+@@ -1362,9 +1362,9 @@
+ {
+     #[inline]
+     fn to_int() -> i64 {
+-        Self::I64
++        Self::I64()
+     }
+-    const INT: i64 = Self::I64;
++    fn INT() -> i64 { Self::I64() }
+ }
+ 
+ impl<U> ToInt<isize> for PInt<U>
+@@ -1373,9 +1373,9 @@
+ {
+     #[inline]
+     fn to_int() -> isize {
+-        Self::ISIZE
++        Self::ISIZE()
+     }
+-    const INT: isize = Self::ISIZE;
++    fn INT() -> isize { Self::ISIZE() }
+ }
+ 
+ #[cfg(feature = "i128")]
+@@ -1385,9 +1385,9 @@
+ {
+     #[inline]
+     fn to_int() -> i128 {
+-        Self::I128
++        Self::I128()
+     }
+-    const INT: i128 = Self::I128;
++    fn INT() -> i128 { Self::I128() }
+ }
+ 
+ #[cfg(test)]
+--- a/src/marker_traits.rs
++++ b/src/marker_traits.rs
+@@ -34,7 +34,7 @@
+ /// The **marker trait** for compile time bits.
+ pub trait Bit: Sealed + Copy + Default + 'static {
+     #[allow(missing_docs)]
+-    const U8: u8;
++    fn U8() -> u8;
+     #[allow(missing_docs)]
+     const BOOL: bool;
+ 
+@@ -58,32 +58,32 @@
+ /// ```
+ pub trait Unsigned: Sealed + Copy + Default + 'static {
+     #[allow(missing_docs)]
+-    const U8: u8;
++    fn U8() -> u8;
+     #[allow(missing_docs)]
+-    const U16: u16;
++    fn U16() -> u16;
+     #[allow(missing_docs)]
+-    const U32: u32;
++    fn U32() -> u32;
+     #[allow(missing_docs)]
+-    const U64: u64;
++    fn U64() -> u64;
+     #[cfg(feature = "i128")]
+     #[allow(missing_docs)]
+-    const U128: u128;
++    fn U128() -> u128;
+     #[allow(missing_docs)]
+-    const USIZE: usize;
++    fn USIZE() -> usize;
+ 
+     #[allow(missing_docs)]
+-    const I8: i8;
++    fn I8() -> i8;
+     #[allow(missing_docs)]
+-    const I16: i16;
++    fn I16() -> i16;
+     #[allow(missing_docs)]
+-    const I32: i32;
++    fn I32() -> i32;
+     #[allow(missing_docs)]
+-    const I64: i64;
++    fn I64() -> i64;
+     #[cfg(feature = "i128")]
+     #[allow(missing_docs)]
+-    const I128: i128;
++    fn I128() -> i128;
+     #[allow(missing_docs)]
+-    const ISIZE: isize;
++    fn ISIZE() -> isize;
+ 
+     #[allow(missing_docs)]
+     fn to_u8() -> u8;
+@@ -125,18 +125,18 @@
+ /// ```
+ pub trait Integer: Sealed + Copy + Default + 'static {
+     #[allow(missing_docs)]
+-    const I8: i8;
++    fn I8() -> i8;
+     #[allow(missing_docs)]
+-    const I16: i16;
++    fn I16() -> i16;
+     #[allow(missing_docs)]
+-    const I32: i32;
++    fn I32() -> i32;
+     #[allow(missing_docs)]
+-    const I64: i64;
++    fn I64() -> i64;
+     #[cfg(feature = "i128")]
+     #[allow(missing_docs)]
+-    const I128: i128;
++    fn I128() -> i128;
+     #[allow(missing_docs)]
+-    const ISIZE: isize;
++    fn ISIZE() -> isize;
+ 
+     #[allow(missing_docs)]
+     fn to_i8() -> i8;
+--- a/src/type_operators.rs
++++ b/src/type_operators.rs
+@@ -622,5 +622,5 @@
+     /// Method returning the concrete value for the type.
+     fn to_int() -> T;
+     /// The concrete value for the type. Can be used in `const` contexts.
+-    const INT: T;
++    fn INT() -> T;
+ }
+--- a/src/uint.rs
++++ b/src/uint.rs
+@@ -58,21 +58,21 @@
+ }
+ 
+ impl Unsigned for UTerm {
+-    const U8: u8 = 0;
+-    const U16: u16 = 0;
+-    const U32: u32 = 0;
+-    const U64: u64 = 0;
++    fn U8() -> u8 { 0 }
++    fn U16() -> u16 { 0 }
++    fn U32() -> u32 { 0 }
++    fn U64() -> u64 { 0 }
+     #[cfg(feature = "i128")]
+-    const U128: u128 = 0;
+-    const USIZE: usize = 0;
++    fn U128() -> u128 { 0 }
++    fn USIZE() -> usize { 0 }
+ 
+-    const I8: i8 = 0;
+-    const I16: i16 = 0;
+-    const I32: i32 = 0;
+-    const I64: i64 = 0;
++    fn I8() -> i8 { 0 }
++    fn I16() -> i16 { 0 }
++    fn I32() -> i32 { 0 }
++    fn I64() -> i64 { 0 }
+     #[cfg(feature = "i128")]
+-    const I128: i128 = 0;
+-    const ISIZE: isize = 0;
++    fn I128() -> i128 { 0 }
++    fn ISIZE() -> isize { 0 }
+ 
+     #[inline]
+     fn to_u8() -> u8 {
+@@ -161,21 +161,21 @@
+ }
+ 
+ impl<U: Unsigned, B: Bit> Unsigned for UInt<U, B> {
+-    const U8: u8 = B::U8 | U::U8 << 1;
+-    const U16: u16 = B::U8 as u16 | U::U16 << 1;
+-    const U32: u32 = B::U8 as u32 | U::U32 << 1;
+-    const U64: u64 = B::U8 as u64 | U::U64 << 1;
++    fn U8() -> u8 { B::U8() | U::U8() << 1 }
++    fn U16() -> u16 { B::U8() as u16 | U::U16() << 1 }
++    fn U32() -> u32 { B::U8() as u32 | U::U32() << 1 }
++    fn U64() -> u64 { B::U8() as u64 | U::U64() << 1 }
+     #[cfg(feature = "i128")]
+-    const U128: u128 = B::U8 as u128 | U::U128 << 1;
+-    const USIZE: usize = B::U8 as usize | U::USIZE << 1;
++    fn U128() -> u128 { B::U8() as u128 | U::U128() << 1 }
++    fn USIZE() -> usize { B::U8() as usize | U::USIZE() << 1 }
+ 
+-    const I8: i8 = B::U8 as i8 | U::I8 << 1;
+-    const I16: i16 = B::U8 as i16 | U::I16 << 1;
+-    const I32: i32 = B::U8 as i32 | U::I32 << 1;
+-    const I64: i64 = B::U8 as i64 | U::I64 << 1;
++    fn I8() -> i8 { B::U8() as i8 | U::I8() << 1 }
++    fn I16() -> i16 { B::U8() as i16 | U::I16() << 1 }
++    fn I32() -> i32 { B::U8() as i32 | U::I32() << 1 }
++    fn I64() -> i64 { B::U8() as i64 | U::I64() << 1 }
+     #[cfg(feature = "i128")]
+-    const I128: i128 = B::U8 as i128 | U::I128 << 1;
+-    const ISIZE: isize = B::U8 as isize | U::ISIZE << 1;
++    fn I128() -> i128 { B::U8() as i128 | U::I128() << 1 }
++    fn ISIZE() -> isize { B::U8() as isize | U::ISIZE() << 1 }
+ 
+     #[inline]
+     fn to_u8() -> u8 {
+@@ -2234,7 +2234,7 @@
+     type Output = PrivateMinOut<UInt<U, B>, Ur, Compare<UInt<U, B>, Ur>>;
+     #[inline]
+     fn min(self, rhs: Ur) -> Self::Output {
+-        self.private_min(rhs)
++        <Self as PrivateMin<Ur, Compare<UInt<U, B>, Ur>>>::private_min(self, rhs)
+     }
+ }
+ 
+@@ -2306,7 +2306,7 @@
+     type Output = PrivateMaxOut<UInt<U, B>, Ur, Compare<UInt<U, B>, Ur>>;
+     #[inline]
+     fn max(self, rhs: Ur) -> Self::Output {
+-        self.private_max(rhs)
++        <Self as PrivateMax<Ur, Compare<UInt<U, B>, Ur>>>::private_max(self, rhs)
+     }
+ }
+ 
+@@ -2426,99 +2426,99 @@
+ impl ToInt<i8> for UTerm {
+     #[inline]
+     fn to_int() -> i8 {
+-        Self::I8
++        Self::I8()
+     }
+-    const INT: i8 = Self::I8;
++    fn INT() -> i8 { Self::I8() }
+ }
+ 
+ impl ToInt<i16> for UTerm {
+     #[inline]
+     fn to_int() -> i16 {
+-        Self::I16
++        Self::I16()
+     }
+-    const INT: i16 = Self::I16;
++    fn INT() -> i16 { Self::I16() }
+ }
+ 
+ impl ToInt<i32> for UTerm {
+     #[inline]
+     fn to_int() -> i32 {
+-        Self::I32
++        Self::I32()
+     }
+-    const INT: i32 = Self::I32;
++    fn INT() -> i32 { Self::I32() }
+ }
+ 
+ impl ToInt<i64> for UTerm {
+     #[inline]
+     fn to_int() -> i64 {
+-        Self::I64
++        Self::I64()
+     }
+-    const INT: i64 = Self::I64;
++    fn INT() -> i64 { Self::I64() }
+ }
+ 
+ impl ToInt<isize> for UTerm {
+     #[inline]
+     fn to_int() -> isize {
+-        Self::ISIZE
++        Self::ISIZE()
+     }
+-    const INT: isize = Self::ISIZE;
++    fn INT() -> isize { Self::ISIZE() }
+ }
+ 
+ #[cfg(feature = "i128")]
+ impl ToInt<i128> for UTerm {
+     #[inline]
+     fn to_int() -> i128 {
+-        Self::I128
++        Self::I128()
+     }
+-    const INT: i128 = Self::I128;
++    fn INT() -> i128 { Self::I128() }
+ }
+ 
+ impl ToInt<u8> for UTerm {
+     #[inline]
+     fn to_int() -> u8 {
+-        Self::U8
++        Self::U8()
+     }
+-    const INT: u8 = Self::U8;
++    fn INT() -> u8 { Self::U8() }
+ }
+ 
+ impl ToInt<u16> for UTerm {
+     #[inline]
+     fn to_int() -> u16 {
+-        Self::U16
++        Self::U16()
+     }
+-    const INT: u16 = Self::U16;
++    fn INT() -> u16 { Self::U16() }
+ }
+ 
+ impl ToInt<u32> for UTerm {
+     #[inline]
+     fn to_int() -> u32 {
+-        Self::U32
++        Self::U32()
+     }
+-    const INT: u32 = Self::U32;
++    fn INT() -> u32 { Self::U32() }
+ }
+ 
+ impl ToInt<u64> for UTerm {
+     #[inline]
+     fn to_int() -> u64 {
+-        Self::U64
++        Self::U64()
+     }
+-    const INT: u64 = Self::U64;
++    fn INT() -> u64 { Self::U64() }
+ }
+ 
+ impl ToInt<usize> for UTerm {
+     #[inline]
+     fn to_int() -> usize {
+-        Self::USIZE
++        Self::USIZE()
+     }
+-    const INT: usize = Self::USIZE;
++    fn INT() -> usize { Self::USIZE() }
+ }
+ 
+ #[cfg(feature = "i128")]
+ impl ToInt<u128> for UTerm {
+     #[inline]
+     fn to_int() -> u128 {
+-        Self::U128
++        Self::U128()
+     }
+-    const INT: u128 = Self::U128;
++    fn INT() -> u128 { Self::U128() }
+ }
+ 
+ impl<U, B> ToInt<i8> for UInt<U, B>
+@@ -2528,9 +2528,9 @@
+ {
+     #[inline]
+     fn to_int() -> i8 {
+-        Self::I8
++        Self::I8()
+     }
+-    const INT: i8 = Self::I8;
++    fn INT() -> i8 { Self::I8() }
+ }
+ 
+ impl<U, B> ToInt<i16> for UInt<U, B>
+@@ -2540,9 +2540,9 @@
+ {
+     #[inline]
+     fn to_int() -> i16 {
+-        Self::I16
++        Self::I16()
+     }
+-    const INT: i16 = Self::I16;
++    fn INT() -> i16 { Self::I16() }
+ }
+ 
+ impl<U, B> ToInt<i32> for UInt<U, B>
+@@ -2552,9 +2552,9 @@
+ {
+     #[inline]
+     fn to_int() -> i32 {
+-        Self::I32
++        Self::I32()
+     }
+-    const INT: i32 = Self::I32;
++    fn INT() -> i32 { Self::I32() }
+ }
+ 
+ impl<U, B> ToInt<i64> for UInt<U, B>
+@@ -2564,9 +2564,9 @@
+ {
+     #[inline]
+     fn to_int() -> i64 {
+-        Self::I64
++        Self::I64()
+     }
+-    const INT: i64 = Self::I64;
++    fn INT() -> i64 { Self::I64() }
+ }
+ 
+ impl<U, B> ToInt<isize> for UInt<U, B>
+@@ -2576,9 +2576,9 @@
+ {
+     #[inline]
+     fn to_int() -> isize {
+-        Self::ISIZE
++        Self::ISIZE()
+     }
+-    const INT: isize = Self::ISIZE;
++    fn INT() -> isize { Self::ISIZE() }
+ }
+ 
+ #[cfg(feature = "i128")]
+@@ -2589,9 +2589,9 @@
+ {
+     #[inline]
+     fn to_int() -> i128 {
+-        Self::I128
++        Self::I128()
+     }
+-    const INT: i128 = Self::I128;
++    fn INT() -> i128 { Self::I128() }
+ }
+ 
+ impl<U, B> ToInt<u8> for UInt<U, B>
+@@ -2601,9 +2601,9 @@
+ {
+     #[inline]
+     fn to_int() -> u8 {
+-        Self::U8
++        Self::U8()
+     }
+-    const INT: u8 = Self::U8;
++    fn INT() -> u8 { Self::U8() }
+ }
+ 
+ impl<U, B> ToInt<u16> for UInt<U, B>
+@@ -2613,9 +2613,9 @@
+ {
+     #[inline]
+     fn to_int() -> u16 {
+-        Self::U16
++        Self::U16()
+     }
+-    const INT: u16 = Self::U16;
++    fn INT() -> u16 { Self::U16() }
+ }
+ 
+ impl<U, B> ToInt<u32> for UInt<U, B>
+@@ -2625,9 +2625,9 @@
+ {
+     #[inline]
+     fn to_int() -> u32 {
+-        Self::U32
++        Self::U32()
+     }
+-    const INT: u32 = Self::U32;
++    fn INT() -> u32 { Self::U32() }
+ }
+ 
+ impl<U, B> ToInt<u64> for UInt<U, B>
+@@ -2637,9 +2637,9 @@
+ {
+     #[inline]
+     fn to_int() -> u64 {
+-        Self::U64
++        Self::U64()
+     }
+-    const INT: u64 = Self::U64;
++    fn INT() -> u64 { Self::U64() }
+ }
+ 
+ impl<U, B> ToInt<usize> for UInt<U, B>
+@@ -2649,9 +2649,9 @@
+ {
+     #[inline]
+     fn to_int() -> usize {
+-        Self::USIZE
++        Self::USIZE()
+     }
+-    const INT: usize = Self::USIZE;
++    fn INT() -> usize { Self::USIZE() }
+ }
+ 
+ #[cfg(feature = "i128")]
+@@ -2662,9 +2662,9 @@
+ {
+     #[inline]
+     fn to_int() -> u128 {
+-        Self::U128
++        Self::U128()
+     }
+-    const INT: u128 = Self::U128;
++    fn INT() -> u128 { Self::U128() }
+ }
+ 
+ #[cfg(test)]

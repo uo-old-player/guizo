@@ -1,0 +1,262 @@
+//! Decode into a caller-owned buffer. Only complete windows can be used as a dictionary.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use addresses::Cache;
+use format::{DecodeError, header, segment};
+use format::code::Op;
+use format::reader::{byte, number, piece};
+use instructions::{add, lookup, run};
+
+ghost { use Rattle.format.specs.Instructions as inst };
+ghost { use Rattle.format.specs.Window as twin };
+ghost { from Rattle.format.specs.Lemmas use Matches };
+ghost { from Rattle.addresses.specs use view };
+ghost { use Rattle.checksum.specs as sums };
+ghost { from std.List use ◌++◌ };
+
+// A short literal or dictionary copy may use a single word if both slices
+// contain one. Only the requested prefix becomes available to later copies.
+// The caller passes this window alone, so no following window is touched.
+#[inline]
+pub fn put(out: &mut [u8], end: usize, bytes: &[u8], n: usize) -> usize
+    requires { end + n ≤ length out.old × n ≤ length bytes.now }
+    ensures end { result ≡ end + n }
+    ensures bytes { take result out.new ≡ take end out.old ++ take n bytes.now }
+{
+    if n <= 8 && bytes.len() >= 8 && out.len() - end >= 8 {
+        add(out, end, bytes.split_at(8).0);
+        return end + n;
+    }
+    add(out, end, bytes.split_at(n).0)
+}
+
+// One operation. The reference sees only the written part of this window.
+#[inline(always)]
+fn apply(
+    op: Op,
+    dictionary: &[u8],
+    data: &mut &[u8],
+    codes: &mut &[u8],
+    addrs: &mut &[u8],
+    cache: &mut Cache,
+    out: &mut [u8],
+    end: usize,
+    width: usize,
+) -> Result<usize, DecodeError>
+    requires { end ≤ length out.old }
+    ensures in_bounds { (n : ℕ) → result ≡ Ok n → n ≤ length out.old }
+    ensures left { length codes.new.now ≤ length codes.old.now }
+    ensures exact {
+        (elim result [
+          Ok n ↦ Ok (inst.state data.new.now codes.new.now addrs.new.now (view cache.new) (take n out.new))
+          | Err e ↦ Err e ])
+        ≡ inst.apply op dictionary.now (length out.old)
+            (inst.state data.old.now codes.old.now addrs.old.now (view cache.old) (take end out.old))
+    }
+{
+    let fixed = match op {
+        Op::Nop => return Ok(end),
+        Op::Add(n) => n,
+        Op::Run => 0,
+        Op::Copy(n, _) => n,
+    };
+    let size = if fixed == 0 { number(codes)? } else { fixed };
+    if size > out.len() - end {
+        return Err(DecodeError::SizeMismatch);
+    }
+    match op {
+        Op::Nop => Ok(end),
+        Op::Add(_) => {
+            let src = *data;
+            if size > src.len() { return Err(DecodeError::Truncated); }
+            *data = src.split_at(size).1;
+            Ok(put(out, end, src, size))
+        }
+        Op::Run => Ok(run(out, end, size, byte(data)?)),
+        Op::Copy(_, mode) => {
+            let address = addresses::read(cache, mode, dictionary.len() + end, addrs)?;
+            if address < dictionary.len() {
+                if size > dictionary.len() - address { return Err(DecodeError::CrossSegmentCopy); }
+                return Ok(put(out, end, dictionary.split_at(address).1, size));
+            }
+            bulk::copy(out, end, dictionary, address, size, width)
+        }
+    }
+}
+
+fn execute<const WIDTH: usize>(
+    dictionary: &[u8],
+    mut data: &[u8],
+    mut codes: &[u8],
+    mut addrs: &[u8],
+    out: &mut [u8],
+) -> Result<(), DecodeError>
+    ensures exact {
+        (elim result [ Ok _ ↦ Ok out.new | Err e ↦ Err e ])
+        ≡ inst.execute dictionary.now (length out.old) data.now codes.now addrs.now
+    }
+{
+    let mut cache = addresses::empty();
+    let mut end = 0;
+    let mut left = codes.len();
+    while left > 0 {
+        if codes.len() == 0 {
+            break;
+        }
+        left -= 1;
+        let (first, second) = lookup(byte(&mut codes)?);
+        end = apply(first, dictionary, &mut data, &mut codes, &mut addrs, &mut cache, out, end, WIDTH)?;
+        if let Op::Nop = second {
+            continue;
+        }
+        end = apply(second, dictionary, &mut data, &mut codes, &mut addrs, &mut cache, out, end, WIDTH)?;
+    }
+    if end != out.len() {
+        return Err(DecodeError::SizeMismatch);
+    }
+    if data.len() != 0 || addrs.len() != 0 {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    Ok(())
+}
+
+/// Decode one window, preserving previous windows and the unused suffix.
+/// The file driver passes zero only after ruling out previous-target references.
+pub fn window<const WIDTH: usize>(
+    source: &[u8],
+    patch: &mut &[u8],
+    out: &mut [u8],
+    written: usize,
+) -> Result<usize, DecodeError>
+    requires { written ≤ length out.old }
+    ensures exact {
+        (elim result [
+          Ok n ↦ Ok (take (n - written) (drop written out.new), patch.new.now)
+          | Err e ↦ Err e ])
+        ≡ twin.window (Some (length out.old)) source.now (take written out.old) patch.old.now
+    }
+    ensures progress {
+        (n : ℕ) → result ≡ Ok n →
+          (written ≤ n) × (n ≤ length out.old) × (length patch.new.now < length patch.old.now)
+    }
+    ensures prefix { take written out.new ≡ take written out.old }
+    ensures tail { (n : ℕ) → result ≡ Ok n → drop n out.new ≡ drop n out.old }
+{
+    let (prior, tail) = out.split_at_mut(written);
+    let (dictionary, checked) = segment(source, prior, patch)?;
+    let len = number(patch)?;
+    let body = piece(patch, len)?;
+    let target = delta::<WIDTH>(dictionary, body, tail, checked)?;
+    Ok(written + target)
+}
+
+/// Every optimized kernel computes the same per-window checksum.
+#[inline]
+pub fn digest<const WIDTH: usize>(bytes: &[u8]) -> u32
+    ensures { result ≡ sums.adler32 bytes.now }
+{
+    if WIDTH == 64 {
+        fast::adler32(bytes)
+    } else {
+        fast::adler32_avx2(bytes)
+    }
+}
+
+/// Decode one delta with the selected dictionary already in memory.
+/// This also serves a file reader that holds only a range of the source.
+pub fn delta<const WIDTH: usize>(dictionary: &[u8], mut delta: &[u8], tail: &mut [u8], checked: bool)
+    -> Result<usize, DecodeError>
+    ensures exact {
+        (elim result [ Ok n ↦ Ok (take n tail.new) | Err e ↦ Err e ])
+        ≡ twin.delta checked (Some (length tail.old)) 0 dictionary.now delta.now
+    }
+    ensures fits { (n : ℕ) → result ≡ Ok n → n ≤ length tail.old }
+    ensures tail { (n : ℕ) → result ≡ Ok n → drop n tail.new ≡ drop n tail.old }
+{
+    let target = number(&mut delta)?;
+    if byte(&mut delta)? != 0 {
+        return Err(DecodeError::UnsupportedFeature);
+    }
+    let data_len = number(&mut delta)?;
+    let inst_len = number(&mut delta)?;
+    let addr_len = number(&mut delta)?;
+    let extra = if checked { 4 } else { 0 };
+    if extra + data_len + inst_len + addr_len != delta.len() {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    if target > tail.len() {
+        return Err(DecodeError::OutputTooSmall);
+    }
+    let (data, rest) = delta.split_at(extra).1.split_at(data_len);
+    let (codes, addrs) = rest.split_at(inst_len);
+    let win = tail.split_at_mut(target).0;
+    if inst_len > 1 && data_len == target && addr_len == 0 && instructions::literals(data, codes) {
+        win.copy_from_slice(data);
+    } else {
+        execute::<WIDTH>(dictionary, data, codes, addrs, win)?;
+    }
+    if checked && digest::<WIDTH>(win) != format::checksum_word(delta) {
+        return Err(DecodeError::ChecksumMismatch);
+    }
+    Ok(target)
+}
+
+fn decode_using<const WIDTH: usize>(source: &[u8], patch: &[u8], out: &mut [u8]) -> Result<usize, DecodeError>
+    ensures exact { Matches source.now patch.now out.old out.new result }
+{
+    let mut rest = header(patch)?;
+    let mut written = 0;
+    let mut left = rest.len();
+    while left > 0 {
+        if rest.len() == 0 {
+            break;
+        }
+        left -= 1;
+        written = window::<WIDTH>(source, &mut rest, out, written)?;
+    }
+    Ok(written)
+}
+
+/// Decode with portable block doubling and a byte loop for short copies.
+pub fn decode(source: &[u8], patch: &[u8], out: &mut [u8]) -> Result<usize, DecodeError>
+    ensures exact { Matches source.now patch.now out.old out.new result }
+{
+    decode_using::<0>(source, patch, out)
+}
+
+/// Expand target copies in blocks of 32 bytes.
+pub fn decode_avx2(source: &[u8], patch: &[u8], out: &mut [u8]) -> Result<usize, DecodeError>
+    ensures exact { Matches source.now patch.now out.old out.new result }
+{
+    decode_using::<32>(source, patch, out)
+}
+
+/// Use 64-byte blocks. The AVX-512 build selects the verified assembly routine.
+pub fn decode_avx512(source: &[u8], patch: &[u8], out: &mut [u8]) -> Result<usize, DecodeError>
+    ensures exact { Matches source.now patch.now out.old out.new result }
+{
+    decode_using::<64>(source, patch, out)
+}
+
+#[test]
+fn frame_and_prior_window() -> u8 {
+    let patch = b"\xd6\xc3\xc4\x00\x00\x00\x0e\x08\x00\x08\x01\x00ABCDEFGH\x09\x02\x04\x02\x08\x05\x00\x01\x01\x01!\xf7\x00";
+    let mut out = [46u8; 16];
+    let Ok(13) = decode(b"", patch, &mut out) else { return 1 };
+    if out != *b"ABCDEFGHCDEF!..." { return 2; }
+    let Err(DecodeError::OutputTooSmall) = decode(b"", patch, &mut out[..12]) else { return 3 };
+    0
+}
+
+#[test]
+fn error_order() -> u8 {
+    let bad_layout = b"\xd6\xc3\xc4\x00\x00\x00\x08\x01\x00\x01\x01\x00a\x02\x00";
+    let bad_address = b"\xd6\xc3\xc4\x00\x00\x00\x09\x05\x00\x01\x02\x01a\x02\x24\x00";
+    let mut out = [0u8; 5];
+    let Err(DecodeError::InvalidWindowBounds) = decode(b"", bad_layout, &mut []) else { return 1 };
+    let Err(DecodeError::OutputTooSmall) = decode(b"", bad_address, &mut out[..4]) else { return 2 };
+    let Err(DecodeError::InvalidAddress) = decode(b"", bad_address, &mut out) else { return 3 };
+    0
+}

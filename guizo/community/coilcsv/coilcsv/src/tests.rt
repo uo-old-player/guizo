@@ -1,0 +1,31 @@
+//! Examples of RFC 4180, and texts that aren't CSV.
+
+use crate::{read, write};
+
+#[test]
+#[partial]
+fn rfc_examples() {
+    let text = b"aaa,\"b\r\nbb\",\"c\"\"cc\"\r\nzzz,yyy,xxx";
+    let records = read(text, b',').unwrap();
+    assert!(records.len() == 2 && records[0].len() == 3 && records[1].len() == 3);
+    assert!(records[0][1].as_slice() == b"b\r\nbb" && records[0][2].as_slice() == b"c\"cc");
+    assert!(write(&records, b',').as_slice() == b"aaa,\"b\r\nbb\",\"c\"\"cc\"\r\nzzz,yyy,xxx\r\n");
+}
+
+#[test]
+#[partial]
+fn lines() {
+    assert!(read(b"", b',').unwrap().is_empty());
+    assert!(read(b"a\nb\r\n", b',').unwrap().len() == 2);
+    let records = read(b"\r\n", b';').unwrap();
+    assert!(records.len() == 1 && records[0].len() == 1 && records[0][0].is_empty());
+    assert!(write(&records, b';').as_slice() == b"\"\"\r\n");
+}
+
+#[test]
+#[partial]
+fn refused() {
+    for text in [b"a\"b\"".as_slice(), b"\"a\"b", b"\"a", b"a\rb", b"a\r"] {
+        assert!(read(text, b',').is_none());
+    }
+}

@@ -1,0 +1,347 @@
+-- When two segments have a common point.
+
+from Rattle.cocircle.specs.Lemmas.Order use cancel, not-negative, product-positive
+from Rattle.cocircle.specs.Lemmas.Segments use along-x, along-y, same_or_not
+from Rattle.cocircle.specs use Between, OnSegment, Opposite, SegmentsMeet, cross
+from Rattle.cocircle.specs.Lemmas.Plane use crossing-same, crossing-x, crossing-y, meeting-balance
+from Rattle.cocircle.specs.Lemmas.Ring use casts, int-injective
+from Rattle.cocircle.types use Point
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleIntegers.Integer use neg_ℤ, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub swapped : (a b c d : Point) → SegmentsMeet a b c d → SegmentsMeet c d a b
+swapped a b c d (m, s, t, some, least_s, most_s, least_t, most_t, same_x, same_y) =
+    (m, t, s, some, least_t, most_t, least_s, most_s, sym same_x, sym same_y)
+
+-- ---- From the test to a common point
+
+pub crossing : (a b c d : Point)
+    → pos 0 <ℤ cross c d a
+    → cross c d b <ℤ pos 0
+    → cross a b c <ℤ pos 0
+    → pos 0 <ℤ cross a b d
+    → SegmentsMeet a b c d
+crossing a b c d a_side b_side c_side d_side = (cross c d a -ℤ cross c d b, cross c d a,
+    neg_ℤ (cross a b c), omega only (integers, a_side, b_side), omega only (integers, a_side),
+    omega only (integers, b_side), omega only (integers, c_side),
+    omega only (integers, d_side, crossing-same a b c d), crossing-x a b c d, crossing-y a b c d)
+
+pub start-meets : (a b c d : Point) → OnSegment a c d → SegmentsMeet a b c d
+start-meets a b c d (m, s, some, least, most, same_x, same_y) = (m, pos 0, s, some,
+    omega only integers, omega only (integers, some), least, most, left m s a.x b.x c.x d.x same_x,
+    left m s a.y b.y c.y d.y same_y)
+  where
+    split : (m s a b c d : ℤ)
+        → m *ℤ a +ℤ pos 0 *ℤ (b -ℤ a)
+          ≡ (m *ℤ c +ℤ s *ℤ (d -ℤ c)) +ℤ (m *ℤ (a -ℤ c) -ℤ s *ℤ (d -ℤ c))
+    split m s a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+    drop : (n i j : ℤ) → i ≡ j → n +ℤ (i -ℤ j) ≡ n
+    drop n i j same = omega only (integers, same)
+
+    left : (m s a b c d : ℤ)
+        → m *ℤ (a -ℤ c) ≡ s *ℤ (d -ℤ c)
+        → m *ℤ a +ℤ pos 0 *ℤ (b -ℤ a) ≡ m *ℤ c +ℤ s *ℤ (d -ℤ c)
+    left m s a b c d same = split m s a b c d ∙ drop _ _ _ same
+
+pub end-meets : (a b c d : Point) → OnSegment b c d → SegmentsMeet a b c d
+end-meets a b c d (m, s, some, least, most, same_x, same_y) = (m, m, s, some,
+    omega only (integers, some), omega only integers, least, most, left m s a.x b.x c.x d.x same_x,
+    left m s a.y b.y c.y d.y same_y)
+  where
+    split : (m s a b c d : ℤ)
+        → m *ℤ a +ℤ m *ℤ (b -ℤ a) ≡ (m *ℤ c +ℤ s *ℤ (d -ℤ c)) +ℤ (m *ℤ (b -ℤ c) -ℤ s *ℤ (d -ℤ c))
+    split m s a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+    drop : (n i j : ℤ) → i ≡ j → n +ℤ (i -ℤ j) ≡ n
+    drop n i j same = omega only (integers, same)
+
+    left : (m s a b c d : ℤ)
+        → m *ℤ (b -ℤ c) ≡ s *ℤ (d -ℤ c)
+        → m *ℤ a +ℤ m *ℤ (b -ℤ a) ≡ m *ℤ c +ℤ s *ℤ (d -ℤ c)
+    left m s a b c d same = split m s a b c d ∙ drop _ _ _ same
+
+-- ---- From a common point to the test
+
+balance : (m s t : ℤ) (a b c d : Point)
+    → m *ℤ a.x +ℤ s *ℤ (b.x -ℤ a.x) ≡ m *ℤ c.x +ℤ t *ℤ (d.x -ℤ c.x)
+    → m *ℤ a.y +ℤ s *ℤ (b.y -ℤ a.y) ≡ m *ℤ c.y +ℤ t *ℤ (d.y -ℤ c.y)
+    → (m -ℤ t) *ℤ cross a b c +ℤ t *ℤ cross a b d ≡ pos 0
+balance m s t a b c d same_x same_y =
+    meeting-balance m s t a b c d
+    ∙ rw (same_x, same_y)
+        (nothing (b.x -ℤ a.x) (b.y -ℤ a.y) (m *ℤ c.y +ℤ t *ℤ (d.y -ℤ c.y))
+          (m *ℤ c.x +ℤ t *ℤ (d.x -ℤ c.x)))
+  where
+    nothing : (i j k l : ℤ) → i *ℤ (k -ℤ k) -ℤ j *ℤ (l -ℤ l) ≡ pos 0
+    nothing i j k l = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+mirrored : (m n i j : ℤ) → m *ℤ i +ℤ n *ℤ j ≡ pos 0 → m *ℤ neg_ℤ i +ℤ n *ℤ neg_ℤ j ≡ pos 0
+mirrored m n i j none = split m n i j ∙ ap neg_ℤ none
+  where
+    split : (m n i j : ℤ) → m *ℤ neg_ℤ i +ℤ n *ℤ neg_ℤ j ≡ neg_ℤ (m *ℤ i +ℤ n *ℤ j)
+    split m n i j = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+outbalanced :
+    (m n i j : ℤ) → pos 0 ≤ℤ m → pos 0 <ℤ n → m *ℤ i +ℤ n *ℤ j ≡ pos 0 → pos 0 <ℤ j → i <ℤ pos 0
+outbalanced m n i j least some none ahead =
+    let sides : (i <ℤ pos 0) ⊎ (pos 0 ≤ℤ i) = grind only integers in
+    elim sides [
+      | inl back ↦ back
+      | inr on ↦
+          absurd (
+            omega only (integers, none, not-negative m i least on, product-positive n j some ahead))
+    ]
+
+weighed : (m n i j : ℤ)
+    → pos 0 ≤ℤ m
+    → pos 0 ≤ℤ n
+    → m *ℤ i +ℤ n *ℤ j ≡ pos 0
+    → Opposite i j ⊎ (n ≡ pos 0 ⊎ (m ≡ pos 0 ⊎ (i ≡ pos 0 × j ≡ pos 0)))
+weighed m n i j least_m least_n none = elim (same_or_not n (pos 0)) [
+  | inl no_n ↦ inr (inl no_n)
+  | inr n_not ↦ elim (same_or_not m (pos 0)) [
+    | inl no_m ↦ inr (inr (inl no_m))
+    | inr m_not ↦
+        let some : pos 0 <ℤ n = grind only (integers, least_n, n_not) in
+        let sides : (pos 0 <ℤ j) ⊎ ((j <ℤ pos 0) ⊎ (j ≡ pos 0)) = grind only integers in
+        elim sides [
+          | inl ahead ↦ inl (inl (outbalanced m n i j least_m some none ahead, ahead))
+          | inr (inl behind) ↦
+              let i_behind =
+                outbalanced m n (neg_ℤ i) (neg_ℤ j) least_m some (mirrored m n i j none)
+                  (omega only (integers, behind)) in
+              inl (inr (behind, omega only (integers, i_behind)))
+          | inr (inr zero_j) ↦
+              let alone : m *ℤ i ≡ pos 0 = alone-in m n i j zero_j none in
+              inr (inr (inr (cancel m i m_not alone, zero_j)))
+        ]
+  ]
+]
+  where
+    alone-in : (m n i j : ℤ) → j ≡ pos 0 → m *ℤ i +ℤ n *ℤ j ≡ pos 0 → m *ℤ i ≡ pos 0
+    alone-in m n i j zero_j none = sym (drop m n i) ∙ sym (rw zero_j refl) ∙ none
+      where
+        drop : (m n i : ℤ) → m *ℤ i +ℤ n *ℤ pos 0 ≡ m *ℤ i
+        drop m n i = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- ---- Two segments on one line
+
+two-above : (m s a b low : ℤ)
+    → pos 0 ≤ℤ s
+    → s ≤ℤ m
+    → low ≤ℤ a
+    → low ≤ℤ b
+    → m *ℤ low ≤ℤ m *ℤ a +ℤ s *ℤ (b -ℤ a)
+two-above m s a b low least most on_a on_b = omega only (integers, split m s a b low,
+    not-negative (m -ℤ s) (a -ℤ low) (omega only (integers, most)) (omega only (integers, on_a)),
+    not-negative s (b -ℤ low) least (omega only (integers, on_b)))
+  where
+    split : (m s a b low : ℤ)
+        → m *ℤ a +ℤ s *ℤ (b -ℤ a) ≡ m *ℤ low +ℤ ((m -ℤ s) *ℤ (a -ℤ low) +ℤ s *ℤ (b -ℤ low))
+    split m s a b low = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+two-below : (m s a b high : ℤ)
+    → pos 0 ≤ℤ s
+    → s ≤ℤ m
+    → a ≤ℤ high
+    → b ≤ℤ high
+    → m *ℤ a +ℤ s *ℤ (b -ℤ a) ≤ℤ m *ℤ high
+two-below m s a b high least most on_a on_b = omega only (integers, split m s a b high,
+    not-negative (m -ℤ s) (high -ℤ a) (omega only (integers, most)) (omega only (integers, on_a)),
+    not-negative s (high -ℤ b) least (omega only (integers, on_b)))
+  where
+    split : (m s a b high : ℤ)
+        → m *ℤ high ≡ (m *ℤ a +ℤ s *ℤ (b -ℤ a)) +ℤ ((m -ℤ s) *ℤ (high -ℤ a) +ℤ s *ℤ (high -ℤ b))
+    split m s a b high = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- A common value rules out a gap between `low` and `high`.
+no-gap : (m s t a b c d high low : ℤ)
+    → pos 0 <ℤ m
+    → pos 0 ≤ℤ s
+    → s ≤ℤ m
+    → pos 0 ≤ℤ t
+    → t ≤ℤ m
+    → m *ℤ a +ℤ s *ℤ (b -ℤ a) ≡ m *ℤ c +ℤ t *ℤ (d -ℤ c)
+    → a ≤ℤ high
+    → b ≤ℤ high
+    → high <ℤ low
+    → low ≤ℤ c
+    → low ≤ℤ d
+    → ⊥
+no-gap m s t a b c d high low some least_s most_s least_t most_t same a_on b_on gap c_on d_on =
+    let up = product-positive m (low -ℤ high) some (omega only (integers, gap)) in
+    omega only (integers, same, two-below m s a b high least_s most_s a_on b_on,
+      two-above m t c d low least_t most_t c_on d_on, up, split m low high)
+  where
+    split : (m i j : ℤ) → m *ℤ (i -ℤ j) ≡ m *ℤ i -ℤ m *ℤ j
+    split m i j = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+abbrev Overlap : (a b c d : ℤ) → Type 0
+Overlap a b c d = Between c a b ⊎ (Between d a b ⊎ (c ≢ d × Between a c d))
+
+overlap : (a b c d : ℤ)
+    → ((high low : ℤ) → a ≤ℤ high → b ≤ℤ high → high <ℤ low → low ≤ℤ c → low ≤ℤ d → ⊥)
+    → ((high low : ℤ) → c ≤ℤ high → d ≤ℤ high → high <ℤ low → low ≤ℤ a → low ≤ℤ b → ⊥)
+    → Overlap a b c d
+overlap a b c d not_before not_after = grind only (integers, not_before a c, not_before a d,
+    not_before b c, not_before b d, not_after c a, not_after c b, not_after d a, not_after d b)
+
+third-x : (a b c d : Point)
+    → (b.x -ℤ a.x) *ℤ cross c d a ≡ (c.x -ℤ a.x) *ℤ cross a b d -ℤ (d.x -ℤ a.x) *ℤ cross a b c
+third-x a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+third-y : (a b c d : Point)
+    → (b.y -ℤ a.y) *ℤ cross c d a ≡ (c.y -ℤ a.y) *ℤ cross a b d -ℤ (d.y -ℤ a.y) *ℤ cross a b c
+third-y a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+vanish : (i j : ℤ) → i *ℤ pos 0 -ℤ j *ℤ pos 0 ≡ pos 0
+vanish i j = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+abbrev pub Ends : (a b c d : Point) → Type 0
+Ends a b c d = OnSegment a c d ⊎ (OnSegment b c d ⊎ (OnSegment c a b ⊎ OnSegment d a b))
+
+one-line : (a b c d : Point)
+    → cross a b c ≡ pos 0
+    → cross a b d ≡ pos 0
+    → SegmentsMeet a b c d
+    → Ends a b c d
+one-line a b c d flat_c flat_d (m, s, t, some, least_s, most_s, least_t, most_t, same_x, same_y) =
+    elim (same_or_not a.x b.x) [
+      | inr apart ↦
+          let line : cross c d a ≡ pos 0 =
+            cancel (b.x -ℤ a.x) (cross c d a) (λ none. apart (omega only (integers, none)))
+              (third-x a b c d ∙ rw (flat_c, flat_d) (vanish (c.x -ℤ a.x) (d.x -ℤ a.x))) in
+          elim (overlap a.x b.x c.x d.x
+            (λ high low.
+              no-gap m s t a.x b.x c.x d.x high low some least_s most_s least_t most_t same_x)
+            λ high low.
+              no-gap m t s c.x d.x a.x b.x high low some least_t most_t least_s most_s
+                (sym same_x)) [
+                  | inl on_c ↦ inr (inr (inl (along-x c a b flat_c apart on_c)))
+                  | inr (inl on_d) ↦ inr (inr (inr (along-x d a b flat_d apart on_d)))
+                  | inr (inr (wide, on_a)) ↦ inl (along-x a c d line wide on_a)
+                ]
+      | inl level_x ↦ elim (same_or_not a.y b.y) [
+        | inr apart ↦
+            let line : cross c d a ≡ pos 0 =
+              cancel (b.y -ℤ a.y) (cross c d a) (λ none. apart (omega only (integers, none)))
+                (third-y a b c d ∙ rw (flat_c, flat_d) (vanish (c.y -ℤ a.y) (d.y -ℤ a.y))) in
+            elim (overlap a.y b.y c.y d.y
+              (λ high low.
+                no-gap m s t a.y b.y c.y d.y high low some least_s most_s least_t most_t same_y)
+              λ high low.
+                no-gap m t s c.y d.y a.y b.y high low some least_t most_t least_s most_s
+                  (sym same_y)) [
+                    | inl on_c ↦ inr (inr (inl (along-y c a b flat_c apart on_c)))
+                    | inr (inl on_d) ↦ inr (inr (inr (along-y d a b flat_d apart on_d)))
+                    | inr (inr (wide, on_a)) ↦ inl (along-y a c d line wide on_a)
+                  ]
+        | inl level_y ↦ inl (m, t, some, least_t, most_t,
+            point m s t a.x b.x c.x d.x level_x same_x, point m s t a.y b.y c.y d.y level_y same_y)
+      ]
+    ]
+  where
+    point : (m s t a b c d : ℤ)
+        → a ≡ b
+        → m *ℤ a +ℤ s *ℤ (b -ℤ a) ≡ m *ℤ c +ℤ t *ℤ (d -ℤ c)
+        → m *ℤ (a -ℤ c) ≡ t *ℤ (d -ℤ c)
+    point m s t a b c d level same =
+        split m s t a b c d
+        ∙ ap (λ it. it +ℤ t *ℤ (d -ℤ c)) (gone s a b _ _ level same)
+        ∙ unit (t *ℤ (d -ℤ c))
+      where
+        unit : (n : ℤ) → pos 0 +ℤ n ≡ n
+        unit n = omega only integers
+
+        split : (m s t a b c d : ℤ)
+            → m *ℤ (a -ℤ c)
+              ≡ (((m *ℤ a +ℤ s *ℤ (b -ℤ a)) -ℤ (m *ℤ c +ℤ t *ℤ (d -ℤ c))) -ℤ s *ℤ (b -ℤ a))
+                +ℤ t *ℤ (d -ℤ c)
+        split m s t a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+        gone : (s a b i j : ℤ) → a ≡ b → i ≡ j → (i -ℤ j) -ℤ s *ℤ (b -ℤ a) ≡ pos 0
+        gone s a b i j level same = rw (level, same) (none s b j)
+          where
+            none : (s b j : ℤ) → (j -ℤ j) -ℤ s *ℤ (b -ℤ b) ≡ pos 0
+            none s b j = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- ---- Either way
+
+-- If the first segment does not cross the line of the second between its ends, one of the ends is on it.
+half :
+    (a b c d : Point) → SegmentsMeet a b c d → Opposite (cross a b c) (cross a b d) ⊎ Ends a b c d
+half a b c d meet =
+    let (m, s, t, some, least_s, most_s, least_t, most_t, same_x, same_y) = meet in
+    elim (weighed (m -ℤ t) t (cross a b c) (cross a b d) (omega only (integers, most_t)) least_t
+      (balance m s t a b c d same_x same_y)) [
+        | inl opposite ↦ inl opposite
+        | inr (inl at_c) ↦ inr (inr (inr (
+              inl (m, s, some, least_s, most_s, start m s t a.x b.x c.x d.x at_c same_x,
+                start m s t a.y b.y c.y d.y at_c same_y))))
+        | inr (inr (inl at_d)) ↦ inr (inr (inr (
+              inr (m, s, some, least_s, most_s, end m s t a.x b.x c.x d.x at_d same_x,
+                end m s t a.y b.y c.y d.y at_d same_y))))
+        | inr (inr (inr (flat_c, flat_d))) ↦ inr (one-line a b c d flat_c flat_d meet)
+      ]
+  where
+    start : (m s t a b c d : ℤ)
+        → t ≡ pos 0
+        → m *ℤ a +ℤ s *ℤ (b -ℤ a) ≡ m *ℤ c +ℤ t *ℤ (d -ℤ c)
+        → m *ℤ (c -ℤ a) ≡ s *ℤ (b -ℤ a)
+    start m s t a b c d none same =
+        let still : t *ℤ (d -ℤ c) ≡ pos 0 = rw none (nothing (d -ℤ c)) in
+        omega only (integers, split m a c, same, still)
+      where
+        split : (m a c : ℤ) → m *ℤ (c -ℤ a) ≡ m *ℤ c -ℤ m *ℤ a
+        split m a c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+        nothing : (n : ℤ) → pos 0 *ℤ n ≡ pos 0
+        nothing n = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+    end : (m s t a b c d : ℤ)
+        → m -ℤ t ≡ pos 0
+        → m *ℤ a +ℤ s *ℤ (b -ℤ a) ≡ m *ℤ c +ℤ t *ℤ (d -ℤ c)
+        → m *ℤ (d -ℤ a) ≡ s *ℤ (b -ℤ a)
+    end m s t a b c d all same =
+        let whole : t ≡ m = omega only (integers, all) in
+        omega only (integers, split m a c d, rw whole at same)
+      where
+        split : (m a c d : ℤ) → m *ℤ (d -ℤ a) ≡ (m *ℤ c +ℤ m *ℤ (d -ℤ c)) -ℤ m *ℤ a
+        split m a c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub common : (a b c d : Point)
+    → SegmentsMeet a b c d
+    → (Opposite (cross a b c) (cross a b d) × Opposite (cross c d a) (cross c d b)) ⊎ Ends a b c d
+common a b c d meet = elim (half a b c d meet) [
+  | inr ends ↦ inr ends
+  | inl first ↦ elim (half c d a b (swapped a b c d meet)) [
+    | inl second ↦ inl (first, second)
+    | inr (inl on_c) ↦ inr (inr (inr (inl on_c)))
+    | inr (inr (inl on_d)) ↦ inr (inr (inr (inr on_d)))
+    | inr (inr (inr (inl on_a))) ↦ inr (inl on_a)
+    | inr (inr (inr (inr on_b))) ↦ inr (inr (inl on_b))
+  ]
+]
+
+pub opposite-meet : (a b c d : Point)
+    → Opposite (cross a b c) (cross a b d)
+    → Opposite (cross c d a) (cross c d b)
+    → SegmentsMeet a b c d
+opposite-meet a b c d (inl (c_side, d_side)) (inr (b_side, a_side)) =
+    crossing a b c d a_side b_side c_side d_side
+opposite-meet a b c d (inr (d_side, c_side)) (inl (a_side, b_side)) =
+    swapped c d a b (crossing c d a b c_side d_side a_side b_side)
+opposite-meet a b c d (inl one) (inl other) =
+    absurd (omega only (integers, one.0, one.1, other.0, other.1, crossing-same a b c d))
+opposite-meet a b c d (inr one) (inr other) =
+    absurd (omega only (integers, one.0, one.1, other.0, other.1, crossing-same a b c d))
+
+pub ends-meet : (a b c d : Point) → Ends a b c d → SegmentsMeet a b c d
+ends-meet a b c d (inl on_a) = start-meets a b c d on_a
+ends-meet a b c d (inr (inl on_b)) = end-meets a b c d on_b
+ends-meet a b c d (inr (inr (inl on_c))) = swapped c d a b (start-meets c d a b on_c)
+ends-meet a b c d (inr (inr (inr on_d))) = swapped c d a b (end-meets c d a b on_d)

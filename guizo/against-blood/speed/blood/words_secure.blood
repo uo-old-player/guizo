@@ -1,0 +1,43 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// The same as words.blood, with the map that Blood has for keys from strangers. Its hash has a random key,
+// as the one of the map in words.rs has.
+namespace speed.words_secure
+
+priv struct Entry { word: Vec<u8>, count: u64 }
+
+pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Random } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let text: Vec<u8> = std.sys.Fs.read(args[0])?
+    let counts: std.SecureMap<Vec<u8>, u64> = std.SecureMap.new()?
+    let total: u64 = 0
+    let d: [u8] = text
+    let n: u64 = d.len
+    let at: u64 = 0
+    while at < n {
+        while at < n && d[at] <= 32 { at += 1 }
+        let start = at
+        while at < n && d[at] > 32 { at += 1 }
+        if at > start {
+            total += 1
+            if counts.index_of_slice_opt(d[start..at]) is .Some(i) {
+                let all_counts = counts.values_view_mut()
+                all_counts[i] += 1
+            } else {
+                counts.insert(d[start..at].to_vec(), 1)
+            }
+        }
+    }
+    let all: Vec<Entry> = []
+    let words = counts.keys_view()
+    let times = counts.values_view()
+    for i in 0..words.len { all.push(Entry { word: words[i].clone(), count: times[i] }) }
+    all.sort_unstable_by { (a: Entry, b: Entry) -> std.Ordering =>
+        if a.count != b.count { b.count.cmp(a.count) } else { std.bytes.cmp(a.word, b.word) }
+    }
+    std.sys.Stdio.write_out("$total ${all.len()}\n")?
+    for i in 0..20 {
+        std.sys.Stdio.write_out("${std.bytes.to_str(all[i].word)?} ${all[i].count}\n")?
+    }
+}

@@ -1,0 +1,517 @@
+memchr 2.8.4, Unlicense OR MIT, https://github.com/BurntSushi/memchr
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/arch/generic/memchr.rs
++++ b/src/arch/generic/memchr.rs
+@@ -104,7 +104,7 @@
+ 
+ impl<V: Vector> One<V> {
+     /// The number of bytes we examine per each iteration of our search loop.
+-    const LOOP_SIZE: usize = 4 * V::BYTES;
++    fn loop_size() -> usize { 4 * V::BYTES }
+ 
+     /// Create a new searcher that finds occurrences of the byte given.
+     #[inline(always)]
+@@ -168,8 +168,8 @@
+         // Set `cur` to the first V-aligned pointer greater than `start`.
+         let mut cur = start.add(V::BYTES - (start.as_usize() & V::ALIGN));
+         debug_assert!(cur > start && end.sub(V::BYTES) >= start);
+-        if len >= Self::LOOP_SIZE {
+-            while cur <= end.sub(Self::LOOP_SIZE) {
++        if len >= Self::loop_size() {
++            while cur <= end.sub(Self::loop_size()) {
+                 debug_assert_eq!(0, cur.as_usize() % V::BYTES);
+ 
+                 let a = V::load_aligned(cur);
+@@ -203,7 +203,7 @@
+                     debug_assert!(mask.has_non_zero());
+                     return Some(cur.add(3 * V::BYTES).add(topos(mask)));
+                 }
+-                cur = cur.add(Self::LOOP_SIZE);
++                cur = cur.add(Self::loop_size());
+             }
+         }
+         // Handle any leftovers after the aligned loop above. We use unaligned
+@@ -276,11 +276,11 @@
+         }
+         let mut cur = end.sub(end.as_usize() & V::ALIGN);
+         debug_assert!(start <= cur && cur <= end);
+-        if len >= Self::LOOP_SIZE {
+-            while cur >= start.add(Self::LOOP_SIZE) {
++        if len >= Self::loop_size() {
++            while cur >= start.add(Self::loop_size()) {
+                 debug_assert_eq!(0, cur.as_usize() % V::BYTES);
+ 
+-                cur = cur.sub(Self::LOOP_SIZE);
++                cur = cur.sub(Self::loop_size());
+                 let a = V::load_aligned(cur);
+                 let b = V::load_aligned(cur.add(1 * V::BYTES));
+                 let c = V::load_aligned(cur.add(2 * V::BYTES));
+@@ -367,8 +367,8 @@
+         // Count any matching bytes before we start our aligned loop.
+         let mut count = count_byte_by_byte(start, cur, confirm);
+         debug_assert!(cur > start && end.sub(V::BYTES) >= start);
+-        if len >= Self::LOOP_SIZE {
+-            while cur <= end.sub(Self::LOOP_SIZE) {
++        if len >= Self::loop_size() {
++            while cur <= end.sub(Self::loop_size()) {
+                 debug_assert_eq!(0, cur.as_usize() % V::BYTES);
+ 
+                 let a = V::load_aligned(cur);
+@@ -383,7 +383,7 @@
+                 count += eqb.movemask().count_ones();
+                 count += eqc.movemask().count_ones();
+                 count += eqd.movemask().count_ones();
+-                cur = cur.add(Self::LOOP_SIZE);
++                cur = cur.add(Self::loop_size());
+             }
+         }
+         // Handle any leftovers after the aligned loop above. We use unaligned
+@@ -443,7 +443,7 @@
+ 
+ impl<V: Vector> Two<V> {
+     /// The number of bytes we examine per each iteration of our search loop.
+-    const LOOP_SIZE: usize = 2 * V::BYTES;
++    fn loop_size() -> usize { 2 * V::BYTES }
+ 
+     /// Create a new searcher that finds occurrences of the byte given.
+     #[inline(always)]
+@@ -518,8 +518,8 @@
+         // Set `cur` to the first V-aligned pointer greater than `start`.
+         let mut cur = start.add(V::BYTES - (start.as_usize() & V::ALIGN));
+         debug_assert!(cur > start && end.sub(V::BYTES) >= start);
+-        if len >= Self::LOOP_SIZE {
+-            while cur <= end.sub(Self::LOOP_SIZE) {
++        if len >= Self::loop_size() {
++            while cur <= end.sub(Self::loop_size()) {
+                 debug_assert_eq!(0, cur.as_usize() % V::BYTES);
+ 
+                 let a = V::load_aligned(cur);
+@@ -541,7 +541,7 @@
+                     debug_assert!(mask.has_non_zero());
+                     return Some(cur.add(V::BYTES).add(topos(mask)));
+                 }
+-                cur = cur.add(Self::LOOP_SIZE);
++                cur = cur.add(Self::loop_size());
+             }
+         }
+         // Handle any leftovers after the aligned loop above. We use unaligned
+@@ -614,11 +614,11 @@
+         }
+         let mut cur = end.sub(end.as_usize() & V::ALIGN);
+         debug_assert!(start <= cur && cur <= end);
+-        if len >= Self::LOOP_SIZE {
+-            while cur >= start.add(Self::LOOP_SIZE) {
++        if len >= Self::loop_size() {
++            while cur >= start.add(Self::loop_size()) {
+                 debug_assert_eq!(0, cur.as_usize() % V::BYTES);
+ 
+-                cur = cur.sub(Self::LOOP_SIZE);
++                cur = cur.sub(Self::loop_size());
+                 let a = V::load_aligned(cur);
+                 let b = V::load_aligned(cur.add(V::BYTES));
+                 let eqa1 = self.v1.cmpeq(a);
+@@ -703,7 +703,7 @@
+ 
+ impl<V: Vector> Three<V> {
+     /// The number of bytes we examine per each iteration of our search loop.
+-    const LOOP_SIZE: usize = 2 * V::BYTES;
++    fn loop_size() -> usize { 2 * V::BYTES }
+ 
+     /// Create a new searcher that finds occurrences of the byte given.
+     #[inline(always)]
+@@ -790,8 +790,8 @@
+         // Set `cur` to the first V-aligned pointer greater than `start`.
+         let mut cur = start.add(V::BYTES - (start.as_usize() & V::ALIGN));
+         debug_assert!(cur > start && end.sub(V::BYTES) >= start);
+-        if len >= Self::LOOP_SIZE {
+-            while cur <= end.sub(Self::LOOP_SIZE) {
++        if len >= Self::loop_size() {
++            while cur <= end.sub(Self::loop_size()) {
+                 debug_assert_eq!(0, cur.as_usize() % V::BYTES);
+ 
+                 let a = V::load_aligned(cur);
+@@ -823,7 +823,7 @@
+                     debug_assert!(mask.has_non_zero());
+                     return Some(cur.add(V::BYTES).add(topos(mask)));
+                 }
+-                cur = cur.add(Self::LOOP_SIZE);
++                cur = cur.add(Self::loop_size());
+             }
+         }
+         // Handle any leftovers after the aligned loop above. We use unaligned
+@@ -896,11 +896,11 @@
+         }
+         let mut cur = end.sub(end.as_usize() & V::ALIGN);
+         debug_assert!(start <= cur && cur <= end);
+-        if len >= Self::LOOP_SIZE {
+-            while cur >= start.add(Self::LOOP_SIZE) {
++        if len >= Self::loop_size() {
++            while cur >= start.add(Self::loop_size()) {
+                 debug_assert_eq!(0, cur.as_usize() % V::BYTES);
+ 
+-                cur = cur.sub(Self::LOOP_SIZE);
++                cur = cur.sub(Self::loop_size());
+                 let a = V::load_aligned(cur);
+                 let b = V::load_aligned(cur.add(V::BYTES));
+                 let eqa1 = self.v1.cmpeq(a);
+--- a/src/arch/mod.rs
++++ b/src/arch/mod.rs
+@@ -12,5 +12,5 @@
+ pub mod aarch64;
+ #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+ pub mod wasm32;
+-#[cfg(target_arch = "x86_64")]
++#[cfg(target_arch = "none")]
+ pub mod x86_64;
+--- a/src/cow.rs
++++ b/src/cow.rs
+@@ -36,8 +36,8 @@
+ impl<'a> CowBytes<'a> {
+     /// Create a new borrowed CowBytes.
+     #[inline(always)]
+-    pub(crate) fn new<B: ?Sized + AsRef<[u8]>>(bytes: &'a B) -> CowBytes<'a> {
+-        CowBytes(Imp::new(bytes.as_ref()))
++    pub(crate) fn new(bytes: &'a [u8]) -> CowBytes<'a> {
++        CowBytes(Imp::new(bytes))
+     }
+ 
+     /// Create a new owned CowBytes.
+--- a/src/memchr.rs
++++ b/src/memchr.rs
+@@ -506,7 +506,7 @@
+     start: *const u8,
+     end: *const u8,
+ ) -> Option<*const u8> {
+-    #[cfg(target_arch = "x86_64")]
++    #[cfg(target_arch = "none")]
+     {
+         // x86_64 does CPU feature detection at runtime in order to use AVX2
+         // instructions even when the `avx2` feature isn't enabled at compile
+@@ -523,7 +523,7 @@
+         crate::arch::aarch64::memchr::memchr_raw(needle, start, end)
+     }
+     #[cfg(not(any(
+-        target_arch = "x86_64",
++        target_arch = "none",
+         all(target_arch = "wasm32", target_feature = "simd128"),
+         target_arch = "aarch64"
+     )))]
+@@ -543,7 +543,7 @@
+     start: *const u8,
+     end: *const u8,
+ ) -> Option<*const u8> {
+-    #[cfg(target_arch = "x86_64")]
++    #[cfg(target_arch = "none")]
+     {
+         crate::arch::x86_64::memchr::memrchr_raw(needle, start, end)
+     }
+@@ -556,7 +556,7 @@
+         crate::arch::aarch64::memchr::memrchr_raw(needle, start, end)
+     }
+     #[cfg(not(any(
+-        target_arch = "x86_64",
++        target_arch = "none",
+         all(target_arch = "wasm32", target_feature = "simd128"),
+         target_arch = "aarch64"
+     )))]
+@@ -577,7 +577,7 @@
+     start: *const u8,
+     end: *const u8,
+ ) -> Option<*const u8> {
+-    #[cfg(target_arch = "x86_64")]
++    #[cfg(target_arch = "none")]
+     {
+         crate::arch::x86_64::memchr::memchr2_raw(needle1, needle2, start, end)
+     }
+@@ -590,7 +590,7 @@
+         crate::arch::aarch64::memchr::memchr2_raw(needle1, needle2, start, end)
+     }
+     #[cfg(not(any(
+-        target_arch = "x86_64",
++        target_arch = "none",
+         all(target_arch = "wasm32", target_feature = "simd128"),
+         target_arch = "aarch64"
+     )))]
+@@ -612,7 +612,7 @@
+     start: *const u8,
+     end: *const u8,
+ ) -> Option<*const u8> {
+-    #[cfg(target_arch = "x86_64")]
++    #[cfg(target_arch = "none")]
+     {
+         crate::arch::x86_64::memchr::memrchr2_raw(needle1, needle2, start, end)
+     }
+@@ -627,7 +627,7 @@
+         )
+     }
+     #[cfg(not(any(
+-        target_arch = "x86_64",
++        target_arch = "none",
+         all(target_arch = "wasm32", target_feature = "simd128"),
+         target_arch = "aarch64"
+     )))]
+@@ -650,7 +650,7 @@
+     start: *const u8,
+     end: *const u8,
+ ) -> Option<*const u8> {
+-    #[cfg(target_arch = "x86_64")]
++    #[cfg(target_arch = "none")]
+     {
+         crate::arch::x86_64::memchr::memchr3_raw(
+             needle1, needle2, needle3, start, end,
+@@ -669,7 +669,7 @@
+         )
+     }
+     #[cfg(not(any(
+-        target_arch = "x86_64",
++        target_arch = "none",
+         all(target_arch = "wasm32", target_feature = "simd128"),
+         target_arch = "aarch64"
+     )))]
+@@ -692,7 +692,7 @@
+     start: *const u8,
+     end: *const u8,
+ ) -> Option<*const u8> {
+-    #[cfg(target_arch = "x86_64")]
++    #[cfg(target_arch = "none")]
+     {
+         crate::arch::x86_64::memchr::memrchr3_raw(
+             needle1, needle2, needle3, start, end,
+@@ -711,7 +711,7 @@
+         )
+     }
+     #[cfg(not(any(
+-        target_arch = "x86_64",
++        target_arch = "none",
+         all(target_arch = "wasm32", target_feature = "simd128"),
+         target_arch = "aarch64"
+     )))]
+@@ -728,7 +728,7 @@
+ /// Pointers must be valid. See `One::count_raw`.
+ #[inline]
+ unsafe fn count_raw(needle: u8, start: *const u8, end: *const u8) -> usize {
+-    #[cfg(target_arch = "x86_64")]
++    #[cfg(target_arch = "none")]
+     {
+         crate::arch::x86_64::memchr::count_raw(needle, start, end)
+     }
+@@ -741,7 +741,7 @@
+         crate::arch::aarch64::memchr::count_raw(needle, start, end)
+     }
+     #[cfg(not(any(
+-        target_arch = "x86_64",
++        target_arch = "none",
+         all(target_arch = "wasm32", target_feature = "simd128"),
+         target_arch = "aarch64"
+     )))]
+--- a/src/memmem/searcher.rs
++++ b/src/memmem/searcher.rs
+@@ -7,7 +7,7 @@
+ use crate::arch::aarch64::neon::packedpair as neon;
+ #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+ use crate::arch::wasm32::simd128::packedpair as simd128;
+-#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
++#[cfg(all(target_arch = "none", target_feature = "sse2"))]
+ use crate::arch::x86_64::{
+     avx2::packedpair as avx2, sse2::packedpair as sse2,
+ };
+@@ -52,7 +52,7 @@
+                 trace!("building empty substring searcher");
+                 Searcher {
+                     call: searcher_kind_empty,
+-                    kind: SearcherKind { empty: () },
++                    kind: SearcherKind::Empty,
+                     rabinkarp,
+                 }
+             } else {
+@@ -60,7 +60,7 @@
+                 debug_assert_eq!(1, needle.len());
+                 Searcher {
+                     call: searcher_kind_one_byte,
+-                    kind: SearcherKind { one_byte: needle[0] },
++                    kind: SearcherKind::OneByte(needle[0]),
+                     rabinkarp,
+                 }
+             };
+@@ -74,7 +74,7 @@
+             pair.index2(),
+             "pair offsets should not be equivalent"
+         );
+-        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
++        #[cfg(all(target_arch = "none", target_feature = "sse2"))]
+         {
+             if let Some(pp) = avx2::Finder::with_pair(needle, pair) {
+                 if do_packed_search(needle) {
+@@ -150,7 +150,7 @@
+             }
+         }
+         #[cfg(not(any(
+-            all(target_arch = "x86_64", target_feature = "sse2"),
++            all(target_arch = "none", target_feature = "sse2"),
+             all(target_arch = "wasm32", target_feature = "simd128"),
+             target_arch = "aarch64"
+         )))]
+@@ -180,7 +180,7 @@
+         match prestrat {
+             None => {
+                 trace!("building scalar two-way substring searcher");
+-                let kind = SearcherKind { two_way: finder };
++                let kind = SearcherKind::TwoWay(finder);
+                 Searcher { call: searcher_kind_two_way, kind, rabinkarp }
+             }
+             Some(prestrat) => {
+@@ -190,7 +190,7 @@
+                 );
+                 let two_way_with_prefilter =
+                     TwoWayWithPrefilter { finder, prestrat };
+-                let kind = SearcherKind { two_way_with_prefilter };
++                let kind = SearcherKind::TwoWayWithPrefilter(two_way_with_prefilter);
+                 Searcher {
+                     call: searcher_kind_two_way_with_prefilter,
+                     kind,
+@@ -242,14 +242,18 @@
+ /// the union by the caller, such that the function always reads from the
+ /// designated union field.
+ #[derive(Clone, Copy)]
+-union SearcherKind {
+-    empty: (),
+-    one_byte: u8,
+-    two_way: twoway::Finder,
+-    two_way_with_prefilter: TwoWayWithPrefilter,
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
++enum SearcherKind {
++    Empty,
++    OneByte(u8),
++    TwoWay(twoway::Finder),
++    TwoWayWithPrefilter(TwoWayWithPrefilter),
++}
++
++#[cfg(any())]
++struct SearcherKindVector {
++    #[cfg(all(target_arch = "none", target_feature = "sse2"))]
+     sse2: crate::arch::x86_64::sse2::packedpair::Finder,
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2"))]
+     avx2: crate::arch::x86_64::avx2::packedpair::Finder,
+     #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+     simd128: crate::arch::wasm32::simd128::packedpair::Finder,
+@@ -304,7 +308,7 @@
+     haystack: &[u8],
+     _needle: &[u8],
+ ) -> Option<usize> {
+-    let needle = searcher.kind.one_byte;
++    let SearcherKind::OneByte(needle) = searcher.kind else { unreachable!() };
+     crate::memchr(needle, haystack)
+ }
+ 
+@@ -324,7 +328,8 @@
+     if rabinkarp::is_fast(haystack, needle) {
+         searcher.rabinkarp.find(haystack, needle)
+     } else {
+-        searcher.kind.two_way.find(haystack, needle)
++        let SearcherKind::TwoWay(ref finder) = searcher.kind else { unreachable!() };
++        finder.find(haystack, needle)
+     }
+ }
+ 
+@@ -345,8 +350,8 @@
+     if rabinkarp::is_fast(haystack, needle) {
+         searcher.rabinkarp.find(haystack, needle)
+     } else {
+-        let TwoWayWithPrefilter { ref finder, ref prestrat } =
+-            searcher.kind.two_way_with_prefilter;
++        let SearcherKind::TwoWayWithPrefilter(TwoWayWithPrefilter { ref finder, ref prestrat }) =
++            searcher.kind else { unreachable!() };
+         let pre = Pre { prestate, prestrat };
+         finder.find_with_prefilter(Some(pre), haystack, needle)
+     }
+@@ -358,7 +363,7 @@
+ /// # Safety
+ ///
+ /// Callers must ensure that the `searcher.kind.sse2` union field is set.
+-#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
++#[cfg(all(target_arch = "none", target_feature = "sse2"))]
+ unsafe fn searcher_kind_sse2(
+     searcher: &Searcher,
+     _prestate: &mut PrefilterState,
+@@ -379,7 +384,7 @@
+ /// # Safety
+ ///
+ /// Callers must ensure that the `searcher.kind.avx2` union field is set.
+-#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
++#[cfg(all(target_arch = "none", target_feature = "sse2"))]
+ unsafe fn searcher_kind_avx2(
+     searcher: &Searcher,
+     _prestate: &mut PrefilterState,
+@@ -639,7 +644,7 @@
+     }
+ 
+     /// Return a prefilter using a x86_64 SSE2 vector algorithm.
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2"))]
+     #[inline]
+     fn sse2(finder: sse2::Finder, needle: &[u8]) -> Prefilter {
+         trace!("building x86_64 SSE2 prefilter");
+@@ -654,7 +659,7 @@
+     }
+ 
+     /// Return a prefilter using a x86_64 AVX2 vector algorithm.
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2"))]
+     #[inline]
+     fn avx2(finder: avx2::Finder, needle: &[u8]) -> Prefilter {
+         trace!("building x86_64 AVX2 prefilter");
+@@ -753,11 +758,11 @@
+ /// the union by the caller, such that the function always reads from the
+ /// designated union field.
+ #[derive(Clone, Copy)]
+-union PrefilterKind {
++struct PrefilterKind {
+     fallback: crate::arch::all::packedpair::Finder,
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2"))]
+     sse2: crate::arch::x86_64::sse2::packedpair::Finder,
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2"))]
+     avx2: crate::arch::x86_64::avx2::packedpair::Finder,
+     #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+     simd128: crate::arch::wasm32::simd128::packedpair::Finder,
+@@ -793,7 +798,7 @@
+ /// # Safety
+ ///
+ /// Callers must ensure that the `strat.kind.sse2` union field is set.
+-#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
++#[cfg(all(target_arch = "none", target_feature = "sse2"))]
+ unsafe fn prefilter_kind_sse2(
+     strat: &Prefilter,
+     haystack: &[u8],
+@@ -812,7 +817,7 @@
+ /// # Safety
+ ///
+ /// Callers must ensure that the `strat.kind.avx2` union field is set.
+-#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
++#[cfg(all(target_arch = "none", target_feature = "sse2"))]
+ unsafe fn prefilter_kind_avx2(
+     strat: &Prefilter,
+     haystack: &[u8],
+--- a/src/vector.rs
++++ b/src/vector.rs
+@@ -205,7 +205,7 @@
+     }
+ }
+ 
+-#[cfg(target_arch = "x86_64")]
++#[cfg(target_arch = "none")]
+ mod x86sse2 {
+     use core::arch::x86_64::*;
+ 
+@@ -258,7 +258,7 @@
+     }
+ }
+ 
+-#[cfg(target_arch = "x86_64")]
++#[cfg(target_arch = "none")]
+ mod x86avx2 {
+     use core::arch::x86_64::*;
+ 

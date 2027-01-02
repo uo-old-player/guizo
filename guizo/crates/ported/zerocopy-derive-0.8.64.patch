@@ -1,0 +1,34 @@
+zerocopy-derive 0.8.64, BSD-2-Clause OR Apache-2.0 OR MIT, https://github.com/google/zerocopy
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/derive/into_bytes.rs
++++ b/src/derive/into_bytes.rs
+@@ -34,7 +34,7 @@
+ 
+     fn type_is_parameter(ty: &Type, parameter: &Ident) -> bool {
+         match strip_parens_and_groups(ty) {
+-            Type::Path(path) => path.qself.is_none() && path.path.is_ident(parameter),
++            Type::Path(path) => path.qself.is_none() && path.path.get_ident() == Some(parameter),
+             _ => false,
+         }
+     }
+--- a/src/derive/project.rs
++++ b/src/derive/project.rs
+@@ -151,7 +151,7 @@
+     }
+ 
+     let field_tokens = fields.iter().map(|(vis, ident, _)| {
+-        let ident = ident!(("ẕ{}", ident), ident.span());
++        let ident = ident!(("z__{}", ident), ident.span());
+         quote! {
+             #vis enum #ident {}
+         }
+@@ -169,7 +169,7 @@
+         .build();
+ 
+     let has_fields = fields.iter().map(move |(_, ident, ty)| {
+-        let field_token = ident!(("ẕ{}", ident), ident.span());
++        let field_token = ident!(("z__{}", ident), ident.span());
+         let projection = FieldProjection {
+             variant_id: variant_id.clone(),
+             field: parse_quote!(#field_token),

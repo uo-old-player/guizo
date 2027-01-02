@@ -1,0 +1,114 @@
+//! Why a needed clause may go: it follows from other needed ones. The caller names those, and one pass over them has
+//! to show it by unit propagation (as in the LRAT format, by Cruz-Filipe, Heule, Hunt, Kaufmann and Schneider-Kamp).
+
+use crate::literals::{LiteralSet, is_marked, negated};
+use crate::memory::{clause_at, is_needed};
+
+ghost { from Rattle.kernel.specs.Back use Clashes, Defines, Follows, IsLeft };
+
+/// No literal is of this variable.
+const NO_VARIABLE: u32 = 0xffff_ffff;
+
+/// What is left of a clause without the literals that are false.
+#[derive(Clone, Copy)]
+pub enum Left {
+    Nothing,
+    One(u32),
+    More,
+}
+
+/// Whether the clause at this place follows from the needed ones among the hints. Leaves some literals open.
+pub fn follows(memory: &[u32], is_fixed: &[bool], at: u32, hints: &[u32], opened: &mut LiteralSet) -> bool
+    requires { specs.Shaped memory.now }
+    ensures follows { result ≡ true → Follows memory.now is_fixed.now at }
+    ensures sized { length opened.new ≡ length opened.old }
+{
+    opened.clear();
+    let Some(clause) = clause_at(memory, at) else {
+        return false;
+    };
+    // Suppose that all its literals are false.
+    for &literal in clause {
+        if is_marked(is_fixed, literal) || opened.has(negated(literal)) {
+            // It is always true.
+            return true;
+        }
+        if opened.insert(literal).is_none() {
+            return false;
+        }
+    }
+    for &hint in hints {
+        if hint == at || !is_needed(memory, hint) {
+            return false;
+        }
+    }
+    clash(memory, is_fixed, hints, NO_VARIABLE, opened)
+}
+
+/// Whether, whatever the assignment, one of these clauses is false without this variable. Then they define the
+/// variable. Tries both values of the literal `test`. Leaves some literals open.
+pub fn defines(
+    memory: &[u32],
+    is_fixed: &[bool],
+    places: &[u32],
+    variable: u32,
+    test: u32,
+    opened: &mut LiteralSet,
+) -> bool
+    requires { specs.Shaped memory.now }
+    ensures defines { result ≡ true → Defines memory.now is_fixed.now places.now variable }
+    ensures sized { length opened.new ≡ length opened.old }
+{
+    opened.clear();
+    if opened.insert(test).is_none() || !clash(memory, is_fixed, places, variable, opened) {
+        return false;
+    }
+    opened.clear();
+    opened.insert(negated(test)).is_some() && clash(memory, is_fixed, places, variable, opened)
+}
+
+/// Whether not all of these clauses can be true without this variable, if the open literals are false. Opens more
+/// literals that have to be false then.
+fn clash(memory: &[u32], is_fixed: &[bool], places: &[u32], variable: u32, opened: &mut LiteralSet) -> bool
+    requires { specs.Shaped memory.now }
+    ensures clashes { result ≡ true → Clashes memory.now is_fixed.now places.now variable opened.old }
+    ensures sized { length opened.new ≡ length opened.old }
+{
+    for &place in places {
+        let Some(clause) = clause_at(memory, place) else {
+            return false;
+        };
+        match left_of(clause, is_fixed, variable, opened) {
+            Left::Nothing => return true,
+            Left::One(literal) => {
+                if opened.insert(negated(literal)).is_none() {
+                    return false;
+                }
+            }
+            Left::More => {}
+        }
+    }
+    false
+}
+
+/// What is left of the clause without this variable and the literals that are open or fixed to false.
+fn left_of(clause: &[u32], is_fixed: &[bool], variable: u32, opened: &LiteralSet) -> Left
+    ensures { IsLeft clause.now is_fixed.now variable opened.now result }
+{
+    let mut left = Left::Nothing;
+    for &literal in clause {
+        if literal / 2 == variable || is_marked(is_fixed, negated(literal)) || opened.has(literal) {
+            continue;
+        }
+        match left {
+            Left::Nothing => left = Left::One(literal),
+            Left::One(other) => {
+                if other != literal {
+                    return Left::More;
+                }
+            }
+            Left::More => return Left::More,
+        }
+    }
+    left
+}

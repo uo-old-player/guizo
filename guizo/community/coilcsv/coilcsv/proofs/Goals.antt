@@ -1,0 +1,335 @@
+-- The goals that the default tactic leaves open.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Goals {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.coilcsv.crate.needs use
+    read-read-returns-goal, read-read-returns-in-None-goal, read-step-returns-goal,
+    read-step-returns-in-Quoted-goal, read-step-returns-in-Return-goal,
+    read-step-returns-then-byte-eq10-goal, read-step-returns-then-byte-separator-goal,
+    write-write-loop-row-preserved-goal, write-write-returns-clause-reads-goal,
+    write-write-returns-clause-text-goal, write-write_field-loop-byte-init-goal,
+    write-write_field-loop-byte-preserved-goal, write-write_field-returns-goal,
+    write-write_record-loop-field-preserved-goal, write-write_record-returns-goal
+from Rattle.coilcsv.crate.proofs.ReadLaws use append-more, append-nothing
+from Rattle.coilcsv.crate.proofs.StepLaws use
+    IsOpen, at-end, byte-written, ends, exactly, field-written, lonely, none-left, open-lf, parsed,
+    pushes, splits, usual
+from Rattle.coilcsv.crate.proofs.WriteLaws use written-right
+from Rattle.coilcsv.specs.Csv use
+    IsCsv, doubled, field_text, quoted as quoted_text, record_text, written
+from Rattle.coilcsv.specs.Machine use
+    State, closed, join, left_text, line, plain, quoted as inside, resume, resume_if, return, run,
+    start, with_byte, with_record
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- One byte
+
+open-state : (state : State)
+    → (record { is : state ≡ line }
+        ⊎ record { is : state ≡ start }
+        ⊎ record { is : state ≡ plain }
+        ⊎ record { is : state ≡ closed })
+    → IsOpen state
+open-state state some-state = elim some-state [
+  | inl it ↦ subst IsOpen (sym it.is) (record {})
+  | inr (inl it) ↦ subst IsOpen (sym it.is) (record {})
+  | inr (inr (inl it)) ↦ subst IsOpen (sym it.is) (record {})
+  | inr (inr (inr it)) ↦ subst IsOpen (sym it.is) (record {})
+]
+
+pub read-step-returns-in-Quoted : read-step-returns-in-Quoted-goal {𝓁}
+read-step-returns-in-Quoted known =
+    let sep = known.args.separator in
+    let byte = known.args.byte in
+    let runs : (rest : List ℕ)
+        → run sep known.args.state (byte ∷ rest) ≡ with_byte byte (run sep inside rest) =
+      λ rest.
+        ap (λ it. run sep it (byte ∷ rest)) known.in-Quoted.is ∙ grind only known.if-byte-eq34.is in
+    pushes sep known.args.state byte known.args.records.old known.args.records.new
+      known.args.fields.old known.args.fields.new known.args.field.old known.args.field.new inside
+      runs (λ _. refl) known.end-records known.end-fields known.push.ensures.value
+
+pub read-step-returns-in-Return : read-step-returns-in-Return-goal {𝓁}
+read-step-returns-in-Return known =
+    let sep = known.args.separator in
+    let byte = known.args.byte in
+    let runs : (rest : List ℕ)
+        → run sep known.args.state (byte ∷ rest) ≡ with_record rest (run sep start rest) =
+      λ rest.
+        ap (λ it. run sep it (byte ∷ rest)) known.in-Return.is ∙ grind only known.if-byte-ne10.is in
+    let (no-fields, nothing) = known.end_record.ensures.cleared in
+    ends sep known.args.state byte known.args.records.old known.args.records.new
+      known.args.fields.old known.args.fields.new known.args.field.old known.args.field.new runs
+      known.end_record.ensures.added no-fields nothing
+
+pub read-step-returns-then-byte-separator : read-step-returns-then-byte-separator-goal {𝓁}
+read-step-returns-then-byte-separator known =
+    let (new, nothing) = known.end_field.ensures.value in
+    splits known.args.separator known.args.state known.args.byte known.args.records.old
+      known.args.records.new known.args.fields.old known.args.fields.new known.args.field.old
+      known.args.field.new (open-state known.args.state known.in_default.is)
+      known.if-byte-separator.is known.end-records new nothing
+
+pub read-step-returns-then-byte-eq10 : read-step-returns-then-byte-eq10-goal {𝓁}
+read-step-returns-then-byte-eq10 known =
+    let (no-fields, nothing) = known.end_record-then-byte-eq10.ensures.cleared in
+    ends known.args.separator known.args.state known.args.byte known.args.records.old
+      known.args.records.new known.args.fields.old known.args.fields.new known.args.field.old
+      known.args.field.new
+      (open-lf known.args.separator known.args.state known.args.byte
+        (open-state known.args.state known.in_default.is) known.if-byte-separator.is
+        known.if-byte-eq10.is)
+      known.end_record-then-byte-eq10.ensures.added no-fields nothing
+
+pub read-step-returns : read-step-returns-goal {𝓁}
+read-step-returns known = λ rest.
+    let sep = known.args.separator in
+    let byte = known.args.byte in
+    let state = known.args.state in
+    let value = known.match-state-2.value in
+    let pushed : (next : State)
+        → ((rest : List ℕ) → run sep state (byte ∷ rest) ≡ with_byte byte (run sep next rest))
+        → ((rest : List ℕ)
+            → resume sep next known.args.records.old known.args.fields.old
+                (known.args.field.old ++ [ byte ]) rest
+              ≡ join known.args.records.old known.args.fields.old (known.args.field.old ++ [ byte ])
+                  (run sep next rest))
+        → known.args.field.new ≡ known.args.field.old ++ [ byte ]
+        → value ≡ some next
+        → resume sep state known.args.records.old known.args.fields.old known.args.field.old
+            (byte ∷ rest)
+          ≡ resume_if sep value known.args.records.new known.args.fields.new known.args.field.new
+              rest =
+      λ next runs goes-on new is.
+        pushes sep state byte known.args.records.old known.args.records.new known.args.fields.old
+          known.args.fields.new known.args.field.old known.args.field.new next runs goes-on
+          known.end-records known.end-fields new rest
+        ∙ ap
+            (λ it.
+              resume_if sep it known.args.records.new known.args.fields.new known.args.field.new
+                rest)
+            (sym is) in
+    let others : (byte ≡ sep → ⊥) × (byte ≡ 10 → ⊥) × (byte ≡ 13 → ⊥) =
+      (known.if-byte-separator.is, known.if-byte-eq10.is, known.if-byte-eq13.is) in
+    elim known.match-state-2.branch [
+      | inl way ↦
+          pushed plain
+            (λ rest.
+              ap (λ it. run sep it (byte ∷ rest)) way.in-Plain.is
+              ∙ grind only (others, way.if-byte-eq34-in-Plain.is))
+            (λ _. refl) way.push-in-Plain.ensures.value way.value-is
+      | inr (inl way) ↦
+          pushed inside
+            (λ rest.
+              ap (λ it. run sep it (byte ∷ rest)) way.in-Closed.is
+              ∙ grind only (others, way.if-byte-ne34.is))
+            (λ _. refl) way.push-in-Closed.ensures.value way.value-is
+      | inr (inr way) ↦
+          let opened = open-state state known.in_default.is in
+          let runs : (rest : List ℕ)
+              → run sep state (byte ∷ rest) ≡ with_byte byte (run sep plain rest) =
+            λ rest. elim way.in_default-state.is [
+              | inl it ↦
+                  ap (λ it. run sep it (byte ∷ rest)) it.is
+                  ∙ grind only (others, way.if-byte-eq34-in_default.is)
+              | inr (inl it) ↦
+                  ap (λ it. run sep it (byte ∷ rest)) it.is
+                  ∙ grind only (others, way.if-byte-eq34-in_default.is)
+              | inr (inr (inl it)) ↦ absurd (subst IsOpen it.is opened)
+              | inr (inr (inr it)) ↦ absurd (subst IsOpen it.is opened)
+            ] in
+          pushed plain runs (λ _. refl) way.push-in_default.ensures.value way.value-is
+    ]
+
+-- ---- A text
+
+pub read-read-returns-in-None : read-read-returns-in-None-goal {𝓁}
+read-read-returns-in-None known =
+    let byte = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let at = known.loop-byte in
+    let sep = known.args.separator in
+    let first : at.byte-iterator ≡ byte ∷ rest =
+      grind only (known.next.ensures.value, known.in-Some.is) in
+    let here : parsed sep known.args.text.now ≡ none =
+      at.invariant
+      ∙ ap (resume sep at.state at.records at.fields at.field) first
+      ∙ known.step.ensures.value rest
+      ∙ grind only known.in-None.is in
+    exactly sep known.args.text.now none known.requires here
+
+pub read-read-returns : read-read-returns-goal {𝓁}
+read-read-returns known =
+    let at = known.loop-byte in
+    let sep = known.args.separator in
+    let nothing-left : at.byte-iterator ≡ [] =
+      grind only (known.next.ensures.value, known.in-None-next.is) in
+    let last : parsed sep known.args.text.now
+        ≡ resume sep at.state at.records at.fields at.field [] =
+      at.invariant ∙ ap (resume sep at.state at.records at.fields at.field) nothing-left in
+    let when : (state : State)
+        → at.state ≡ state
+        → resume sep at.state at.records at.fields at.field []
+          ≡ resume sep state at.records at.fields at.field [] =
+      λ state is. ap (λ it. resume sep it at.records at.fields at.field []) is in
+    exactly sep known.args.text.now known.match-state.value known.requires (
+      last ∙ elim known.match-state.branch [
+        | inl way ↦ elim way.in-Quoted.is [
+          | inl it ↦ when inside it.is ∙ sym way.value-is
+          | inr it ↦ when return it.is ∙ sym way.value-is
+        ]
+        | inr (inl way) ↦ when line way.in-Line.is ∙ sym way.value-is
+        | inr (inr way) ↦
+            let ended : (state : State)
+                → IsOpen state
+                → (state ≡ line → ⊥)
+                → at.state ≡ state
+                → resume sep at.state at.records at.fields at.field [] ≡ known.match-state.value =
+              λ state ready other is.
+                when state is
+                ∙ at-end sep state at.records at.fields at.field ready other
+                ∙ ap some (sym way.end_record.ensures.added)
+                ∙ sym way.value-is in
+            elim way.in_default.is [
+              | inl it ↦ ended start (record {}) (λ it. absurd (grind only it)) it.is
+              | inr (inl it) ↦ ended plain (record {}) (λ it. absurd (grind only it)) it.is
+              | inr (inr it) ↦ ended closed (record {}) (λ it. absurd (grind only it)) it.is
+            ]
+      ])
+
+-- ---- Writing
+
+pub write-write-loop-row-preserved : write-write-loop-row-preserved-goal {𝓁}
+write-write-loop-row-preserved known =
+    let sep = known.args.separator in
+    let text = known.loop-row.text in
+    let row = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let first : known.loop-row.row-iterator ≡ row ∷ rest =
+      grind only (known.next.ensures.value, known.in-Some.is) in
+    let same : known.deref.result.now ≡ row = grind only known.deref.ensures.value in
+    let new : known.borrow-write_record.new ≡ text ++ record_text sep row ++ [ 13, 10 ] =
+      known.write_record.ensures.value ∙ ap (λ it. text ++ record_text sep it ++ [ 13, 10 ]) same in
+    ap (λ it. it ++ written sep rest) new
+    ∙ append-more (text ++ record_text sep row) [ 13, 10 ] (written sep rest)
+    ∙ append-more text (record_text sep row) (13 ∷ 10 ∷ written sep rest)
+    ∙ ap (λ it. text ++ written sep it) (sym first)
+    ∙ known.loop-row.invariant
+
+pub write-write-returns-clause-text : write-write-returns-clause-text-goal {𝓁}
+write-write-returns-clause-text known =
+    let text = known.loop-row.text in
+    let nothing-left : known.loop-row.row-iterator ≡ [] =
+      grind only (known.next.ensures.value, known.in-None.is) in
+    sym (append-nothing text)
+    ∙ ap (λ it. text ++ written known.args.separator it) (sym nothing-left)
+    ∙ known.loop-row.invariant
+
+pub write-write-returns-clause-reads : write-write-returns-clause-reads-goal {𝓁}
+write-write-returns-clause-reads known have =
+    subst (λ it. IsCsv known.args.separator it known.args.records.now)
+      (sym (write-write-returns-clause-text known))
+      (written-right known.args.separator known.args.records.now have)
+
+pub write-write_record-loop-field-preserved : write-write_record-loop-field-preserved-goal {𝓁}
+write-write_record-loop-field-preserved known =
+    let sep = known.args.separator in
+    let at = known.loop-field in
+    let field = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let first : at.field-iterator ≡ field ∷ rest =
+      grind only (known.next.ensures.value, known.in-Some.is) in
+    let same : known.deref.result.now ≡ field = grind only known.deref.ensures.value in
+    field-written sep at.is_first at.text known.if-not-is_first.text known.borrow-write_field.new
+      field rest
+      (elim known.if-not-is_first.branch [
+        | inl way ↦
+            inl (way.if-not-is_first.is, way.text-is ∙ way.push-then-not-is_first.ensures.value)
+        | inr way ↦ inr (way.if-not-is_first.is, way.text-is)
+      ])
+      (known.write_field.ensures.value
+        ∙ ap (λ it. known.if-not-is_first.text ++ field_text sep it) same)
+    ∙ ap (λ it. at.text ++ left_text sep at.is_first it) (sym first)
+    ∙ at.invariant
+
+pub write-write_record-returns : write-write_record-returns-goal {𝓁}
+write-write_record-returns known =
+    let sep = known.args.separator in
+    let old = known.args.text.old in
+    let row = known.args.row.now in
+    let middle : known.after-if-len-eq1.text ≡ old ++ record_text sep row =
+      elim known.after-if-len-eq1.branch [
+        | inl way ↦
+            let alone =
+              lonely row way.element-row.value
+                (omega only (way.if-len-eq1.is, known.len.ensures.value)) way.element-row.is
+                (grind only (way.is_empty.ensures.value, way.if-is_empty.is)) in
+            way.text-is
+            ∙ way.push-then-is_empty.ensures.value
+            ∙ ap (λ it. it ++ [ 34 ]) way.push.ensures.value
+            ∙ append-more old [ 34 ] [ 34 ]
+            ∙ ap (λ it. old ++ record_text sep it) (sym alone)
+        | inr way ↦
+            let nothing-left : way.loop-field.field-iterator ≡ [] =
+              grind only (way.next.ensures.value, way.in-None.is) in
+            let more : row ≡ [ [] ] → ⊥ = λ it. elim way.not-then-len-eq1.branch [
+              | inl miss ↦ miss.if-len-eq1.is (known.len.ensures.value ∙ ap length it)
+              | inr miss ↦
+                  grind only
+                    (it, miss.element-row.is, miss.is_empty.ensures.value, miss.if-is_empty.is)
+            ] in
+            way.text-is
+            ∙ sym (append-nothing way.loop-field.text)
+            ∙ ap (λ it. way.loop-field.text ++ it) (sym (none-left sep way.loop-field.is_first))
+            ∙ ap (λ it. way.loop-field.text ++ left_text sep way.loop-field.is_first it)
+                (sym nothing-left)
+            ∙ way.loop-field.invariant
+            ∙ ap (λ it. old ++ it) (sym (usual sep row more))
+      ] in
+    known.push-3.ensures.value
+    ∙ ap (λ it. it ++ [ 10 ]) (known.push-2.ensures.value ∙ ap (λ it. it ++ [ 13 ]) middle)
+    ∙ append-more (old ++ record_text sep row) [ 13 ] [ 10 ]
+
+pub write-write_field-loop-byte-init : write-write_field-loop-byte-init-goal {𝓁}
+write-write_field-loop-byte-init known =
+    let old = known.args.text.old in
+    let same : known.into_iter.result ≡ known.args.field.now =
+      grind only known.into_iter.ensures.value in
+    ap (λ it. it ++ (doubled known.into_iter.result ++ [ 34 ])) known.push.ensures.value
+    ∙ append-more old [ 34 ] (doubled known.into_iter.result ++ [ 34 ])
+    ∙ ap (λ it. old ++ quoted_text it) same
+
+pub write-write_field-loop-byte-preserved : write-write_field-loop-byte-preserved-goal {𝓁}
+write-write_field-loop-byte-preserved known =
+    let at = known.loop-byte in
+    let byte = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let first : at.byte-iterator ≡ byte ∷ rest =
+      grind only (known.next.ensures.value, known.in-Some.is) in
+    byte-written at.text known.if-byte-eq34.text known.borrow-push-2.new rest byte
+      (elim known.if-byte-eq34.branch [
+        | inl way ↦ inl (way.if-byte-eq34.is, way.text-is ∙ way.push-then-byte-eq34.ensures.value)
+        | inr way ↦ inr (way.if-byte-eq34.is, way.text-is)
+      ])
+      known.push-2.ensures.value
+    ∙ ap (λ it. at.text ++ (doubled it ++ [ 34 ])) (sym first)
+    ∙ at.invariant
+
+pub write-write_field-returns : write-write_field-returns-goal {𝓁}
+write-write_field-returns known =
+    let sep = known.args.separator in
+    let field = known.args.field.now in
+    let at = known.loop-byte in
+    let nothing-left : at.byte-iterator ≡ [] =
+      grind only (known.next.ensures.value, known.in-None.is) in
+    let special : quoted_text field ≡ field_text sep field =
+      grind only (known.has_special.ensures.value, known.if-not-has_special.is) in
+    known.push-3.ensures.value
+    ∙ ap (λ it. at.text ++ (doubled it ++ [ 34 ])) (sym nothing-left)
+    ∙ at.invariant
+    ∙ ap (λ it. known.args.text.old ++ it) special

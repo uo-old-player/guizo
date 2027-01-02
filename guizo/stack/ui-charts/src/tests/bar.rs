@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/ui-charts/src/tests/bar.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
 // Modified by the Guizo project: this note was added, and nothing else changed.
 
 use super::{attrs, months, texts, words};
@@ -36,4 +36,28 @@ fn bars_stand_side_by_side_and_differ_without_their_colours() {
         assert!(!looks[..at].contains(look), "hatch {at} looks like another");
     }
     assert_eq!(texts(&chart, "legend"), ["TeaMilkRiceSaltCornEggs"]);
+}
+
+#[test]
+fn chart_id_is_sanitized_in_svg_hatch_references() {
+    let make = |id: &str| {
+        crate::Chart::new(id, "Sales", &["Jan"])
+            .series("Tea", &[Some(1.0)])
+            .series("Milk", &[Some(2.0)])
+            .bar(&words())
+            .unwrap()
+    };
+    let chart = make("a)b\"#c d");
+    let fills = attrs(&chart, "bar", "fill");
+    assert_eq!(fills[1], "url(#a_29b_22_23c_20d-hatch-1)");
+    let html = ui::render::render_to_string(&chart);
+    assert!(html.contains(r#"id="a_29b_22_23c_20d-hatch-1""#), "{html}");
+    assert!(!html.contains("url(#a)b"), "{html}");
+    // Distinct IDs that would collapse under `-` replacement remain distinct.
+    let ids: Vec<String> = ["a/b", "a?b", "a-b", "a_b"].iter().map(|id| attrs(&make(id), "bar", "fill")[1].to_owned()).collect();
+    for i in 0..ids.len() {
+        for j in (i + 1)..ids.len() {
+            assert_ne!(ids[i], ids[j], "{ids:?}");
+        }
+    }
 }

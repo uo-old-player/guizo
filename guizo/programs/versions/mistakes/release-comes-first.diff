@@ -1,0 +1,14 @@
+A mistake: a release comes before its pre-releases.
+Refused with: `compare` has goals that its tactic doesn't prove
+
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -45,7 +45,7 @@
+         .then(a.minor.cmp(&b.minor))
+         .then(a.patch.cmp(&b.patch));
+     // A release comes after its pre-releases.
+-    let release = a.pre.is_empty().cmp(&b.pre.is_empty());
++    let release = b.pre.is_empty().cmp(&a.pre.is_empty());
+     let pre = order::names(a.pre, b.pre);
+     let build = order::names(a.build, b.build);
+     numbers.then(release).then(pre).then(build)

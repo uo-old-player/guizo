@@ -1,0 +1,24 @@
+diff --git a/antt/crates/antt-cli/src/lib.rs b/antt/crates/antt-cli/src/lib.rs
+index 7f7dd7d4e..1bcfbab76 100644
+--- a/antt/crates/antt-cli/src/lib.rs
++++ b/antt/crates/antt-cli/src/lib.rs
+@@ -5025,17 +5025,10 @@ fn info(
+         ));
+         ExitCode::from(2)
+     };
+-    // Only a colon in the last path component can introduce a position.
+-    let name = spec
+-        .rsplit_once(std::path::is_separator)
+-        .map_or(spec, |(_, name)| name);
+-    if !name.contains(':') {
+-        return info_of_file(spec, json, no_cache, step_limit, natives, out);
+-    }
+     let stretch = a_stretch(spec);
+-    // (a colon in a folder name before `/`, or of a drive letter as in `C:\dir\f.antt`, is part of the file)
++    // (a colon of a drive letter as in `C:\dir\f.antt` is part of the file)
+     let from = stretch.map_or(spec, |(from, _)| from);
+-    let prefix_len = from.rfind('/').map_or_else(|| drive_len(from), |i| i + 1);
++    let prefix_len = drive_len(from);
+     let (prefix, named) = from.split_at(prefix_len);
+     let mut parts = named.rsplitn(3, ':');
+     let (col, line, file) = match (parts.next(), parts.next(), parts.next()) {

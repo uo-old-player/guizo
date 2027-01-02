@@ -65,6 +65,17 @@ class Bill(unittest.TestCase):
             code = cli.main(["toolchain-sbom", str(self.home), "--lock", str(self.lock), "--out", str(out)])
         return code, said.getvalue(), json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
 
+    def test_the_language_server_is_a_part_when_the_archive_has_it(self) -> None:
+        (self.home / "bin").mkdir()
+        (self.home / "bin/guizo-lsp").write_bytes(b"server")
+        code, _, made = self.asked()
+        self.assertEqual(code, 0)
+        part = made["components"][-1]
+        self.assertEqual((part["bom-ref"], part["licenses"]), ("guizo-lsp", [{"expression": "Apache-2.0"}]))
+        self.assertIn("guizo-lsp", made["dependencies"][0]["dependsOn"])
+        ports = (Path(__file__).resolve().parents[2] / "registry/ports.toml").read_text(encoding="utf-8")
+        self.assertIn(f'name = "lsp"\norigin = "open-rattle"\ncommit = "{part["version"]}"', ports)
+
     def test_each_part_has_its_version_its_license_and_its_checksum(self) -> None:
         code, said, made = self.asked()
         self.assertEqual((code, said), (0, "toolchain sbom: 6 parts of v0.1.0-alpha.3\n"))

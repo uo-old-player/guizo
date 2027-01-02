@@ -1,0 +1,19 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//tests:defs.bzl", "program_test")
+
+cc_library(
+    name = "tagged_enums_c",
+    srcs = ["tagged_enums.c"],
+)
+
+program_test(
+    name = "tagged_enums",
+    cc_deps = [":tagged_enums_c"],
+    interpret = False,
+    optimize_too = True,
+    proved = False,
+    deps = ["//library/std"],
+)

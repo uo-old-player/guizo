@@ -1,0 +1,158 @@
+[
+  {
+    "id": "prior_target",
+    "description": "Read CDEF from the previously decoded target at offset two.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAADggACAEAQUJDREVGR0gJAgQCCAUAAQEBIfcA",
+    "expected": {
+      "ok": "QUJDREVGR0hDREVGIQ=="
+    },
+    "xdelta3": {
+      "reject": "VCD_TARGET not implemented: XD3_UNIMPLEMENTED"
+    }
+  },
+  {
+    "id": "prior_target_bounds",
+    "description": "The earlier target has eight bytes. Offset 5 plus length 4 is too large.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAADggACAEAQUJDREVGR0gJAgQFBwQAAAEBFAA=",
+    "expected": {
+      "err": "InvalidWindowBounds"
+    },
+    "xdelta3": {
+      "reject": "VCD_TARGET window out of bounds: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "past current target position"
+    }
+  },
+  {
+    "id": "prior_target_cross",
+    "description": "A copy from the earlier target crosses into the current window.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAADggACAEAQUJDREVGR0gJAgQCCwYAAgMBeHkDEwQC",
+    "expected": {
+      "err": "CrossSegmentCopy"
+    },
+    "xdelta3": {
+      "reject": "VCD_TARGET not implemented: XD3_UNIMPLEMENTED"
+    },
+    "open_vcdiff": {
+      "ok": "QUJDREVGR0h4eUVGeHk="
+    }
+  },
+  {
+    "id": "source_bounds",
+    "description": "Segment length 4 at file offset 1 requires five source bytes.",
+    "source_b64": "QUJDRA==",
+    "patch_b64": "1sPEAAABBAEHBAAAAQEUAA==",
+    "expected": {
+      "err": "InvalidWindowBounds"
+    },
+    "xdelta3": {
+      "reject": "source file too short: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "past end of dictionary"
+    }
+  },
+  {
+    "id": "no_windows",
+    "description": "The v0 profile requires a window after the header.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAA=",
+    "expected": {
+      "err": "InvalidWindowBounds"
+    },
+    "xdelta3": {
+      "reject": "nothing to output:"
+    },
+    "open_vcdiff": {
+      "ok": ""
+    }
+  },
+  {
+    "id": "empty_window",
+    "description": "An empty window is distinct from a missing window.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAABQAAAAAA",
+    "expected": {
+      "ok": ""
+    }
+  },
+  {
+    "id": "leading_zero",
+    "description": "The source offset is zero encoded in two bytes.",
+    "source_b64": "QUJDRA==",
+    "patch_b64": "1sPEAAABBIAABwQAAAEBFAA=",
+    "expected": {
+      "ok": "QUJDRA=="
+    }
+  },
+  {
+    "id": "zero_add",
+    "description": "ADD 0 consumes no data, then ADD 1.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACQEAAQMAYQEAAg==",
+    "expected": {
+      "ok": "YQ=="
+    }
+  },
+  {
+    "id": "zero_run",
+    "description": "RUN 0 still consumes its data byte, then ADD 1.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACgEAAgMAYmEAAAI=",
+    "expected": {
+      "ok": "YQ=="
+    }
+  },
+  {
+    "id": "zero_copy",
+    "description": "COPY 0 at address 1 populates NEAR slot 0.",
+    "source_b64": "QUJDREU=",
+    "patch_b64": "1sPEAAABBQAKBAAAAwITADQBAA==",
+    "expected": {
+      "ok": "QkNERQ=="
+    }
+  },
+  {
+    "id": "app_header",
+    "description": "A zero-length application header is outside v0.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAQAAAcBAAEBAGEC",
+    "expected": {
+      "err": "UnsupportedFeature"
+    },
+    "xdelta3": {
+      "ok": "YQ=="
+    },
+    "open_vcdiff": {
+      "reject": "Secondary compression of delta file sections is not supported"
+    }
+  },
+  {
+    "id": "zero_source",
+    "description": "A zero-length source at offset zero is valid with an empty source file.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAABAAAHAQABAQBhAg==",
+    "expected": {
+      "ok": "YQ=="
+    }
+  },
+  {
+    "id": "adler32",
+    "description": "A valid xdelta3 checksum window is outside the v0 profile.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAECwEAAQEAAGIAYmEC",
+    "expected": {
+      "err": "UnsupportedFeature"
+    },
+    "xdelta3": {
+      "ok": "YQ=="
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  }
+]

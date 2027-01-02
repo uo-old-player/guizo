@@ -18,13 +18,13 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Iterable, NamedTuple
 
-from . import records
+from . import address, records
 from .ports import Port
 from .trusted_base import followed
 
 FILE = "guizo/registry/features.toml"
 PAGE = "guizo/docs/FEATURES.md"
-FORGE = "https://github.com/cfigueiroa/guizo"
+PLACE = address.read(Path(__file__).resolve().parents[3])
 STATES = ("works", "partly", "not yet")
 # Where the files are that came with the fork, and where those of the fork are.
 BASE = ("rattle/", "antt/", "x86-model/")
@@ -33,14 +33,28 @@ OWN = "guizo/"
 RUNS = {
     "original-tests": "Rattle's own tests, with the compiler that the site offers",
     "antt-suite": "The tests of AnTT, the checker",
+    "antt-arm64": "AnTT built and tested on ARM64, on Linux and on macOS",
     "programs": "The programs of `guizo/programs`, proved and compared with others",
     "toolchain": "The compiler, installed and used as its page says",
     "stack": "The libraries of `guizo/stack`, tested and not proved",
     "async": "The runtime of `guizo/stack/runtime`",
     "cargo": "The command of `guizo/cargo`",
+    "windows": "Programs of this tree for Windows, built on Linux and run on Windows",
+    "arm64": "Programs of this tree for Linux on ARM64, built on x86-64 and run on ARM64",
+    "crates": "The projects of `guizo/crates/tests`, built with Cargo and with Guizo",
 }
 # Those whose record has a plain list, `passed`, with the names of what passed. A row can name one once it has a record.
-LISTED = ("stack", "async", "cargo")
+LISTED = ("stack", "async", "cargo", "crates", "windows", "arm64")
+ARM64_JOBS = (
+    "build (linux)",
+    "tests (linux, elaborator)",
+    "tests (linux, incremental)",
+    "tests (linux, command-1)",
+    "tests (linux, command-2)",
+    "tests (linux, rest)",
+)
+# macOS is asked by hand, so a record can be without its jobs. One that has any of them needs them all.
+MACOS_JOBS = tuple(job.replace("linux", "macos") for job in ARM64_JOBS)
 AREA = ("id", "name", "there", "missing")
 NEEDED = ("area", "name", "state")
 TEXTS = ("origin", "run", "test", "file", "shows", "note")
@@ -92,6 +106,25 @@ def runs(root: Path) -> dict[str, Run]:
     if record["suites"]["fork"]["failed"] or record["suites"]["fork"]["exit_status"]:
         raise ValueError(f"{name}: a test of the checker failed")
     found["antt-suite"] = run(name, record, None)
+    arm64 = next(records.of_the_kind(root, "antt-arm64"), None)
+    if arm64 is not None:
+        name, record = arm64
+        summary = record.get("run")
+        if not isinstance(summary, dict) or summary.get("workflowName") != "antt-arm64" or summary.get("conclusion") != "success":
+            raise ValueError(f"{name}: expected a successful antt-arm64 run")
+        jobs = record.get("jobs")
+        if not isinstance(jobs, list):
+            raise ValueError(f"{name}: missing the jobs of the antt-arm64 run")
+        listed = [job for job in jobs if isinstance(job, dict)]
+        machines = dict.fromkeys(ARM64_JOBS, ["ubuntu-24.04-arm"])
+        if any(job.get("name") in MACOS_JOBS for job in listed):
+            machines |= dict.fromkeys(MACOS_JOBS, ["macos-latest"])
+        passed = {job["name"] for job in listed if job.get("name") in machines
+                  and job.get("conclusion") == "success" and job.get("labels") == machines[job["name"]]}
+        missing = set(machines) - passed
+        if missing:
+            raise ValueError(f"{name}: missing a passing job: {', '.join(sorted(missing))}")
+        found["antt-arm64"] = run(name, record, passed)
     name, record = records.newest(root, "programs")
     found["programs"] = run(name, record, (it["step"] for it in record["steps"] if it["exit_status"] == 0))
     record = records.released(root)
@@ -276,13 +309,15 @@ def anchor(heading: str) -> str:
 
 
 def summary(areas: list[Area], rows: list[Feature]) -> str:
-    """The table of the page of the repository, with a row for each area. Its links start at .github/."""
-    lines = ["| | Works today | Not there | Rows that work |", "|---|---|---|---|"]
+    """The list of the page of the repository, with an item for each area. Its links start at .github/.
+
+    A list and not a table: on a phone the forge cuts a table of four columns, and the counts were off the screen."""
+    lines = []
     for area in areas:
         size = sum(it.area == area.id for it in rows)
         name = f"[**{area.name}**](../{PAGE}#{anchor(area.name)})"
-        lines.append(f"| {name} | {area.there or 'Nothing yet'} | {area.missing or 'Nothing on the list'} | "
-                     f"{count(rows, 'works', area.id)} of {size} |")
+        lines.append(f"- {name}: {count(rows, 'works', area.id)} of {size} rows<br>**Works:** {area.there or 'Nothing yet'}"
+                     f"<br>**Not there:** {area.missing or 'Nothing on the list'}")
     return "\n".join(lines)
 
 
@@ -293,13 +328,16 @@ def _shown_by(it: Feature) -> str:
         words = f"`{it.test}`" if it.test else "what says so" if it.state == "not yet" else PurePosixPath(it.file).name
         parts.append(f"[{words}](../../{it.file})")
     if it.issue:
-        parts.append(f"[issue {it.issue}]({FORGE}/issues/{it.issue})")
+        parts.append(f"[issue {it.issue}]({PLACE.issues}/{it.issue})")
     return ", ".join(parts) or "Nothing of it is in the tree"
 
 
 def _row(it: Feature, origins: dict[str, str]) -> str:
-    cells = (it.name, it.state, _shown_by(it), origins[it.origin], it.note)
-    return "|" + "".join(f" {bars} |" if (bars := cell.replace("|", "\\|")) else " |" for cell in cells)
+    """An item of a list and not a row of a table: the names of the tests made most of the tables wider than the page."""
+    parts = [f"- **{it.name}**: {it.state}", f"**Shown by:** {_shown_by(it)}"]
+    if origins[it.origin]:
+        parts.append(f"**From:** {origins[it.origin]}")
+    return "<br>".join(parts + [it.note] * bool(it.note))
 
 
 def page(areas: list[Area], rows: list[Feature], ran: dict[str, Run], ports: Iterable[Port], repos: dict[str, str]) -> str:
@@ -327,7 +365,7 @@ def page(areas: list[Area], rows: list[Feature], ran: dict[str, Run], ports: Ite
         "[What is guaranteed](GUARANTEES.md) says what is proved and what is only tested.",
         "",
         f"Most of this is not our work. Of the {len(works)} that work, {rattle} came with Rattle, which Anthropic wrote, "
-        f"{own} were made here, and {len(works) - rattle - own} came from other projects. The column **From** says it for "
+        f"{own} were made here, and {len(works) - rattle - own} came from other projects. **From** says it for "
         "each row.",
         "",
         "`registry-check` compares this list with the tree on every change. It fails when a file that a row names is gone or "
@@ -339,6 +377,6 @@ def page(areas: list[Area], rows: list[Feature], ran: dict[str, Run], ports: Ite
         *(f"| [{kind}]({ran[kind].url}) | {what}. [Record](../measurements/{ran[kind].record}) |" for kind, what in RUNS.items() if any(it.run == kind for it in rows)),
     ]
     for area in areas:
-        lines += ["", f"## {area.name}", "", "| What | State | Shown by | From | Note |", "|---|---|---|---|---|"]
+        lines += ["", f"## {area.name}", ""]
         lines += [_row(it, origins) for it in sorted(rows, key=lambda it: STATES.index(it.state)) if it.area == area.id]
     return "\n".join(lines) + "\n"

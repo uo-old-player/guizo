@@ -30,7 +30,7 @@ id = "same-bytes"
 name = "A second build gave the same bytes"
 label = "MEASURED"
 date = "2026-12-21"
-text = "The second build took two runs, on other processors. All 3,147 files that its stages wrote are equal to those of the first, and so is the compiler, whose SHA-256 begins with `f33002fb`. [Five projects of other people](https://github.com/cfigueiroa/guizo/blob/main/guizo/docs/TRUSTED_COMPUTING_BASE.md#the-compiler-of-the-base-built-by-other-people) publish the same sum for their own builds. An uninterrupted second build has not been done here."
+text = "The second build took two runs, on other processors. All 3,147 files that its stages wrote are equal to those of the first, and so is the compiler, whose SHA-256 begins with `f33002fb`. [Five projects of other people](https://github.com/guizo-project/guizo/blob/main/guizo/docs/TRUSTED_COMPUTING_BASE.md#the-compiler-of-the-base-built-by-other-people) publish the same sum for their own builds. An uninterrupted second build has not been done here."
 runs = [50745791588]
 records = ["bootstrap-run-50745791588.json", "bootstrap-run-50748933656.json"]
 
@@ -38,14 +38,14 @@ records = ["bootstrap-run-50745791588.json", "bootstrap-run-50748933656.json"]
 id = "compiler-to-download"
 name = "The compiler to download"
 label = "MEASURED"
-text = "`{{version}}` has the compiler, with {{corrections_in_it}}, and the library that it proved and compiled. The run that packed it tried it on {{systems}}. One of them is the hosted machine that packed it, and the others are containers on hosted machines. On each it did what [its page](https://github.com/cfigueiroa/guizo/blob/main/guizo/toolchain/README.md) says: it ran a program, proved another in {{prove_seconds}} seconds, refused that one with a mistake in it, and made a new one with its proof. Two runs, on two machines, built this compiler and gave the same bytes. It was not built from nothing: the compiler of the base built its first stage."
+text = "`{{version}}` has the compiler, with {{corrections_in_it}}, and the library that it proved and compiled. The run that packed it tried it on {{systems}}. One of them is the hosted machine that packed it, and the others are containers on hosted machines. On each it did what [its page](https://github.com/guizo-project/guizo/blob/main/guizo/toolchain/README.md) says: it ran a program, proved another in {{prove_seconds}} seconds, refused that one with a mistake in it, and made a new one with its proof. Two runs, on two machines, built this compiler and gave the same bytes. It was not built from nothing: the compiler of the base built its first stage."
 records = [{ released = "built_again" }, { released = "record" }]
 
 [[evidence]]
 id = "original-tests"
-name = "The tests of the base pass"
+name = "The tests of the base pass, but one"
 label = "MEASURED"
-text = "The base has two test commands. The compiler that you can download built every one of their {{original_targets}} targets: {{original_tests}} tests passed and none failed. The proofs of the compiler's own three programs are among them. They say mostly that those programs are safe, and only in part that what they make is right."
+text = "The base has two test commands. The compiler that you can download built every one of their {{original_targets}} targets: {{original_tests}} tests passed and one failed: it shows a known difference from Rust, and should not have been in the run. The proofs of the compiler's own three programs are among them. They say mostly that those programs are safe, and only in part that what they make is right."
 records = [{ newest = "original-tests", compiler = "parts.facts.compiler_sha256" }]
 home = true
 
@@ -61,7 +61,7 @@ home = true
 id = "outside-faults"
 name = "Faults of the base that showed in a published compiler"
 label = "MEASURED"
-text = "The base documents faults of its front end, and [TwinRattle](https://github.com/SuarezPM/RATTLEd) has a small program for {{outside_faults_asked}} of them. {{outside_faults_base}} showed in the compiler of the base, and {{outside_faults_here}} showed in `{{outside_faults_version}}`, the build that was asked. The one to download now is `{{version}}`. Those were open in the build that was asked, and [their numbers](https://github.com/cfigueiroa/guizo/blob/main/guizo/docs/TESTING.md#what-runs-each-week-from-the-tests-of-other-projects) are in the record."
+text = "The base documents faults of its front end, and [TwinRattle](https://github.com/SuarezPM/RATTLEd) has a small program for {{outside_faults_asked}} of them. {{outside_faults_base}} showed in the compiler of the base, and {{outside_faults_here}} showed in `{{outside_faults_version}}`, the build that was asked. The one to download now is `{{version}}`. Those were open in the build that was asked, and [their numbers](https://github.com/guizo-project/guizo/blob/main/guizo/docs/TESTING.md#what-runs-each-week-from-the-tests-of-other-projects) are in the record."
 records = [{ newest = "outside-tests", has = "cases.faults" }]
 
 [[evidence]]
@@ -69,7 +69,7 @@ id = "outside-speed"
 name = "How fast its programs are"
 label = "MEASURED"
 date = "2026-12-25"
-text = "The programs of [rattle-bench](https://github.com/CS21B043/rattle-bench) multiply matrices and compare strings. On two machines, those of Guizo that are written for speed took 6 to 25 percent more time than those of Rust. Written plainly they took from 1.1 to 6.7 times as long, mostly because they check for overflow and an optimized build of Rust does not. [Every row, with its spread](https://github.com/cfigueiroa/guizo/blob/main/guizo/docs/BENCHMARKS.md#the-programs-that-it-makes-next-to-those-of-rust-and-c)."
+text = "The programs of [rattle-bench](https://github.com/CS21B043/rattle-bench) multiply matrices and compare strings. On two machines, those of Guizo that are written for speed took 6 to 25 percent more time than those of Rust. Written plainly they took from 1.1 to 6.7 times as long, mostly because they check for overflow and an optimized build of Rust does not. [Every row, with its spread](https://github.com/guizo-project/guizo/blob/main/guizo/docs/BENCHMARKS.md#the-programs-that-it-makes-next-to-those-of-rust-and-c)."
 runs = [51784090132, 51796735420]
 records = ["outside-tests-run-51784090132.json", "outside-tests-run-51796735420.json"]
 
@@ -131,7 +131,7 @@ records = [{ newest = "programs" }]
 id = "lines"
 name = "The lines that match a pattern"
 label = "MEASURED"
-text = "`print_matching_lines` prints each line that has a match for a regular expression. It is proved to print those lines once, in their order, and nothing else. The library that searches was written and proved by [iluebbe](https://github.com/iluebbe/coilregex). It printed the lines of `grep -E` for {{lines_compared}} pairs of a pattern and a text, and {{lines_mistakes:words}} mistakes were refused. `^`, `$` and counts like `{2,5}` are not there yet."
+text = "`print_matching_lines` prints each line that has a match for a regular expression. It is proved to print those lines once, in their order, and nothing else. The library that searches was written and proved by [iluebbe](https://github.com/iluebbe/coilregex). It printed the lines of `grep -E` for {{lines_compared}} pairs of a pattern and a text, and {{lines_mistakes:words}} mistakes were refused."
 records = [{ newest = "programs" }]
 
 [[evidence]]

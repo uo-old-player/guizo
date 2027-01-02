@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "strict_der_e2e",
+    deps = [
+        "//:strict_der",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "strict_der_e2e_test",
+    crate = ":strict_der_e2e",
+)

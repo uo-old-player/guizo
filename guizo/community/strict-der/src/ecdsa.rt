@@ -1,0 +1,146 @@
+//! Strict RFC 3279 §2.2.3 + ANSI X9.62 / FIPS 186-4 `ECDSA-Sig-Value` codec
+//! (`SEQUENCE { r INTEGER, s INTEGER }` with strictly positive `r > 0, s > 0`).
+//! For Bitcoin's consensus-exact BIP-66 (`DER || [sighash]`), see `crate::bip66`.
+
+use core::marker::Model;
+
+use crate::primitives::{
+    is_canonical_pos_int, normalize_pos_int, parse_pos_int_content, strip_sign_zero,
+};
+use crate::tlv::{TAG_INTEGER, TAG_SEQUENCE, copy_bytes, encode_tlv, parse_tlv, push_tlv};
+
+ghost { use Rattle.strict_der.specs.Ecdsa as twin };
+ghost { use Rattle.strict_der.specs.Primitives as prim };
+ghost { from Rattle.strict_der.specs.Parser use option_map, ◌leaving◌ };
+
+/// Per-component cap (`1 GiB`) ensuring the enclosing `SEQUENCE` length stays `< 2^32`.
+pub const MAX_ECDSA_INT_LEN: usize = 0x4000_0000;
+
+/// Canonical ECDSA `(r, s)` signature enforced by its `ghost valid` invariant.
+#[derive(Drop)]
+pub struct EcdsaSig {
+    r: Vec<u8>,
+    s: Vec<u8>,
+    ghost valid: { twin.ValidEcdsaSig (record { r = r; s = s }) },
+}
+
+impl Model for EcdsaSig {
+    ghost Value = { twin.EcdsaSig };
+    ghost EcdsaSig = { λ r s. record { r = r; s = s } };
+}
+
+impl EcdsaSig {
+    /// Constructs a canonical `EcdsaSig` from positive DER integer bytes `(r, s)`.
+    pub fn new(r: &[u8], s: &[u8]) -> Option<EcdsaSig>
+        ensures { result ≡ twin.make_ecdsa r.now s.now }
+        ensures valid { elim result [ None ↦ ⊤ | Some sig ↦ twin.ValidEcdsaSig sig ] }
+    {
+        if !is_canonical_pos_int(r) || !is_canonical_pos_int(s)
+            || r.len() >= MAX_ECDSA_INT_LEN || s.len() >= MAX_ECDSA_INT_LEN
+        {
+            return None;
+        }
+        Some(EcdsaSig { r: copy_bytes(r), s: copy_bytes(s) })
+    }
+
+    /// Constructs a canonical `EcdsaSig` from raw unsigned big-endian `(r, s)` scalars
+    /// (e.g., 32-byte P-256 / 66-byte P-521), normalizing leading zeros and sign bytes.
+    pub fn from_unsigned_be(r_be: &[u8], s_be: &[u8]) -> Option<EcdsaSig>
+        ensures { result ≡ twin.make_ecdsa_unsigned r_be.now s_be.now }
+        ensures valid { elim result [ None ↦ ⊤ | Some sig ↦ twin.ValidEcdsaSig sig ] }
+        ensures numeric {
+            elim result [
+              | None ↦ ⊤
+              | Some sig ↦ (prim.be_nat sig.r ≡ prim.be_nat r_be.now) × (prim.be_nat sig.s ≡ prim.be_nat s_be.now)
+            ]
+        }
+    {
+        let r = normalize_pos_int(r_be)?;
+        let s = normalize_pos_int(s_be)?;
+        if r.len() >= MAX_ECDSA_INT_LEN || s.len() >= MAX_ECDSA_INT_LEN { return None; }
+        Some(EcdsaSig { r, s })
+    }
+
+    /// Canonical DER two's-complement bytes for `r` (may start with `0x00` sign byte).
+    pub fn r(&self) -> &[u8]
+        ensures { result.now ≡ self.now.r }
+        ensures valid { twin.ValidEcdsaSig self.now }
+    {
+        &self.r
+    }
+
+    /// Canonical DER two's-complement bytes for `s` (may start with `0x00` sign byte).
+    pub fn s(&self) -> &[u8]
+        ensures { result.now ≡ self.now.s }
+        ensures valid { twin.ValidEcdsaSig self.now }
+    {
+        &self.s
+    }
+
+    /// Minimal unsigned big-endian magnitude bytes for `r` (strips optional sign `0x00`).
+    pub fn r_unsigned_be(&self) -> &[u8]
+        ensures { result.now ≡ prim.strip_sign_zero self.now.r }
+        ensures valid { twin.ValidEcdsaSig self.now }
+        ensures numeric { prim.be_nat result.now ≡ prim.be_nat self.now.r }
+    {
+        strip_sign_zero(&self.r)
+    }
+
+    /// Minimal unsigned big-endian magnitude bytes for `s` (strips optional sign `0x00`).
+    pub fn s_unsigned_be(&self) -> &[u8]
+        ensures { result.now ≡ prim.strip_sign_zero self.now.s }
+        ensures valid { twin.ValidEcdsaSig self.now }
+        ensures numeric { prim.be_nat result.now ≡ prim.be_nat self.now.s }
+    {
+        strip_sign_zero(&self.s)
+    }
+
+    pub fn encode(&self) -> Vec<u8>
+        ensures { result ≡ twin.encode_ecdsa self.now }
+        ensures valid { twin.ValidEcdsaSig self.now }
+    {
+        let mut body = Vec::new();
+        push_tlv(TAG_INTEGER, &self.r, &mut body);
+        push_tlv(TAG_INTEGER, &self.s, &mut body);
+        encode_tlv(TAG_SEQUENCE, &body)
+    }
+}
+
+/// Strictly decodes a canonical DER `ECDSA-Sig-Value`, rejecting any non-minimal
+/// length, non-positive/padded `r` or `s`, wrong tag, or trailing bytes.
+pub fn decode_ecdsa(bytes: &[u8]) -> Option<EcdsaSig>
+    ensures { result ≡ twin.decode_ecdsa bytes.now }
+    ensures valid { elim result [ None ↦ ⊤ | Some sig ↦ twin.ValidEcdsaSig sig ] }
+{
+    let mut outer = bytes;
+    let (tag, body_bytes) = parse_tlv(&mut outer)?;
+    if tag != TAG_SEQUENCE || outer.len() != 0 { return None; }
+
+    let mut body = body_bytes;
+    let r_slice = parse_pos_int_tlv(&mut body)?;
+    let s_slice = parse_pos_int_tlv(&mut body)?;
+    if body.len() != 0 || r_slice.len() >= MAX_ECDSA_INT_LEN || s_slice.len() >= MAX_ECDSA_INT_LEN {
+        return None;
+    }
+    Some(EcdsaSig { r: copy_bytes(r_slice), s: copy_bytes(s_slice) })
+}
+
+fn parse_pos_int_tlv<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]>
+    ensures { option_map (λ s. s.now) result leaving input.new.now ≡ twin.parse_pos_int_tlv input.old.now }
+    ensures unchanged { result ≡ None → input.new.now ≡ input.old.now }
+{
+    let mut rest = *input;
+    let (tag, content) = parse_tlv(&mut rest)?;
+    if tag != TAG_INTEGER { return None; }
+    let bytes = parse_pos_int_content(content)?;
+    *input = rest;
+    Some(bytes)
+}
+
+/// Verified round-trip witness: `decode_ecdsa(&sig.encode()) == Some(sig)`.
+#[cfg(test)]
+fn round_trip_ecdsa(sig: &EcdsaSig) -> Option<EcdsaSig>
+    ensures { result ≡ Some sig.now }
+{
+    decode_ecdsa(&sig.encode())
+}

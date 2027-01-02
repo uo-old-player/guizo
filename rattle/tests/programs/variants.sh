@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Modified by the Guizo project: tests by Sergey Romanov were added, of six contracts that have to refuse a wrong
 # body (see guizo/registry/policy.toml).
-# Modified by the Guizo project: correction untyped-theorems of guizo/registry/corrections.toml.
+# Modified by the Guizo project: corrections untyped-theorems and cells-between-comments of guizo/registry/corrections.toml.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -717,8 +717,9 @@ source "$scripts/text_variants.sh"
 source "$scripts/thread_local_variants.sh"
 source "$scripts/triples/marks/variants.sh"
 
-# Every program links core, and a kernel's target has no thread locals.
-if grep -rn '#\[thread_local' "$here/core/src"; then
+# Every program links core, and a kernel's target has no thread locals. A file `NAME.unwind.rt` takes the place of
+# `NAME.rt` only where a panic unwinds, which is never in a kernel.
+if grep -rn --exclude='*.unwind.rt' '#\[thread_local' "$here/core/src"; then
     echo "core can't have a thread local"
     exit 1
 fi
@@ -986,7 +987,7 @@ check_tied() {
     edit $source '<T: Latest>(latest: &T' '(latest: &(dyn Latest + Sync)'
     fails tied 'hiding a cell in a dyn that is `Sync`' Sync
 
-    local client=arena/tests/local boxed='Box::new_in(number, &*inner)'
+    local client=arena/tests/local boxed='Box::new_in(second, &*inner)'
 
     edit $client/src/main.rt "$boxed" "thread::join(|| $boxed, || ()).0"
     fails $client 'allocating from another thread' Send

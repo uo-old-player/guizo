@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle-ini`: Order-preserving INI, `systemd` unit, and `.gitconfig` configuration parser & writer.
+
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use std::string::String;
+use std::vec::Vec;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IniError {
+    UnclosedSectionHeader(usize),
+    MissingDelimiter(usize),
+    EmptyKey(usize),
+    UnterminatedQuote(usize),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IniSection {
+    pub name: String,
+    pub entries: Vec<(String, Vec<String>)>,
+}
+
+impl IniSection {
+    pub fn new(name: impl Into<String>) -> IniSection {
+        IniSection {
+            name: name.into(),
+            entries: Vec::new(),
+        }
+    }
+
+    pub fn set(&mut self, key: impl Into<String>, val: impl Into<String>) {
+        let k = key.into();
+        let v = val.into();
+        if let Some((_, vals)) = self.entries.iter_mut().find(|(ek, _)| *ek == k) {
+            vals.clear();
+            vals.push(v);
+        } else {
+            self.entries.push((k, vec![v]));
+        }
+    }
+
+    pub fn append(&mut self, key: impl Into<String>, val: impl Into<String>) {
+        let k = key.into();
+        let v = val.into();
+        if let Some((_, vals)) = self.entries.iter_mut().find(|(ek, _)| *ek == k) {
+            vals.push(v);
+        } else {
+            self.entries.push((k, vec![v]));
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.entries
+            .iter()
+            .find(|(k, _)| k == key)
+            .and_then(|(_, vs)| vs.last())
+            .map(|s| s.as_str())
+    }
+
+    pub fn get_all(&self, key: &str) -> &[String] {
+        self.entries
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, vs)| vs.as_slice())
+            .unwrap_or(&[])
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IniDocument {
+    sections: Vec<IniSection>,
+}
+
+impl IniDocument {
+    pub fn new() -> IniDocument {
+        IniDocument {
+            sections: Vec::new(),
+        }
+    }
+
+    pub fn sections(&self) -> &[IniSection] {
+        &self.sections
+    }
+
+    pub fn section(&self, section_name: &str) -> Option<&IniSection> {
+        self.sections.iter().find(|s| s.name == section_name)
+    }
+
+    pub fn section_mut(&mut self, section_name: &str) -> &mut IniSection {
+        if let Some(pos) = self.sections.iter().position(|s| s.name == section_name) {
+            return &mut self.sections[pos];
+        }
+        self.sections.push(IniSection::new(section_name));
+        self.sections.last_mut().unwrap()
+    }
+
+    pub fn set(
+        &mut self,
+        section_name: &str,
+        key: impl Into<String>,
+        val: impl Into<String>,
+    ) {
+        self.section_mut(section_name).set(key, val);
+    }
+
+    pub fn append(
+        &mut self,
+        section_name: &str,
+        key: impl Into<String>,
+        val: impl Into<String>,
+    ) {
+        self.section_mut(section_name).append(key, val);
+    }
+
+    pub fn get(&self, section_name: &str, key: &str) -> Option<&str> {
+        self.section(section_name)?.get(key)
+    }
+
+    pub fn get_all(&self, section_name: &str, key: &str) -> &[String] {
+        self.section(section_name)
+            .map(|s| s.get_all(key))
+            .unwrap_or(&[])
+    }
+
+    pub fn get_i64(&self, section_name: &str, key: &str) -> Option<i64> {
+        self.get(section_name, key)?.trim().parse::<i64>().ok()
+    }
+
+    pub fn get_u64(&self, section_name: &str, key: &str) -> Option<u64> {
+        self.get(section_name, key)?.trim().parse::<u64>().ok()
+    }
+
+    pub fn get_bool(&self, section_name: &str, key: &str) -> Option<bool> {
+        match self.get(section_name, key)?.trim().to_ascii_lowercase().as_str() {
+            "true" | "yes" | "on" | "1" => Some(true),
+            "false" | "no" | "off" | "0" => Some(false),
+            _ => None,
+        }
+    }
+
+    pub fn to_ini_string(&self) -> String {
+        let mut out = String::new();
+        for (idx, sec) in self.sections.iter().enumerate() {
+            if idx > 0 {
+                out.push('\n');
+            }
+            if !sec.name.is_empty() {
+                out.push('[');
+                out.push_str(&sec.name);
+                out.push_str("]\n");
+            }
+            for (k, vals) in &sec.entries {
+                for v in vals {
+                    out.push_str(k);
+                    out.push_str(" = ");
+                    if needs_quoting(v) {
+                        out.push('"');
+                        for ch in v.chars() {
+                            match ch {
+                                '\\' => out.push_str("\\\\"),
+                                '"' => out.push_str("\\\""),
+                                '\n' => out.push_str("\\n"),
+                                '\r' => out.push_str("\\r"),
+                                '\t' => out.push_str("\\t"),
+                                c => out.push(c),
+                            }
+                        }
+                        out.push('"');
+                    } else {
+                        out.push_str(v);
+                    }
+                    out.push('\n');
+                }
+            }
+        }
+        out
+    }
+}
+
+fn needs_quoting(v: &str) -> bool {
+    v.starts_with(' ')
+        || v.ends_with(' ')
+        || v.contains('\n')
+        || v.contains('\r')
+        || v.contains('\t')
+        || v.contains(';')
+        || v.contains('#')
+        || v.contains('"')
+}
+
+pub fn parse_ini(input: &str) -> Result<IniDocument, IniError> {
+    let s = input.strip_prefix('\u{FEFF}').unwrap_or(input);
+    let mut doc = IniDocument::new();
+    let mut current_section = String::new();
+
+    // Join physical lines ending with unescaped `\`
+    let mut logical_lines: Vec<(usize, String)> = Vec::new();
+    let mut pending: Option<(usize, String)> = None;
+
+    for (idx, raw_line) in s.lines().enumerate() {
+        let line_no = idx + 1;
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        let trimmed_start = line.trim_start();
+        if pending.is_none()
+            && (trimmed_start.is_empty()
+                || trimmed_start.starts_with('#')
+                || trimmed_start.starts_with(';'))
+        {
+            continue;
+        }
+
+        let continues = line.ends_with('\\') && !line.ends_with("\\\\");
+        let piece = if continues {
+            &line[..line.len() - 1]
+        } else {
+            line
+        };
+
+        match pending.as_mut() {
+            Some((_, acc)) => {
+                acc.push_str(piece.trim_start());
+            }
+            None => {
+                pending = Some((line_no, String::from(piece)));
+            }
+        }
+
+        if !continues {
+            if let Some(done) = pending.take() {
+                logical_lines.push(done);
+            }
+        }
+    }
+    if let Some(done) = pending.take() {
+        logical_lines.push(done);
+    }
+
+    for (line_no, line) in logical_lines {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
+            continue;
+        }
+
+        if let Some(after_bracket) = trimmed.strip_prefix('[') {
+            let close_pos = find_section_close(after_bracket)
+                .ok_or(IniError::UnclosedSectionHeader(line_no))?;
+            let sec_name = after_bracket[..close_pos].trim();
+            let trailing = after_bracket[close_pos + 1..].trim();
+            if !trailing.is_empty() && !trailing.starts_with('#') && !trailing.starts_with(';') {
+                return Err(IniError::UnclosedSectionHeader(line_no));
+            }
+            current_section = String::from(sec_name);
+            let _ = doc.section_mut(&current_section);
+            continue;
+        }
+
+        let delim_pos = trimmed
+            .find(['=', ':'])
+            .ok_or(IniError::MissingDelimiter(line_no))?;
+        let key = trimmed[..delim_pos].trim();
+        if key.is_empty() {
+            return Err(IniError::EmptyKey(line_no));
+        }
+        let raw_val = trimmed[delim_pos + 1..].trim();
+        let val = parse_ini_value(raw_val, line_no)?;
+        doc.append(&current_section, key, val);
+    }
+
+    Ok(doc)
+}
+
+fn find_section_close(s: &str) -> Option<usize> {
+    let mut in_quotes = false;
+    let mut escaped = false;
+    for (idx, ch) in s.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' && in_quotes {
+            escaped = true;
+            continue;
+        }
+        if ch == '"' {
+            in_quotes = !in_quotes;
+        } else if ch == ']' && !in_quotes {
+            return Some(idx);
+        }
+    }
+    None
+}
+
+fn parse_ini_value(raw: &str, line_no: usize) -> Result<String, IniError> {
+    if raw.is_empty() {
+        return Ok(String::new());
+    }
+    let first = raw.as_bytes()[0];
+    if first == b'"' || first == b'\'' {
+        let quote = first as char;
+        let mut out = String::with_capacity(raw.len());
+        let mut chars = raw[1..].chars();
+        let mut closed = false;
+        while let Some(ch) = chars.next() {
+            if ch == '\\' && quote == '"' {
+                match chars.next() {
+                    Some('n') => out.push('\n'),
+                    Some('r') => out.push('\r'),
+                    Some('t') => out.push('\t'),
+                    Some('\\') => out.push('\\'),
+                    Some('"') => out.push('"'),
+                    Some(';') => out.push(';'),
+                    Some('#') => out.push('#'),
+                    Some(other) => {
+                        out.push('\\');
+                        out.push(other);
+                    }
+                    None => return Err(IniError::UnterminatedQuote(line_no)),
+                }
+            } else if ch == quote {
+                closed = true;
+                break;
+            } else {
+                out.push(ch);
+            }
+        }
+        if !closed {
+            return Err(IniError::UnterminatedQuote(line_no));
+        }
+        Ok(out)
+    } else {
+        // Strip unescaped inline `;` or `#` comments preceded by whitespace
+        let mut out = String::with_capacity(raw.len());
+        let mut prev_ws = false;
+        let mut chars = raw.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\\' {
+                if let Some(next_c) = chars.next() {
+                    out.push(next_c);
+                    prev_ws = false;
+                }
+            } else if (ch == ';' || ch == '#') && prev_ws {
+                break;
+            } else {
+                prev_ws = ch.is_ascii_whitespace();
+                out.push(ch);
+            }
+        }
+        Ok(String::from(out.trim_end()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_ini;
+
+    #[test]
+    fn parses_systemd_multi_value_gitconfig_subsections_and_roundtrips() {
+        let sample = r#"
+; Global defaults
+global_mode = strict
+
+[Service]
+Type = notify
+RestartSec: 5
+EnableWatchdog = yes
+ExecStart = /usr/bin/precheck \
+    --fast
+ExecStart = /usr/bin/daemon --config "/etc/app;prod.conf" ; inline comment
+
+[remote "origin"]
+url = "https://github.com/PraxisGrove/rattle-ini.git"
+"#;
+
+        let doc = parse_ini(sample).unwrap();
+        assert_eq!(doc.get("", "global_mode"), Some("strict"));
+        assert_eq!(doc.get("Service", "Type"), Some("notify"));
+        assert_eq!(doc.get_u64("Service", "RestartSec"), Some(5));
+        assert_eq!(doc.get_bool("Service", "EnableWatchdog"), Some(true));
+
+        let execs = doc.get_all("Service", "ExecStart");
+        assert_eq!(execs.len(), 2);
+        assert_eq!(execs[0], "/usr/bin/precheck --fast");
+        assert_eq!(execs[1], "/usr/bin/daemon --config \"/etc/app;prod.conf\"");
+
+        assert_eq!(
+            doc.get("remote \"origin\"", "url"),
+            Some("https://github.com/PraxisGrove/rattle-ini.git")
+        );
+
+        let serialized = doc.to_ini_string();
+        let reparsed = parse_ini(&serialized).unwrap();
+        assert_eq!(reparsed, doc);
+    }
+}

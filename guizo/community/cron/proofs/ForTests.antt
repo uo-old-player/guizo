@@ -1,0 +1,63 @@
+from RattleGenerated.Prelude use ThisTarget
+mod ForTests ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use with_powers
+from Rattle.cron.specs use has, matches, fires_at
+from Rattle.cron.crate.needs use
+    tests-finds_the_minute_itself-assert!abort-else-matches-allowed-goal,
+    tests-finds_the_next_hour-assert!abort-else-matches-allowed-goal
+
+has-one : (m : ℕ) → has 1 m ≡ true → m ≡ 0
+has-one zero e = refl
+has-one (suc k) e = absurd (grind (e, with_powers))
+
+-- A time `start ≤ h * 60 + m ≤ at` is `at` when nothing fires before it.
+pins : (h m at : ℕ) → at ≤ h * 60 + m → m < 60 → ((at < h * 60 + m) → ⊥) → h * 60 + m ≡ at
+pins h m at low small later =
+    let cases : (at < h * 60 + m) ⊎ (h * 60 + m ≤ at) = omega in
+    elim cases [ inl x ↦ absurd (later x) | inr y ↦ omega ]
+
+pub tests-finds_the_minute_itself-assert!abort-else-matches-allowed {𝓁}
+    : tests-finds_the_minute_itself-assert!abort-else-matches-allowed-goal {𝓁}
+tests-finds_the_minute_itself-assert!abort-else-matches-allowed known _ =
+    let got = known.matches!next_in_day.ensures in
+    absurd (elim known.matches!after-match-next_in_day.branch [
+      inl way ↦ grind (way.value-is, known.assert!if-matches.is)
+    | inr way ↦ elim way.matches!not-in-Some.branch [
+        inl none ↦ grind (got.none none.matches!in-None.is 540 omega omega)
+      | inr (inl w) ↦
+          let p = w.matches!in-Some.field-0 in
+          let f = got.found p.0 p.1 w.matches!in-Some.is in
+          let at = pins p.0 p.1 540 f.2 f.1 (λ lt. grind (got.first p.0 p.1 540 w.matches!in-Some.is omega lt)) in
+          absurd (w.matches!if-next_in_day-eq9-in-Some.is (omega only (at, f.1)))
+      | inr (inr w) ↦
+          let p = w.matches!in-Some.field-0 in
+          let f = got.found p.0 p.1 w.matches!in-Some.is in
+          let at = pins p.0 p.1 540 f.2 f.1 (λ lt. grind (got.first p.0 p.1 540 w.matches!in-Some.is omega lt)) in
+          absurd (w.matches!if-next_in_day-eq0-then-next_in_day-eq9.is (omega only (at, f.1))) ] ])
+
+pub tests-finds_the_next_hour-assert!abort-else-matches-allowed {𝓁}
+    : tests-finds_the_next_hour-assert!abort-else-matches-allowed-goal {𝓁}
+tests-finds_the_next_hour-assert!abort-else-matches-allowed known _ =
+    let got = known.matches!next_in_day.ensures in
+    absurd (elim known.matches!after-match-next_in_day.branch [
+      inl way ↦ grind (way.value-is, known.assert!if-matches.is)
+    | inr way ↦ elim way.matches!not-in-Some.branch [
+        inl none ↦ grind (got.none none.matches!in-None.is 600 omega omega)
+      | inr (inl w) ↦
+          let p = w.matches!in-Some.field-0 in
+          let f = got.found p.0 p.1 w.matches!in-Some.is in
+          let zero_minute : p.1 ≡ 0 = has-one p.1 (grind f.3) in
+          let at = pins p.0 p.1 600 (omega only (f.2, zero_minute)) f.1
+              (λ lt. grind (got.first p.0 p.1 600 w.matches!in-Some.is omega lt)) in
+          absurd (w.matches!if-next_in_day-eq10-in-Some.is (omega only (at, f.1)))
+      | inr (inr w) ↦
+          let p = w.matches!in-Some.field-0 in
+          let f = got.found p.0 p.1 w.matches!in-Some.is in
+          let zero_minute : p.1 ≡ 0 = has-one p.1 (grind f.3) in
+          absurd (w.matches!if-next_in_day-eq0-then-next_in_day-eq10.is zero_minute) ] ])

@@ -1,0 +1,9 @@
+numbers: [1, 2, 3, 4, 5, 6, 7]
+pairs of numbers: [(1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7)]
+every 3rd number: [1, 4, 7]
+numbers until a remainder repeats: [1, 2, 3, 4]
+words: ["the", "quick", "brown", "fox", "jumps", "over", "the", "lazy", "dog"]
+pairs of words: [("the", "quick"), ("quick", "brown"), ("brown", "fox"), ("fox", "jumps"), ("jumps", "over"), ("over", "the"), ("the", "lazy"), ("lazy", "dog")]
+every 2nd word: ["the", "brown", "jumps", "the", "dog"]
+words until a length repeats: ["the", "quick"]
+edge cases: ok

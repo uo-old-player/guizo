@@ -37,6 +37,7 @@ git init --quiet "$repository"
 git -C "$repository" config core.autocrlf false
 cp "$here/compiler-correction.sh" "$repository/guizo/ci/"
 cp -r "$here/../tools" "$repository/guizo/"
+cp "$here/../registry/address.toml" "$repository/guizo/registry/"
 
 # The stand-in for the script that builds the compiler. What it builds is the text of the sources,
 # so the stand-in for Bazel can tell which sources a compiler came from.

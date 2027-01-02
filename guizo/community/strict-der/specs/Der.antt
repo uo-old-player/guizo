@@ -1,0 +1,1000 @@
+-- Strict ASN.1 DER recursive AST, depth-bounded decoder, canonical & validating
+-- encoders, and machine-checked bijectivity / semantic & SET-permutation non-malleability theorems.
+-- Supports universal tags (BOOLEAN, INTEGER, BIT STRING, OCTET STRING, NULL, OID, SEQUENCE,
+-- and tag `0x31` under ITU-T X.690 §11.6 `SET OF` ascending octet-string order; schema-dependent
+-- X.690 §10.3 `SET` tag-order sorting ignoring the P/C bit is out of scope for schema-free DER)
+-- plus single-byte context-specific tags (`[0]..[30]` primitive `0x80..=0x9E` and constructed `0xA0..=0xBE`).
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.strict_der.specs.Length use MAX_DER_LEN
+from Rattle.strict_der.specs.Oid use
+    IsCanonicalOid, decode_dotted_oid, is_canonical_oid, oid_canonical,
+    oid_dotted_semantic_injective, oid_roundtrip, parse_oid_content
+from Rattle.strict_der.specs.Parser use
+    IsBytes, Parser, all_of, all_of_consumed, all_of_roundtrip, and_then, and_then_some,
+    eq_of_eqb, if_some, if◌then◌else◌, option_bind_some, option_map, option_map_some_inv, ◌==◌,
+    ◌<?◌, ◌≤?◌
+from Rattle.strict_der.specs.Primitives use
+    IsCanonicalBitString, IsCanonicalInt, SignedInt, bit_string_canonical, bit_string_roundtrip,
+    bit_string_semantic_injective, bool_canonical, bool_roundtrip, encode_bit_string_content,
+    encode_bool_content, encode_null_content, int_canonical, int_roundtrip, int_semantic_injective,
+    is_canonical_bit_string, is_canonical_int, null_canonical, parse_bit_string_content,
+    parse_bool_content, parse_int_content, parse_null_content, to_bits, twos_comp
+from Rattle.strict_der.specs.Tlv use
+    TAG_BIT_STRING, TAG_BOOLEAN, TAG_CONTEXT_CONS_BASE, TAG_CONTEXT_PRIM_BASE, TAG_INTEGER,
+    TAG_NULL, TAG_OCTET_STRING, TAG_OID, TAG_SEQUENCE, TAG_SET, context_cons_single_byte,
+    context_prim_single_byte, encode_tlv, encode_tlv_len_ge_2, is_context_cons_tag,
+    is_context_prim_tag, parse_tlv, parse_tlv_shrinks, tlv_canonical, tlv_roundtrip
+from native.List use length, length-append
+from std.Bool use Bool, So-prop, false, true, ◌&&◌
+from std.List use
+    List, Mem, Perm, [], append-nil, eq-or-mem_of_mem-cons, mem-cons_self, not-mem-nil, ◌++◌, ◌∷◌
+use std.List.Perm as P
+from std.Logic use inl, inr, ◌⊎◌
+use std.Logic.Or
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Hard nesting depth cap enforced by the static contract in `src/der.rt`
+-- (`requires { max_depth ≤ twin.MAX_DER_DEPTH }`). Spec theorems below hold for all `depth : ℕ`.
+abbrev pub MAX_DER_DEPTH : ℕ
+MAX_DER_DEPTH = 64
+
+-- ---- Byte-string lexicographic order & ITU-T X.690 §11.6 zero-padded comparison
+
+abbrev pub bytes_le : List ℕ → List ℕ → Bool
+bytes_le [] _ = true
+bytes_le (_ ∷ _) [] = false
+bytes_le (a ∷ at_) (b ∷ bs) = if a <? b then true else if b <? a then false else bytes_le at_ bs
+
+abbrev pub bytes_le_zpad : List ℕ → List ℕ → Bool
+bytes_le_zpad [] _ = true
+bytes_le_zpad (a ∷ at_) [] = if a == 0 then bytes_le_zpad at_ [] else false
+bytes_le_zpad (a ∷ at_) (b ∷ bs) =
+    if a <? b then true else if b <? a then false else bytes_le_zpad at_ bs
+
+pub bytes_le_refl : (xs : List ℕ) → bytes_le xs xs ≡ true
+bytes_le_refl [] = refl
+bytes_le_refl (x ∷ xs) =
+    let nl : (x <? x) ≡ false = grind in rw nl (bytes_le_refl xs)
+
+pub bytes_le_antisymm : (xs ys : List ℕ) → bytes_le xs ys ≡ true → bytes_le ys xs ≡ true → xs ≡ ys
+bytes_le_antisymm [] [] _ _ = refl
+bytes_le_antisymm [] (_ ∷ _) _ h2 = absurd (grind_qf only (h2))
+bytes_le_antisymm (_ ∷ _) [] h1 _ = absurd (grind_qf only (h1))
+bytes_le_antisymm (a ∷ at_) (b ∷ bs) h1 h2 =
+    let eq_ab : a ≡ b = grind (h1, h2) in
+    let n1 : (a <? b) ≡ false = grind (eq_ab) in
+    let n2 : (b <? a) ≡ false = grind (eq_ab) in
+    rw (eq_ab, bytes_le_antisymm at_ bs (rw (n1, n2) at h1) (rw (n2, n1) at h2)) refl
+
+pub bytes_le_trans : (xs ys zs : List ℕ) → bytes_le xs ys ≡ true → bytes_le ys zs ≡ true → bytes_le xs zs ≡ true
+bytes_le_trans [] _ _ _ _ = refl
+bytes_le_trans (_ ∷ _) [] _ h1 _ = absurd (grind_qf only (h1))
+bytes_le_trans (_ ∷ _) (_ ∷ _) [] _ h2 = absurd (grind_qf only (h2))
+bytes_le_trans (a ∷ at_) (b ∷ bs) (c ∷ cs) h1 h2 =
+    elim (a <? c) as (λ k. (a <? c) ≡ k → (if k then true else if c <? a then false else bytes_le at_ cs) ≡ true) [
+      | true ↦ λ _. refl
+      | false ↦ λ nac.
+          let ab : a ≤ b = grind only (h1) in
+          let bc : b ≤ c = grind only (h2) in
+          let ca : c ≤ a = grind only (nac) in
+          let eq_ab : a ≡ b = omega (ab, bc, ca) in
+          let eq_bc : b ≡ c = omega (ab, bc, ca) in
+          let nca : (c <? a) ≡ false = grind (eq_ab, eq_bc) in
+          let nab : (a <? b) ≡ false = grind (eq_ab) in
+          let nba : (b <? a) ≡ false = grind (eq_ab) in
+          let nbc : (b <? c) ≡ false = grind (eq_bc) in
+          let ncb : (c <? b) ≡ false = grind (eq_bc) in
+          rw nca (bytes_le_trans at_ bs cs (rw (nab, nba) at h1) (rw (nbc, ncb) at h2))
+    ] refl
+
+-- Whenever neither byte list is a strict prefix of the other (as holds for all self-delimiting
+-- DER encodings), `bytes_le` is identical to ITU-T X.690 §11.6 trailing-0-padded comparison.
+bytes_le_eq_zpad_of_no_prefix : (xs ys : List ℕ)
+    → ((tl : List ℕ) → ¬ (xs ≡ ys ++ tl) ⊎ (tl ≡ []))
+    → bytes_le xs ys ≡ bytes_le_zpad xs ys
+bytes_le_eq_zpad_of_no_prefix [] _ _ = refl
+bytes_le_eq_zpad_of_no_prefix (a ∷ at_) [] hnp =
+    elim (hnp (a ∷ at_)) [
+      | inl neq ↦ absurd (neq refl)
+      | inr emp ↦ absurd (grind_qf only (emp))
+    ]
+bytes_le_eq_zpad_of_no_prefix (a ∷ at_) (b ∷ bs) hnp =
+    elim (a <? b) as (λ k. (a <? b) ≡ k
+        → (if k then true else if b <? a then false else bytes_le at_ bs)
+          ≡ (if k then true else if b <? a then false else bytes_le_zpad at_ bs)) [
+      | true ↦ λ _. refl
+      | false ↦ λ nab.
+          elim (b <? a) as (λ j. (b <? a) ≡ j
+              → (if j then false else bytes_le at_ bs) ≡ (if j then false else bytes_le_zpad at_ bs)) [
+            | true ↦ λ _. refl
+            | false ↦ λ nba.
+                let ab : a ≡ b = grind (nab, nba) in
+                bytes_le_eq_zpad_of_no_prefix at_ bs (λ tl.
+                  elim (hnp tl) [
+                    | inl neq ↦ inl (λ eq. neq (ap (λ x. x ∷ at_) ab ∙ ap (λ r. b ∷ r) eq))
+                    | inr emp ↦ inr emp
+                  ])
+          ] refl
+    ] refl
+
+-- ---- DER AST
+
+mutual
+  pub data DerValue : Type 0 where
+    der_bool : Bool → DerValue
+    der_int : List ℕ → DerValue
+    der_bit_string : ℕ → List ℕ → DerValue
+    der_octet_string : List ℕ → DerValue
+    der_null : DerValue
+    der_oid : List ℕ → DerValue
+    der_seq : DerList → DerValue
+    der_set : DerList → DerValue
+    der_context_prim : ℕ → List ℕ → DerValue
+    der_context_cons : ℕ → DerList → DerValue
+
+  pub data DerList : Type 0 where
+    dnil : DerList
+    dcons : DerValue → DerList → DerList
+
+abbrev pub to_der_list : List DerValue → DerList
+to_der_list [] = dnil
+to_der_list (v ∷ vs) = dcons v (to_der_list vs)
+
+abbrev pub from_der_list : DerList → List DerValue
+from_der_list dnil = []
+from_der_list (dcons v vs) = v ∷ from_der_list vs
+
+pub from_to_der_list : (xs : List DerValue) → from_der_list (to_der_list xs) ≡ xs
+from_to_der_list [] = refl
+from_to_der_list (v ∷ vs) = ap (λ tl. v ∷ tl) (from_to_der_list vs)
+
+abbrev pub dappend : DerList → DerList → DerList
+dappend dnil ys = ys
+dappend (dcons x xs) ys = dcons x (dappend xs ys)
+
+pub dappend_nil : (xs : DerList) → dappend xs dnil ≡ xs
+dappend_nil dnil = refl
+dappend_nil (dcons x xs) = ap (dcons x) (dappend_nil xs)
+
+pub dappend_assoc : (xs ys zs : DerList) → dappend (dappend xs ys) zs ≡ dappend xs (dappend ys zs)
+dappend_assoc dnil _ _ = refl
+dappend_assoc (dcons x xs) ys zs = ap (dcons x) (dappend_assoc xs ys zs)
+
+pub to_der_list_append : (xs ys : List DerValue) → to_der_list (xs ++ ys) ≡ dappend (to_der_list xs) (to_der_list ys)
+to_der_list_append [] _ = refl
+to_der_list_append (x ∷ xs) ys = ap (dcons x) (to_der_list_append xs ys)
+
+-- ---- Canonical & Validating DER Encoders
+
+abbrev mutual
+  pub encode_der : DerValue → List ℕ
+  encode_der (der_bool b) = encode_tlv TAG_BOOLEAN (encode_bool_content b)
+  encode_der (der_int bs) = encode_tlv TAG_INTEGER bs
+  encode_der (der_bit_string u p) = encode_tlv TAG_BIT_STRING (encode_bit_string_content u p)
+  encode_der (der_octet_string bs) = encode_tlv TAG_OCTET_STRING bs
+  encode_der der_null = encode_tlv TAG_NULL encode_null_content
+  encode_der (der_oid bs) = encode_tlv TAG_OID bs
+  encode_der (der_seq items) = encode_tlv TAG_SEQUENCE (encode_der_list items)
+  encode_der (der_set items) = encode_tlv TAG_SET (encode_der_list items)
+  encode_der (der_context_prim n bs) = encode_tlv (TAG_CONTEXT_PRIM_BASE + n) bs
+  encode_der (der_context_cons n items) = encode_tlv (TAG_CONTEXT_CONS_BASE + n) (encode_der_list items)
+
+  pub encode_der_list : DerList → List ℕ
+  encode_der_list dnil = []
+  encode_der_list (dcons v vs) = encode_der v ++ encode_der_list vs
+
+-- X.690 §11.6 canonical ascending byte-order predicate for `SET` elements.
+abbrev pub is_sorted_der_from : Option (List ℕ) → DerList → Bool
+is_sorted_der_from _ dnil = true
+is_sorted_der_from none (dcons v vs) = is_sorted_der_from (some (encode_der v)) vs
+is_sorted_der_from (some prev) (dcons v vs) =
+    bytes_le prev (encode_der v) && is_sorted_der_from (some (encode_der v)) vs
+
+abbrev pub is_sorted_der : DerList → Bool
+is_sorted_der = is_sorted_der_from none
+
+abbrev mutual
+  pub ValidDer : ℕ → DerValue → Type 0
+  ValidDer _ (der_bool _) = Unit {0}
+  ValidDer _ (der_int bs) = IsCanonicalInt bs × (length bs < MAX_DER_LEN)
+  ValidDer _ (der_bit_string u p) = IsCanonicalBitString u p × (suc (length p) < MAX_DER_LEN)
+  ValidDer _ (der_octet_string bs) = IsBytes bs × (length bs < MAX_DER_LEN)
+  ValidDer _ der_null = Unit {0}
+  ValidDer _ (der_oid bs) = IsCanonicalOid bs × (length bs < MAX_DER_LEN)
+  ValidDer zero (der_seq _) = ⊥
+  ValidDer (suc d) (der_seq items) = ValidDerList d items × (length (encode_der_list items) < MAX_DER_LEN)
+  ValidDer zero (der_set _) = ⊥
+  ValidDer (suc d) (der_set items) =
+      ValidDerList d items × (is_sorted_der items ≡ true) × (length (encode_der_list items) < MAX_DER_LEN)
+  ValidDer _ (der_context_prim n bs) = (n < 31) × IsBytes bs × (length bs < MAX_DER_LEN)
+  ValidDer zero (der_context_cons _ _) = ⊥
+  ValidDer (suc d) (der_context_cons n items) =
+      (n < 31) × ValidDerList d items × (length (encode_der_list items) < MAX_DER_LEN)
+
+  pub ValidDerList : ℕ → DerList → Type 0
+  ValidDerList _ dnil = Unit {0}
+  ValidDerList d (dcons v vs) = ValidDer d v × ValidDerList d vs
+
+abbrev mutual
+  pub try_encode_der : ℕ → DerValue → Option (List ℕ)
+  try_encode_der _ (der_bool b) = some (encode_tlv TAG_BOOLEAN (encode_bool_content b))
+  try_encode_der _ (der_int bs) =
+      if is_canonical_int bs && (length bs <? MAX_DER_LEN) then some (encode_tlv TAG_INTEGER bs) else none
+  try_encode_der _ (der_bit_string u p) =
+      if is_canonical_bit_string u p && (suc (length p) <? MAX_DER_LEN) then
+        some (encode_tlv TAG_BIT_STRING (encode_bit_string_content u p))
+      else none
+  try_encode_der _ (der_octet_string bs) =
+      if length bs <? MAX_DER_LEN then some (encode_tlv TAG_OCTET_STRING bs) else none
+  try_encode_der _ der_null = some (encode_tlv TAG_NULL encode_null_content)
+  try_encode_der _ (der_oid bs) =
+      if is_canonical_oid bs && (length bs <? MAX_DER_LEN) then some (encode_tlv TAG_OID bs) else none
+  try_encode_der zero (der_seq _) = none
+  try_encode_der (suc d) (der_seq items) =
+      elim (try_encode_der_list d items) [
+        | none ↦ none
+        | some body ↦ if length body <? MAX_DER_LEN then some (encode_tlv TAG_SEQUENCE body) else none
+      ]
+  try_encode_der zero (der_set _) = none
+  try_encode_der (suc d) (der_set items) =
+      elim (try_encode_der_set d none items) [
+        | none ↦ none
+        | some body ↦ if length body <? MAX_DER_LEN then some (encode_tlv TAG_SET body) else none
+      ]
+  try_encode_der _ (der_context_prim n bs) =
+      if (n <? 31) && (length bs <? MAX_DER_LEN) then some (encode_tlv (TAG_CONTEXT_PRIM_BASE + n) bs) else none
+  try_encode_der zero (der_context_cons _ _) = none
+  try_encode_der (suc d) (der_context_cons n items) =
+      if n <? 31 then
+        elim (try_encode_der_list d items) [
+          | none ↦ none
+          | some body ↦
+              if length body <? MAX_DER_LEN then some (encode_tlv (TAG_CONTEXT_CONS_BASE + n) body) else none
+        ]
+      else none
+
+  pub try_encode_der_list : ℕ → DerList → Option (List ℕ)
+  try_encode_der_list _ dnil = some []
+  try_encode_der_list d (dcons v vs) =
+      elim (try_encode_der d v) [
+        | none ↦ none
+        | some enc_v ↦ option_map (λ enc_vs. enc_v ++ enc_vs) (try_encode_der_list d vs)
+      ]
+
+  pub try_encode_der_set : ℕ → Option (List ℕ) → DerList → Option (List ℕ)
+  try_encode_der_set _ _ dnil = some []
+  try_encode_der_set d prev (dcons v vs) =
+      elim (try_encode_der d v) [
+        | none ↦ none
+        | some enc_v ↦
+            if elim prev [ none ↦ true | some p ↦ bytes_le p enc_v ] then
+              option_map (λ enc_vs. enc_v ++ enc_vs) (try_encode_der_set d (some enc_v) vs)
+            else none
+      ]
+
+abbrev mutual
+  pub DerBytes : DerValue → Type 0
+  DerBytes (der_bool _) = Unit {0}
+  DerBytes (der_int bs) = IsBytes bs
+  DerBytes (der_bit_string _ p) = IsBytes p
+  DerBytes (der_octet_string bs) = IsBytes bs
+  DerBytes der_null = Unit {0}
+  DerBytes (der_oid bs) = IsBytes bs
+  DerBytes (der_seq items) = DerBytesList items
+  DerBytes (der_set items) = DerBytesList items
+  DerBytes (der_context_prim _ bs) = IsBytes bs
+  DerBytes (der_context_cons _ items) = DerBytesList items
+
+  pub DerBytesList : DerList → Type 0
+  DerBytesList dnil = Unit {0}
+  DerBytesList (dcons v vs) = DerBytes v × DerBytesList vs
+
+mutual
+  pub try_encode_der_sound : (d : ℕ) (v : DerValue) (wire : List ℕ)
+      → DerBytes v → try_encode_der d v ≡ some wire → ValidDer d v × (wire ≡ encode_der v)
+  try_encode_der_sound _ (der_bool _) _ _ h = (tt, sym (grind_qf only (h)))
+  try_encode_der_sound _ (der_int _) _ hb h = (((hb, grind only (h)), grind only (h)), sym (grind only (h)))
+  try_encode_der_sound _ (der_bit_string _ _) _ hb h =
+      (((grind only (h), hb, grind only (h)), grind only (h)), sym (grind only (h)))
+  try_encode_der_sound _ (der_octet_string _) _ hb h = ((hb, grind only (h)), sym (grind only (h)))
+  try_encode_der_sound _ der_null _ _ h = (tt, sym (grind_qf only (h)))
+  try_encode_der_sound _ (der_oid _) _ hb h = (((hb, grind only (h)), grind only (h)), sym (grind only (h)))
+  try_encode_der_sound zero (der_seq _) _ _ h = absurd (grind_qf only (h))
+  try_encode_der_sound (suc d) (der_seq items) wire hb h =
+      let p = option_bind_some (try_encode_der_list d items) _ wire h in
+      let q = if_some (length p.0 <? MAX_DER_LEN) _ wire p.2 in
+      let s = try_encode_der_list_sound d items hb p.0 p.1 in
+      ((s.0, rw (sym s.1) (grind only (q.0))), sym (grind_qf only (q.1)) ∙ ap (encode_tlv TAG_SEQUENCE) s.1)
+  try_encode_der_sound zero (der_set _) _ _ h = absurd (grind_qf only (h))
+  try_encode_der_sound (suc d) (der_set items) wire hb h =
+      let p = option_bind_some (try_encode_der_set d none items) _ wire h in
+      let q = if_some (length p.0 <? MAX_DER_LEN) _ wire p.2 in
+      let s = try_encode_der_set_sound d none items hb p.0 p.1 in
+      ((s.0, s.1, rw (sym s.2) (grind only (q.0))), sym (grind_qf only (q.1)) ∙ ap (encode_tlv TAG_SET) s.2)
+  try_encode_der_sound _ (der_context_prim _ _) _ hb h =
+      ((grind only (h), hb, grind only (h)), sym (grind only (h)))
+  try_encode_der_sound zero (der_context_cons _ _) _ _ h = absurd (grind_qf only (h))
+  try_encode_der_sound (suc d) (der_context_cons n items) wire hb h =
+      let hn = if_some (n <? 31) _ wire h in
+      let p = option_bind_some (try_encode_der_list d items) _ wire hn.1 in
+      let q = if_some (length p.0 <? MAX_DER_LEN) _ wire p.2 in
+      let s = try_encode_der_list_sound d items hb p.0 p.1 in
+      ((grind only (hn.0), s.0, rw (sym s.1) (grind only (q.0))),
+       sym (grind_qf only (q.1)) ∙ ap (encode_tlv (TAG_CONTEXT_CONS_BASE + n)) s.1)
+
+  pub try_encode_der_list_sound : (d : ℕ) (xs : DerList) → DerBytesList xs
+      → (body : List ℕ) → try_encode_der_list d xs ≡ some body
+      → ValidDerList d xs × (body ≡ encode_der_list xs)
+  try_encode_der_list_sound _ dnil _ _ h = (tt, sym (grind_qf only (h)))
+  try_encode_der_list_sound d (dcons v vs) hb body h =
+      let p = option_bind_some (try_encode_der d v) _ body h in
+      let q = option_map_some_inv (λ enc_vs. p.0 ++ enc_vs) (try_encode_der_list d vs) body p.2 in
+      let sv = try_encode_der_sound d v p.0 hb.0 p.1 in
+      let svs = try_encode_der_list_sound d vs hb.1 q.0 q.1 in
+      ((sv.0, svs.0), sym q.2 ∙ ap (λ x. x ++ q.0) sv.1 ∙ ap (λ y. encode_der v ++ y) svs.1)
+
+  pub try_encode_der_set_sound : (d : ℕ) (prev : Option (List ℕ)) (xs : DerList) → DerBytesList xs
+      → (body : List ℕ) → try_encode_der_set d prev xs ≡ some body
+      → ValidDerList d xs × (is_sorted_der_from prev xs ≡ true) × (body ≡ encode_der_list xs)
+  try_encode_der_set_sound _ _ dnil _ _ h = (tt, refl, sym (grind_qf only (h)))
+  try_encode_der_set_sound d prev (dcons v vs) hb body h =
+      let p = option_bind_some (try_encode_der d v) _ body h in
+      let g = if_some (elim prev [ none ↦ true | some pr ↦ bytes_le pr p.0 ]) _ body p.2 in
+      let q = option_map_some_inv (λ enc_vs. p.0 ++ enc_vs) (try_encode_der_set d (some p.0) vs) body g.1 in
+      let sv = try_encode_der_sound d v p.0 hb.0 p.1 in
+      let svs = try_encode_der_set_sound d (some p.0) vs hb.1 q.0 q.1 in
+      let hsort_tail : is_sorted_der_from (some (encode_der v)) vs ≡ true =
+        subst (λ e. is_sorted_der_from (some e) vs ≡ true) sv.1 svs.1 in
+      let hsort : is_sorted_der_from prev (dcons v vs) ≡ true =
+        elim prev as (λ pr. (elim pr [ none ↦ true | some x ↦ bytes_le x p.0 ] ≡ true)
+            → is_sorted_der_from pr (dcons v vs) ≡ true) [
+          | none ↦ λ _. hsort_tail
+          | some x ↦ λ hle.
+              let hle' : bytes_le x (encode_der v) ≡ true = subst (λ e. bytes_le x e ≡ true) sv.1 hle in
+              rw (hle', hsort_tail) refl
+        ] g.0 in
+      ((sv.0, svs.0), hsort, sym q.2 ∙ ap (λ x. x ++ q.0) sv.1 ∙ ap (λ y. encode_der v ++ y) svs.2)
+
+mutual
+  pub try_encode_der_complete : (d : ℕ) (v : DerValue) → ValidDer d v → try_encode_der d v ≡ some (encode_der v)
+  try_encode_der_complete _ (der_bool _) _ = refl
+  try_encode_der_complete _ (der_int _) hv = grind (hv.0.1, hv.1)
+  try_encode_der_complete _ (der_bit_string _ _) hv = grind (hv.0.0, hv.0.2, hv.1)
+  try_encode_der_complete _ (der_octet_string _) hv = grind (hv.1)
+  try_encode_der_complete _ der_null _ = refl
+  try_encode_der_complete _ (der_oid _) hv = grind (hv.0.1, hv.1)
+  try_encode_der_complete zero (der_seq _) hv = absurd hv
+  try_encode_der_complete (suc d) (der_seq items) hv =
+      rw (try_encode_der_list_complete d items hv.0) (grind (hv.1))
+  try_encode_der_complete zero (der_set _) hv = absurd hv
+  try_encode_der_complete (suc d) (der_set items) hv =
+      rw (try_encode_der_set_complete d none items hv.0 hv.1) (grind (hv.2))
+  try_encode_der_complete _ (der_context_prim _ _) hv = grind (hv.0, hv.2)
+  try_encode_der_complete zero (der_context_cons _ _) hv = absurd hv
+  try_encode_der_complete (suc d) (der_context_cons _ items) hv =
+      rw (try_encode_der_list_complete d items hv.1) (grind (hv.0, hv.2))
+
+  pub try_encode_der_list_complete : (d : ℕ) (xs : DerList) → ValidDerList d xs
+      → try_encode_der_list d xs ≡ some (encode_der_list xs)
+  try_encode_der_list_complete _ dnil _ = refl
+  try_encode_der_list_complete d (dcons v vs) hv =
+      rw (try_encode_der_complete d v hv.0, try_encode_der_list_complete d vs hv.1) refl
+
+  pub try_encode_der_set_complete : (d : ℕ) (prev : Option (List ℕ)) (xs : DerList)
+      → ValidDerList d xs → is_sorted_der_from prev xs ≡ true
+      → try_encode_der_set d prev xs ≡ some (encode_der_list xs)
+  try_encode_der_set_complete _ _ dnil _ _ = refl
+  try_encode_der_set_complete d none (dcons v vs) hv hs =
+      rw (try_encode_der_complete d v hv.0, try_encode_der_set_complete d (some (encode_der v)) vs hv.1 hs) refl
+  try_encode_der_set_complete d (some p) (dcons v vs) hv hs =
+      let hle : bytes_le p (encode_der v) ≡ true = grind only (hs) in
+      let hst : is_sorted_der_from (some (encode_der v)) vs ≡ true = grind only (hs) in
+      rw (try_encode_der_complete d v hv.0, hle, try_encode_der_set_complete d (some (encode_der v)) vs hv.1 hst) refl
+
+-- ---- Strict Depth-Bounded DER Decoder
+
+abbrev pub parse_seq_items : Parser DerValue → ℕ → List ℕ → Option DerList
+parse_seq_items _ _ [] = some dnil
+parse_seq_items _ zero (_ ∷ _) = none
+parse_seq_items parse_elem (suc fuel) (b ∷ bs) =
+    and_then {X = DerList} (parse_elem (b ∷ bs)) λ v rest.
+      option_map (dcons v) (parse_seq_items parse_elem fuel rest)
+
+abbrev pub parse_set_of : (List ℕ → Option DerList) → List ℕ → Option DerList
+parse_set_of parse_seq content =
+    elim (parse_seq content) [
+      | none ↦ none
+      | some items ↦ if is_sorted_der items then some items else none
+    ]
+
+abbrev pub parse_der_body : (List ℕ → Option DerList) → ℕ → List ℕ → Option DerValue
+parse_der_body parse_seq tag content =
+    if tag == TAG_BOOLEAN then option_map der_bool (parse_bool_content content)
+    else if tag == TAG_INTEGER then option_map der_int (parse_int_content content)
+    else if tag == TAG_BIT_STRING then option_map (λ p. der_bit_string p.0 p.1) (parse_bit_string_content content)
+    else if tag == TAG_OCTET_STRING then some (der_octet_string content)
+    else if tag == TAG_NULL then option_map (λ _. der_null) (parse_null_content content)
+    else if tag == TAG_OID then option_map der_oid (parse_oid_content content)
+    else if tag == TAG_SEQUENCE then option_map der_seq (parse_seq content)
+    else if tag == TAG_SET then option_map der_set (parse_set_of parse_seq content)
+    else if is_context_prim_tag tag then some (der_context_prim (tag - TAG_CONTEXT_PRIM_BASE) content)
+    else if is_context_cons_tag tag then option_map (der_context_cons (tag - TAG_CONTEXT_CONS_BASE)) (parse_seq content)
+    else none
+
+abbrev pub parse_der_with : (List ℕ → Option DerList) → Parser DerValue
+parse_der_with parse_seq bs =
+    and_then {X = DerValue × List ℕ} (parse_tlv bs) λ tv rem.
+      option_map (λ v. (v, rem)) (parse_der_body parse_seq tv.0 tv.1)
+
+abbrev pub parse_seq_at : ℕ → List ℕ → Option DerList
+parse_seq_at zero _ = none
+parse_seq_at (suc d) content = parse_seq_items (parse_der_with (parse_seq_at d)) (length content) content
+
+abbrev pub parse_der_value : ℕ → Parser DerValue
+parse_der_value d = parse_der_with (parse_seq_at d)
+
+abbrev pub decode_der : ℕ → List ℕ → Option DerValue
+decode_der max_depth = all_of {A = DerValue} (parse_der_value max_depth)
+
+abbrev pub parse_set_from : ℕ → Option (List ℕ) → List ℕ → Option DerList
+parse_set_from d prev bs =
+    elim (parse_seq_items (parse_der_value d) (length bs) bs) [
+      | none ↦ none
+      | some items ↦ if is_sorted_der_from prev items then some items else none
+    ]
+
+pub encode_der_len_ge_2 : (v : DerValue) → 2 ≤ length (encode_der v)
+encode_der_len_ge_2 (der_bool b) = encode_tlv_len_ge_2 TAG_BOOLEAN (encode_bool_content b)
+encode_der_len_ge_2 (der_int bs) = encode_tlv_len_ge_2 TAG_INTEGER bs
+encode_der_len_ge_2 (der_bit_string u p) = encode_tlv_len_ge_2 TAG_BIT_STRING (encode_bit_string_content u p)
+encode_der_len_ge_2 (der_octet_string bs) = encode_tlv_len_ge_2 TAG_OCTET_STRING bs
+encode_der_len_ge_2 der_null = encode_tlv_len_ge_2 TAG_NULL encode_null_content
+encode_der_len_ge_2 (der_oid bs) = encode_tlv_len_ge_2 TAG_OID bs
+encode_der_len_ge_2 (der_seq items) = encode_tlv_len_ge_2 TAG_SEQUENCE (encode_der_list items)
+encode_der_len_ge_2 (der_set items) = encode_tlv_len_ge_2 TAG_SET (encode_der_list items)
+encode_der_len_ge_2 (der_context_prim n bs) = encode_tlv_len_ge_2 (TAG_CONTEXT_PRIM_BASE + n) bs
+encode_der_len_ge_2 (der_context_cons n items) = encode_tlv_len_ge_2 (TAG_CONTEXT_CONS_BASE + n) (encode_der_list items)
+
+-- ---- Bijectivity, Shrinking, & Fuel-Independence Proofs
+
+parse_seq_items_roundtrip : (d : ℕ)
+    → ((v : DerValue) (rest : List ℕ) → ValidDer d v → parse_der_value d (encode_der v ++ rest) ≡ some (v, rest))
+    → (items : DerList) (fuel : ℕ) → ValidDerList d items → length (encode_der_list items) ≤ fuel
+    → parse_seq_items (parse_der_value d) fuel (encode_der_list items) ≡ some items
+parse_seq_items_roundtrip _ _ dnil _ _ _ = refl
+parse_seq_items_roundtrip _ _ (dcons v vs) zero _ hfuel =
+    absurd (omega (encode_der_len_ge_2 v, length-append (encode_der v) (encode_der_list vs), hfuel))
+parse_seq_items_roundtrip d elem_rt (dcons v vs) (suc fuel) hv hfuel =
+    let lge = encode_der_len_ge_2 v in
+    let la = length-append (encode_der v) (encode_der_list vs) in
+    let ih = parse_seq_items_roundtrip d elem_rt vs fuel hv.1 (omega (lge, la, hfuel)) in
+    elim (encode_der v ++ encode_der_list vs)
+      as (λ bs. encode_der v ++ encode_der_list vs ≡ bs → parse_seq_items (parse_der_value d) (suc fuel) bs ≡ some (dcons v vs)) [
+      | [] ↦ λ eq. absurd (omega (lge, la, ap length eq))
+      | b ∷ tl ↦ λ eq. rw (ap (parse_der_value d) (sym eq) ∙ elem_rt v (encode_der_list vs) hv.0, ih) refl
+    ] refl
+
+parse_der_with_roundtrip_prim : (depth : ℕ) (parse_seq : List ℕ → Option DerList) (v : DerValue) (rest : List ℕ)
+    → ValidDer depth v
+    → ((items : DerList) → (v ≡ der_seq items) ⊎ (v ≡ der_set items) ⊎ ((n : ℕ) × (v ≡ der_context_cons n items))
+        → parse_seq (encode_der_list items) ≡ some items)
+    → parse_der_with parse_seq (encode_der v ++ rest) ≡ some (v, rest)
+parse_der_with_roundtrip_prim _ _ (der_bool b) rest _ _ =
+    let len_ok : length (encode_bool_content b) < MAX_DER_LEN =
+      elim b as (λ k. length (encode_bool_content k) < MAX_DER_LEN) [ false ↦ omega | true ↦ omega ] in
+    rw (tlv_roundtrip TAG_BOOLEAN (encode_bool_content b) rest refl len_ok, bool_roundtrip b) refl
+parse_der_with_roundtrip_prim _ _ (der_int bs) rest hv _ =
+    rw (tlv_roundtrip TAG_INTEGER bs rest refl hv.1, int_roundtrip bs hv.0) refl
+parse_der_with_roundtrip_prim _ _ (der_bit_string u p) rest hv _ =
+    rw (tlv_roundtrip TAG_BIT_STRING (encode_bit_string_content u p) rest refl hv.1, bit_string_roundtrip u p hv.0) refl
+parse_der_with_roundtrip_prim _ _ (der_octet_string bs) rest hv _ =
+    rw (tlv_roundtrip TAG_OCTET_STRING bs rest refl hv.1) refl
+parse_der_with_roundtrip_prim _ _ der_null rest _ _ =
+    let len_ok : length encode_null_content < MAX_DER_LEN = omega in
+    rw (tlv_roundtrip TAG_NULL encode_null_content rest refl len_ok) refl
+parse_der_with_roundtrip_prim _ _ (der_oid bs) rest hv _ =
+    rw (tlv_roundtrip TAG_OID bs rest refl hv.1, oid_roundtrip bs hv.0) refl
+parse_der_with_roundtrip_prim zero _ (der_seq _) _ hv _ = absurd hv
+parse_der_with_roundtrip_prim (suc _) parse_seq (der_seq items) rest hv seq_ok =
+    rw (tlv_roundtrip TAG_SEQUENCE (encode_der_list items) rest refl hv.1, seq_ok items (inl refl)) refl
+parse_der_with_roundtrip_prim zero _ (der_set _) _ hv _ = absurd hv
+parse_der_with_roundtrip_prim (suc _) parse_seq (der_set items) rest hv seq_ok =
+    rw (tlv_roundtrip TAG_SET (encode_der_list items) rest refl hv.2, seq_ok items (inr (inl refl)), hv.1) refl
+parse_der_with_roundtrip_prim _ _ (der_context_prim n bs) rest hv _ =
+    let t = TAG_CONTEXT_PRIM_BASE + n in
+    let htl = tlv_roundtrip t bs rest (context_prim_single_byte n hv.0) hv.2 in
+    let sub : t - TAG_CONTEXT_PRIM_BASE ≡ n = omega in
+    rw htl (grind (hv.0, sub))
+parse_der_with_roundtrip_prim zero _ (der_context_cons _ _) _ hv _ = absurd hv
+parse_der_with_roundtrip_prim (suc _) parse_seq (der_context_cons n items) rest hv seq_ok =
+    let t = TAG_CONTEXT_CONS_BASE + n in
+    let htl = tlv_roundtrip t (encode_der_list items) rest (context_cons_single_byte n hv.0) hv.2 in
+    let sub : t - TAG_CONTEXT_CONS_BASE ≡ n = omega in
+    rw (htl, seq_ok items (inr (inr (n, refl)))) (grind (hv.0, sub))
+
+pub parse_der_roundtrip : (depth : ℕ) (v : DerValue) (rest : List ℕ)
+    → ValidDer depth v → parse_der_value depth (encode_der v ++ rest) ≡ some (v, rest)
+parse_der_roundtrip zero v rest hv =
+    parse_der_with_roundtrip_prim zero (parse_seq_at zero) v rest hv (λ _ c.
+      elim c [
+        | inl eq ↦ absurd (rw eq at hv)
+        | inr c2 ↦ elim c2 [ inl eq ↦ absurd (rw eq at hv) | inr p ↦ absurd (rw p.1 at hv) ]
+      ])
+parse_der_roundtrip (suc d) v rest hv =
+    parse_der_with_roundtrip_prim (suc d) (parse_seq_at (suc d)) v rest hv (λ items c.
+      let hvl : ValidDerList d items = elim c [
+        | inl eq ↦ (rw eq at hv).0
+        | inr c2 ↦ elim c2 [ inl eq ↦ (rw eq at hv).0 | inr p ↦ (rw p.1 at hv).1 ]
+      ] in
+      parse_seq_items_roundtrip d (parse_der_roundtrip d) items (length (encode_der_list items)) hvl omega)
+
+pub der_roundtrip : (depth : ℕ) (v : DerValue) → ValidDer depth v → decode_der depth (encode_der v) ≡ some v
+der_roundtrip depth v hv =
+    all_of_roundtrip {A = DerValue} (parse_der_value depth) (encode_der v) v
+      (rw (← append-nil (encode_der v)) (parse_der_roundtrip depth v [] hv))
+
+parse_seq_items_canonical : (d : ℕ)
+    → ((bs : List ℕ) (v : DerValue) (rest : List ℕ) → IsBytes bs
+        → parse_der_value d bs ≡ some (v, rest) → ValidDer d v × (bs ≡ encode_der v ++ rest) × IsBytes rest)
+    → (fuel : ℕ) (bs : List ℕ) (items : DerList) → IsBytes bs
+    → parse_seq_items (parse_der_value d) fuel bs ≡ some items
+    → ValidDerList d items × (encode_der_list items ≡ bs)
+parse_seq_items_canonical _ _ _ [] items _ h = let eq : items ≡ dnil = sym (grind_qf only (h)) in rw eq (tt, refl)
+parse_seq_items_canonical _ _ zero (_ ∷ _) _ _ h = absurd (grind_qf only (h))
+parse_seq_items_canonical d elem_can (suc fuel) (b ∷ bs) items hbs h =
+    let p = and_then_some (parse_der_value d (b ∷ bs)) _ items h in
+    let ec = elem_can (b ∷ bs) p.0 p.1 hbs p.2 in
+    let q = option_map_some_inv (dcons p.0) (parse_seq_items (parse_der_value d) fuel p.1) items p.3 in
+    let ih = parse_seq_items_canonical d elem_can fuel p.1 q.0 ec.2 q.1 in
+    rw (sym q.2) ((ec.0, ih.0), rw ih.1 (sym ec.1))
+
+parse_der_body_canonical : (depth : ℕ) (parse_seq : List ℕ → Option DerList)
+    → ((c : List ℕ) (items : DerList) → IsBytes c → length c < MAX_DER_LEN → parse_seq c ≡ some items
+        → (ValidDer depth (der_seq items) × (is_sorted_der items ≡ true → ValidDer depth (der_set items))
+           × ((n : ℕ) → n < 31 → ValidDer depth (der_context_cons n items)))
+          × (encode_der_list items ≡ c))
+    → (tag : ℕ) (content : List ℕ) (v : DerValue) → IsBytes content → length content < MAX_DER_LEN
+    → parse_der_body parse_seq tag content ≡ some v
+    → ValidDer depth v × (encode_der v ≡ encode_tlv tag content)
+parse_der_body_canonical depth parse_seq seq_can tag content v hc hl h =
+    let R = ValidDer depth v × (encode_der v ≡ encode_tlv tag content) in
+    let mk_tlv : (t : ℕ) (c : List ℕ) → (tag == t) ≡ true → c ≡ content → encode_tlv t c ≡ encode_tlv tag content =
+      λ t c ht ceq. ap (λ x. encode_tlv x c) (sym (eq_of_eqb tag t ht)) ∙ ap (encode_tlv tag) ceq in
+    elim (tag == TAG_BOOLEAN) as (λ k. (tag == TAG_BOOLEAN) ≡ k → R) [
+      | true ↦ λ tb.
+          let m = option_map_some_inv der_bool (parse_bool_content content) v (rw tb at h) in
+          rw (sym m.2) (tt, mk_tlv TAG_BOOLEAN (encode_bool_content m.0) tb (sym (bool_canonical content m.0 m.1)))
+      | false ↦ λ tb. elim (tag == TAG_INTEGER) as (λ k. (tag == TAG_INTEGER) ≡ k → R) [
+      | true ↦ λ ti.
+          let m = option_map_some_inv der_int (parse_int_content content) v (rw (tb, ti) at h) in
+          let ic = int_canonical content m.0 hc m.1 in
+          rw (sym m.2) ((ic.0, subst (λ x. length x < MAX_DER_LEN) ic.1 hl), mk_tlv TAG_INTEGER m.0 ti (sym ic.1))
+      | false ↦ λ ti. elim (tag == TAG_BIT_STRING) as (λ k. (tag == TAG_BIT_STRING) ≡ k → R) [
+      | true ↦ λ tbit.
+          let m = option_map_some_inv (λ q. der_bit_string q.0 q.1) (parse_bit_string_content content) v (rw (tb, ti, tbit) at h) in
+          let bc = bit_string_canonical content m.0.0 m.0.1 hc m.1 in
+          rw (sym m.2) ((bc.0, subst (λ x. length x < MAX_DER_LEN) bc.1 hl), mk_tlv TAG_BIT_STRING (encode_bit_string_content m.0.0 m.0.1) tbit (sym bc.1))
+      | false ↦ λ tbit. elim (tag == TAG_OCTET_STRING) as (λ k. (tag == TAG_OCTET_STRING) ≡ k → R) [
+      | true ↦ λ toct.
+          let ve : der_octet_string content ≡ v = grind_qf only (rw (tb, ti, tbit, toct) at h) in
+          rw (sym ve) ((hc, hl), mk_tlv TAG_OCTET_STRING content toct refl)
+      | false ↦ λ toct. elim (tag == TAG_NULL) as (λ k. (tag == TAG_NULL) ≡ k → R) [
+      | true ↦ λ tnull.
+          let m = option_map_some_inv (λ _. der_null) (parse_null_content content) v (rw (tb, ti, tbit, toct, tnull) at h) in
+          rw (sym m.2) (tt, mk_tlv TAG_NULL encode_null_content tnull (sym (null_canonical content m.1)))
+      | false ↦ λ tnull. elim (tag == TAG_OID) as (λ k. (tag == TAG_OID) ≡ k → R) [
+      | true ↦ λ toid.
+          let m = option_map_some_inv der_oid (parse_oid_content content) v (rw (tb, ti, tbit, toct, tnull, toid) at h) in
+          let oc = oid_canonical content m.0 hc m.1 in
+          rw (sym m.2) ((oc.0, subst (λ x. length x < MAX_DER_LEN) oc.1 hl), mk_tlv TAG_OID m.0 toid (sym oc.1))
+      | false ↦ λ toid. elim (tag == TAG_SEQUENCE) as (λ k. (tag == TAG_SEQUENCE) ≡ k → R) [
+      | true ↦ λ tseq.
+          let m = option_map_some_inv der_seq (parse_seq content) v (rw (tb, ti, tbit, toct, tnull, toid, tseq) at h) in
+          let sc = seq_can content m.0 hc hl m.1 in
+          rw (sym m.2) (sc.0.0, mk_tlv TAG_SEQUENCE (encode_der_list m.0) tseq sc.1)
+      | false ↦ λ tseq. elim (tag == TAG_SET) as (λ k. (tag == TAG_SET) ≡ k → R) [
+      | true ↦ λ tset.
+          let m = option_map_some_inv der_set (parse_set_of parse_seq content) v (rw (tb, ti, tbit, toct, tnull, toid, tseq, tset) at h) in
+          let p = option_bind_some (parse_seq content) _ m.0 m.1 in
+          let gs = if_some (is_sorted_der p.0) _ m.0 p.2 in
+          let ieq : p.0 ≡ m.0 = grind_qf only (gs.1) in
+          let sc = seq_can content m.0 hc hl (p.1 ∙ ap some ieq) in
+          rw (sym m.2) (sc.0.1 (subst (λ x. is_sorted_der x ≡ true) ieq gs.0), mk_tlv TAG_SET (encode_der_list m.0) tset sc.1)
+      | false ↦ λ tset. elim (is_context_prim_tag tag) as (λ k. is_context_prim_tag tag ≡ k → R) [
+      | true ↦ λ tcp.
+          let ve : der_context_prim (tag - TAG_CONTEXT_PRIM_BASE) content ≡ v =
+            grind_qf only (rw (tb, ti, tbit, toct, tnull, toid, tseq, tset, tcp) at h) in
+          let hn : tag - TAG_CONTEXT_PRIM_BASE < 31 = grind only (tcp) in
+          let teq : TAG_CONTEXT_PRIM_BASE + (tag - TAG_CONTEXT_PRIM_BASE) ≡ tag = grind only (tcp) in
+          rw (sym ve) ((hn, hc, hl), ap (λ t. encode_tlv t content) teq)
+      | false ↦ λ tcp. elim (is_context_cons_tag tag) as (λ k. is_context_cons_tag tag ≡ k → R) [
+      | true ↦ λ tcc.
+          let n = tag - TAG_CONTEXT_CONS_BASE in
+          let m = option_map_some_inv (der_context_cons n) (parse_seq content) v
+            (rw (tb, ti, tbit, toct, tnull, toid, tseq, tset, tcp, tcc) at h) in
+          let sc = seq_can content m.0 hc hl m.1 in
+          let hn : n < 31 = grind only (tcc) in
+          let teq : TAG_CONTEXT_CONS_BASE + n ≡ tag = grind only (tcc) in
+          rw (sym m.2) (sc.0.2 n hn, ap (λ t. encode_tlv t (encode_der_list m.0)) teq ∙ ap (encode_tlv tag) sc.1)
+      | false ↦ λ tcc. absurd (grind_qf only (rw (tb, ti, tbit, toct, tnull, toid, tseq, tset, tcp, tcc) at h))
+    ] refl ] refl ] refl ] refl ] refl ] refl ] refl ] refl ] refl ] refl
+
+parse_der_with_canonical : (depth : ℕ) (parse_seq : List ℕ → Option DerList)
+    → ((c : List ℕ) (items : DerList) → IsBytes c → length c < MAX_DER_LEN → parse_seq c ≡ some items
+        → (ValidDer depth (der_seq items) × (is_sorted_der items ≡ true → ValidDer depth (der_set items))
+           × ((n : ℕ) → n < 31 → ValidDer depth (der_context_cons n items)))
+          × (encode_der_list items ≡ c))
+    → (bs : List ℕ) (v : DerValue) (rest : List ℕ) → IsBytes bs → parse_der_with parse_seq bs ≡ some (v, rest)
+    → ValidDer depth v × (bs ≡ encode_der v ++ rest) × IsBytes rest
+parse_der_with_canonical depth parse_seq seq_can bs v rest hbs h =
+    let p = and_then_some (parse_tlv bs) _ (v, rest) h in
+    let tc = tlv_canonical bs p.0.0 p.0.1 p.1 hbs p.2 in
+    let mv = option_map_some_inv (λ x. (x, p.1)) (parse_der_body parse_seq p.0.0 p.0.1) (v, rest) p.3 in
+    let veq : mv.0 ≡ v = grind_qf only (mv.2) in
+    let req : p.1 ≡ rest = grind_qf only (mv.2) in
+    let bc = parse_der_body_canonical depth parse_seq seq_can p.0.0 p.0.1 v tc.1 tc.2 (mv.1 ∙ ap some veq) in
+    (bc.0, tc.3 ∙ ap (λ x. x ++ p.1) (sym bc.1) ∙ ap (λ r. encode_der v ++ r) req, subst IsBytes req tc.4)
+
+pub parse_der_canonical : (depth : ℕ) (bs : List ℕ) (v : DerValue) (rest : List ℕ)
+    → IsBytes bs → parse_der_value depth bs ≡ some (v, rest)
+    → ValidDer depth v × (bs ≡ encode_der v ++ rest) × IsBytes rest
+parse_der_canonical zero bs v rest hbs h =
+    parse_der_with_canonical zero (parse_seq_at zero) (λ _ _ _ _ eq. absurd (grind_qf only (eq))) bs v rest hbs h
+parse_der_canonical (suc d) bs v rest hbs h =
+    parse_der_with_canonical (suc d) (parse_seq_at (suc d))
+      (λ c items hc hl pse.
+        let sc = parse_seq_items_canonical d (parse_der_canonical d) (length c) c items hc pse in
+        let hlen : length (encode_der_list items) < MAX_DER_LEN = subst (λ x. length x < MAX_DER_LEN) (sym sc.1) hl in
+        (((sc.0, hlen), λ hs. (sc.0, hs, hlen), λ _ hn. (hn, sc.0, hlen)), sc.1))
+      bs v rest hbs h
+
+pub der_canonical : (depth : ℕ) (bs : List ℕ) (v : DerValue)
+    → IsBytes bs → decode_der depth bs ≡ some v → ValidDer depth v × (encode_der v ≡ bs)
+der_canonical depth bs v hbs h =
+    let c = parse_der_canonical depth bs v [] hbs (all_of_consumed {A = DerValue} (parse_der_value depth) bs v h) in
+    (c.0, sym (c.1 ∙ append-nil (encode_der v)))
+
+pub der_non_malleable : (d1 d2 : ℕ) (bs1 bs2 : List ℕ) (v : DerValue)
+    → IsBytes bs1 → IsBytes bs2 → decode_der d1 bs1 ≡ some v → decode_der d2 bs2 ≡ some v → bs1 ≡ bs2
+der_non_malleable d1 d2 bs1 bs2 v h1 h2 p1 p2 =
+    sym (der_canonical d1 bs1 v h1 p1).1 ∙ (der_canonical d2 bs2 v h2 p2).1
+
+pub parse_der_with_shrinks : (parse_seq : List ℕ → Option DerList) (bs : List ℕ) (v : DerValue) (rest : List ℕ)
+    → parse_der_with parse_seq bs ≡ some (v, rest) → length rest + 2 ≤ length bs
+parse_der_with_shrinks parse_seq bs v rest h =
+    let p = and_then_some (parse_tlv bs) _ (v, rest) h in
+    let q = option_map_some_inv (λ x. (x, p.1)) (parse_der_body parse_seq p.0.0 p.0.1) (v, rest) p.3 in
+    let req : p.1 ≡ rest = grind_qf only (q.2) in
+    subst (λ r. length r + 2 ≤ length bs) req (parse_tlv_shrinks bs p.0.0 p.0.1 p.1 p.2)
+
+pub parse_der_value_shrinks : (depth : ℕ) (bs : List ℕ) (v : DerValue) (rest : List ℕ)
+    → parse_der_value depth bs ≡ some (v, rest) → length rest + 2 ≤ length bs
+parse_der_value_shrinks d bs v rest h = parse_der_with_shrinks (parse_seq_at d) bs v rest h
+
+pub parse_seq_items_fuel_irrel : (d f1 f2 : ℕ) (bs : List ℕ)
+    → length bs ≤ f1 → length bs ≤ f2
+    → parse_seq_items (parse_der_value d) f1 bs ≡ parse_seq_items (parse_der_value d) f2 bs
+parse_seq_items_fuel_irrel _ _ _ [] _ _ = refl
+parse_seq_items_fuel_irrel _ zero _ (_ ∷ _) h1 _ = absurd omega
+parse_seq_items_fuel_irrel _ (suc _) zero (_ ∷ _) _ h2 = absurd omega
+parse_seq_items_fuel_irrel d (suc f1) (suc f2) (b ∷ bs) h1 h2 =
+    elim (parse_der_value d (b ∷ bs))
+      as (λ r. parse_der_value d (b ∷ bs) ≡ r
+          → and_then {X = DerList} r (λ v rest. option_map (dcons v) (parse_seq_items (parse_der_value d) f1 rest))
+            ≡ and_then {X = DerList} r (λ v rest. option_map (dcons v) (parse_seq_items (parse_der_value d) f2 rest))) [
+      | none ↦ λ _. refl
+      | some (v, rest) ↦ λ peq.
+          let sh = parse_der_value_shrinks d (b ∷ bs) v rest peq in
+          ap (option_map (dcons v)) (parse_seq_items_fuel_irrel d f1 f2 rest (omega (sh, h1)) (omega (sh, h2)))
+    ] refl
+
+-- Streaming step lemma connecting `parse_set_from` to one `parse_der_value` + `bytes_le` check.
+pub parse_set_from_step : (d : ℕ) (prev : Option (List ℕ)) (b : ℕ) (tl : List ℕ) (v : DerValue) (rest : List ℕ)
+    → parse_der_value d (b ∷ tl) ≡ some (v, rest)
+    → parse_set_from d prev (b ∷ tl)
+      ≡ if elim prev [ none ↦ true | some p ↦ bytes_le p (encode_der v) ] then
+          option_map (dcons v) (parse_set_from d (some (encode_der v)) rest)
+        else none
+parse_set_from_step d prev b tl v rest hp =
+    let sh = parse_der_value_shrinks d (b ∷ tl) v rest hp in
+    let irrel = parse_seq_items_fuel_irrel d (length tl) (length rest) rest (omega sh) omega in
+    let step : parse_seq_items (parse_der_value d) (suc (length tl)) (b ∷ tl)
+        ≡ option_map (dcons v) (parse_seq_items (parse_der_value d) (length rest) rest) =
+      rw (hp, irrel) refl in
+    rw step (
+      elim (parse_seq_items (parse_der_value d) (length rest) rest)
+        as (λ r. elim (option_map (dcons v) r) [
+              | none ↦ none
+              | some items ↦ if is_sorted_der_from prev items then some items else none
+            ] ≡ if elim prev [ none ↦ true | some p ↦ bytes_le p (encode_der v) ] then
+                  option_map (dcons v) (elim r [ none ↦ none | some items ↦ if is_sorted_der_from (some (encode_der v)) items then some items else none ])
+                else none) [
+        | none ↦ elim prev as (λ pr. ◌≡◌ {A = Option DerList} none (if elim pr [ none ↦ true | some p ↦ bytes_le p (encode_der v) ] then none else none)) [
+            | none ↦ refl
+            | some p ↦ elim (bytes_le p (encode_der v)) as (λ k. ◌≡◌ {A = Option DerList} none (if k then none else none)) [ true ↦ refl | false ↦ refl ]
+          ]
+        | some xs ↦ elim prev as (λ pr. (if is_sorted_der_from pr (dcons v xs) then some (dcons v xs) else none)
+              ≡ if elim pr [ none ↦ true | some p ↦ bytes_le p (encode_der v) ] then
+                  option_map (dcons v) (if is_sorted_der_from (some (encode_der v)) xs then some xs else none)
+                else none) [
+            | none ↦ elim (is_sorted_der_from (some (encode_der v)) xs)
+                as (λ k. (if k then some (dcons v xs) else none) ≡ option_map (dcons v) (if k then some xs else none)) [
+                | true ↦ refl | false ↦ refl
+              ]
+            | some p ↦ elim (bytes_le p (encode_der v))
+                as (λ j. (if j && is_sorted_der_from (some (encode_der v)) xs then some (dcons v xs) else none)
+                  ≡ if j then option_map (dcons v) (if is_sorted_der_from (some (encode_der v)) xs then some xs else none) else none) [
+                | false ↦ refl
+                | true ↦ elim (is_sorted_der_from (some (encode_der v)) xs)
+                    as (λ k. (if k then some (dcons v xs) else none) ≡ option_map (dcons v) (if k then some xs else none)) [
+                    | true ↦ refl | false ↦ refl
+                  ]
+              ]
+          ]
+      ]
+    )
+
+-- ---- X.690 §11.6 Prefix-Free Equivalence: `bytes_le` ≡ `bytes_le_zpad` on Valid DER
+
+pub der_prefix_free : (d1 d2 : ℕ) (v1 v2 : DerValue) (tl : List ℕ)
+    → ValidDer d1 v1 → ValidDer d2 v2 → encode_der v1 ≡ encode_der v2 ++ tl → tl ≡ []
+der_prefix_free d1 d2 v1 v2 tl hv1 hv2 eq =
+    let p2 = parse_der_roundtrip d2 v2 tl hv2 in
+    let p1 = parse_der_roundtrip d1 v1 [] hv1 in
+    let r2 : parse_der_value d2 (encode_der v1) ≡ some (v2, tl) = ap (parse_der_value d2) eq ∙ p2 in
+    let r1 : parse_der_value d1 (encode_der v1) ≡ some (v1, []) = ap (parse_der_value d1) (sym (append-nil (encode_der v1))) ∙ p1 in
+    -- Both parse the same outer TLV header, so they consume identical prefix lengths.
+    let s1 = and_then_some (parse_tlv (encode_der v1)) _ (v1, []) r1 in
+    let s2 = and_then_some (parse_tlv (encode_der v1)) _ (v2, tl) r2 in
+    let m1 = option_map_some_inv (λ x. (x, s1.1)) _ (v1, []) s1.3 in
+    let m2 = option_map_some_inv (λ x. (x, s2.1)) _ (v2, tl) s2.3 in
+    let same_rem : s1.1 ≡ s2.1 = grind_qf only (sym s1.2 ∙ s2.2) in
+    grind_qf only (m1.2, m2.2, same_rem)
+
+pub der_bytes_le_eq_zpad : (d1 d2 : ℕ) (v1 v2 : DerValue)
+    → ValidDer d1 v1 → ValidDer d2 v2
+    → bytes_le (encode_der v1) (encode_der v2) ≡ bytes_le_zpad (encode_der v1) (encode_der v2)
+der_bytes_le_eq_zpad d1 d2 v1 v2 hv1 hv2 =
+    bytes_le_eq_zpad_of_no_prefix (encode_der v1) (encode_der v2) (λ tl.
+      elim tl as (λ t. ¬ (encode_der v1 ≡ encode_der v2 ++ t) ⊎ (t ≡ [])) [
+        | [] ↦ inr refl
+        | x ∷ xs ↦ inl (λ eq. grind_qf only (der_prefix_free d1 d2 v1 v2 (x ∷ xs) hv1 hv2 eq))
+      ])
+
+-- ---- Full Semantic Meaning, Cross-Depth Semantic Non-Malleability, & SET-Permutation Non-Malleability
+
+mutual
+  pub data DerMeaning : Type 0 where
+    m_bool : Bool → DerMeaning
+    m_int : SignedInt → DerMeaning
+    m_bits : List Bool → DerMeaning
+    m_octets : List ℕ → DerMeaning
+    m_null : DerMeaning
+    m_oid : Option (List ℕ) → DerMeaning
+    m_seq : DerMeaningList → DerMeaning
+    m_set : DerMeaningList → DerMeaning
+    m_context_prim : ℕ → List ℕ → DerMeaning
+    m_context_cons : ℕ → DerMeaningList → DerMeaning
+
+  pub data DerMeaningList : Type 0 where
+    mnil : DerMeaningList
+    mcons : DerMeaning → DerMeaningList → DerMeaningList
+
+abbrev pub meaning_to_list : DerMeaningList → List DerMeaning
+meaning_to_list mnil = []
+meaning_to_list (mcons m ms) = m ∷ meaning_to_list ms
+
+unfoldable mutual
+  pub der_meaning : DerValue → DerMeaning
+  der_meaning (der_bool b) = m_bool b
+  der_meaning (der_int bs) = m_int (twos_comp bs)
+  der_meaning (der_bit_string u p) = m_bits (to_bits u p)
+  der_meaning (der_octet_string bs) = m_octets bs
+  der_meaning der_null = m_null
+  der_meaning (der_oid bs) = m_oid (decode_dotted_oid bs)
+  der_meaning (der_seq items) = m_seq (der_meaning_list items)
+  der_meaning (der_set items) = m_set (der_meaning_list items)
+  der_meaning (der_context_prim n bs) = m_context_prim n bs
+  der_meaning (der_context_cons n items) = m_context_cons n (der_meaning_list items)
+
+  pub der_meaning_list : DerList → DerMeaningList
+  der_meaning_list dnil = mnil
+  der_meaning_list (dcons v vs) = mcons (der_meaning v) (der_meaning_list vs)
+
+mutual
+  unfolding der_meaning der_meaning_list
+  pub der_meaning_inj : (d1 d2 : ℕ) (v1 v2 : DerValue)
+      → ValidDer d1 v1 → ValidDer d2 v2 → der_meaning v1 ≡ der_meaning v2 → v1 ≡ v2
+  der_meaning_inj _ _ (der_bool b1) v2 _ _ eq =
+      elim v2 as (λ y. der_meaning (der_bool b1) ≡ der_meaning y → der_bool b1 ≡ y) [
+        | der_bool _ ↦ λ e. ap der_bool (grind_qf only (e))
+        | _ ↦ λ e. absurd (grind_qf only (e))
+      ] eq
+  der_meaning_inj _ d2 (der_int a) v2 h1 h2 eq =
+      elim v2 as (λ y. ValidDer d2 y → der_meaning (der_int a) ≡ der_meaning y → der_int a ≡ y) [
+        | der_int b ↦ λ hy e. ap der_int (int_semantic_injective a b h1.0 hy.0 (grind_qf only (e)))
+        | _ ↦ λ _ e. absurd (grind_qf only (e))
+      ] h2 eq
+  der_meaning_inj _ d2 (der_bit_string u1 p1) v2 h1 h2 eq =
+      elim v2 as (λ y. ValidDer d2 y → der_meaning (der_bit_string u1 p1) ≡ der_meaning y → der_bit_string u1 p1 ≡ y) [
+        | der_bit_string u2 p2 ↦ λ hy e.
+            let up = bit_string_semantic_injective u1 u2 p1 p2 h1.0 hy.0 (grind_qf only (e)) in
+            rw (up.0, up.1) refl
+        | _ ↦ λ _ e. absurd (grind_qf only (e))
+      ] h2 eq
+  der_meaning_inj _ _ (der_octet_string a) v2 _ _ eq =
+      elim v2 as (λ y. der_meaning (der_octet_string a) ≡ der_meaning y → der_octet_string a ≡ y) [
+        | der_octet_string _ ↦ λ e. ap der_octet_string (grind_qf only (e))
+        | _ ↦ λ e. absurd (grind_qf only (e))
+      ] eq
+  der_meaning_inj _ _ der_null v2 _ _ eq =
+      elim v2 as (λ y. der_meaning der_null ≡ der_meaning y → der_null ≡ y) [
+        | der_null ↦ λ _. refl
+        | _ ↦ λ e. absurd (grind_qf only (e))
+      ] eq
+  der_meaning_inj _ d2 (der_oid a) v2 h1 h2 eq =
+      elim v2 as (λ y. ValidDer d2 y → der_meaning (der_oid a) ≡ der_meaning y → der_oid a ≡ y) [
+        | der_oid b ↦ λ hy e. ap der_oid (oid_dotted_semantic_injective a b h1.0 hy.0 (grind_qf only (e)))
+        | _ ↦ λ _ e. absurd (grind_qf only (e))
+      ] h2 eq
+  der_meaning_inj zero _ (der_seq _) _ h1 _ _ = absurd h1
+  der_meaning_inj (suc _) zero (der_seq _) v2 _ h2 eq =
+      elim v2 as (λ y. ValidDer zero y → der_meaning (der_seq _) ≡ der_meaning y → der_seq _ ≡ y) [
+        | der_seq _ ↦ λ hy _. absurd hy
+        | _ ↦ λ _ e. absurd (grind_qf only (e))
+      ] h2 eq
+  der_meaning_inj (suc d1) (suc d2) (der_seq xs) v2 h1 h2 eq =
+      elim v2 as (λ y. ValidDer (suc d2) y → der_meaning (der_seq xs) ≡ der_meaning y → der_seq xs ≡ y) [
+        | der_seq ys ↦ λ hy e. ap der_seq (der_meaning_list_inj d1 d2 xs ys h1.0 hy.0 (grind_qf only (e)))
+        | _ ↦ λ _ e. absurd (grind_qf only (e))
+      ] h2 eq
+  der_meaning_inj zero _ (der_set _) _ h1 _ _ = absurd h1
+  der_meaning_inj (suc _) zero (der_set _) v2 _ h2 eq =
+      elim v2 as (λ y. ValidDer zero y → der_meaning (der_set _) ≡ der_meaning y → der_set _ ≡ y) [
+        | der_set _ ↦ λ hy _. absurd hy
+        | _ ↦ λ _ e. absurd (grind_qf only (e))
+      ] h2 eq
+  der_meaning_inj (suc d1) (suc d2) (der_set xs) v2 h1 h2 eq =
+      elim v2 as (λ y. ValidDer (suc d2) y → der_meaning (der_set xs) ≡ der_meaning y → der_set xs ≡ y) [
+        | der_set ys ↦ λ hy e. ap der_set (der_meaning_list_inj d1 d2 xs ys h1.0 hy.0 (grind_qf only (e)))
+        | _ ↦ λ _ e. absurd (grind_qf only (e))
+      ] h2 eq
+  der_meaning_inj _ _ (der_context_prim n1 a) v2 _ _ eq =
+      elim v2 as (λ y. der_meaning (der_context_prim n1 a) ≡ der_meaning y → der_context_prim n1 a ≡ y) [
+        | der_context_prim n2 b ↦ λ e.
+            let n_eq : n1 ≡ n2 = grind_qf only (e) in
+            let b_eq : a ≡ b = grind_qf only (e) in
+            rw (n_eq, b_eq) refl
+        | _ ↦ λ e. absurd (grind_qf only (e))
+      ] eq
+  der_meaning_inj zero _ (der_context_cons _ _) _ h1 _ _ = absurd h1
+  der_meaning_inj (suc _) zero (der_context_cons _ _) v2 _ h2 eq =
+      elim v2 as (λ y. ValidDer zero y → der_meaning (der_context_cons _ _) ≡ der_meaning y → der_context_cons _ _ ≡ y) [
+        | der_context_cons _ _ ↦ λ hy _. absurd hy
+        | _ ↦ λ _ e. absurd (grind_qf only (e))
+      ] h2 eq
+  der_meaning_inj (suc d1) (suc d2) (der_context_cons n1 xs) v2 h1 h2 eq =
+      elim v2 as (λ y. ValidDer (suc d2) y → der_meaning (der_context_cons n1 xs) ≡ der_meaning y → der_context_cons n1 xs ≡ y) [
+        | der_context_cons n2 ys ↦ λ hy e.
+            let neq : n1 ≡ n2 = grind_qf only (e) in
+            let xseq = der_meaning_list_inj d1 d2 xs ys h1.1 hy.1 (grind_qf only (e)) in
+            rw (neq, xseq) refl
+        | _ ↦ λ _ e. absurd (grind_qf only (e))
+      ] h2 eq
+
+  pub der_meaning_list_inj : (d1 d2 : ℕ) (xs ys : DerList)
+      → ValidDerList d1 xs → ValidDerList d2 ys → der_meaning_list xs ≡ der_meaning_list ys → xs ≡ ys
+  der_meaning_list_inj _ _ dnil dnil _ _ _ = refl
+  der_meaning_list_inj _ _ dnil (dcons _ _) _ _ eq = absurd (grind_qf only (eq))
+  der_meaning_list_inj _ _ (dcons _ _) dnil _ _ eq = absurd (grind_qf only (eq))
+  der_meaning_list_inj d1 d2 (dcons x xs) (dcons y ys) h1 h2 eq =
+      rw (der_meaning_inj d1 d2 x y h1.0 h2.0 (grind_qf only (eq)),
+          der_meaning_list_inj d1 d2 xs ys h1.1 h2.1 (grind_qf only (eq))) refl
+
+pub der_semantic_non_malleable : (d1 d2 : ℕ) (bs1 bs2 : List ℕ) (v1 v2 : DerValue)
+    → IsBytes bs1 → IsBytes bs2 → decode_der d1 bs1 ≡ some v1 → decode_der d2 bs2 ≡ some v2
+    → der_meaning v1 ≡ der_meaning v2 → bs1 ≡ bs2
+der_semantic_non_malleable d1 d2 bs1 bs2 v1 v2 h1 h2 p1 p2 meq =
+    let c1 = der_canonical d1 bs1 v1 h1 p1 in
+    let c2 = der_canonical d2 bs2 v2 h2 p2 in
+    sym c1.1 ∙ ap encode_der (der_meaning_inj d1 d2 v1 v2 c1.0 c2.0 meq) ∙ c2.1
+
+-- True ITU-T X.690 §11.6 SET-reordering non-malleability: any two canonical DER `SET` encodings
+-- whose element meanings are a permutation of each other have identical wire bytes.
+sorted_le_of_mem_meaning : (d1 d2 : ℕ) (e : List ℕ) (xs : DerList) (y : DerValue)
+    → ValidDerList d1 xs → ValidDer d2 y → is_sorted_der_from (some e) xs ≡ true
+    → Mem (der_meaning y) (meaning_to_list (der_meaning_list xs))
+    → bytes_le e (encode_der y) ≡ true
+unfolding der_meaning_list
+sorted_le_of_mem_meaning _ _ _ dnil _ _ _ _ m = absurd (not-mem-nil m)
+sorted_le_of_mem_meaning d1 d2 e (dcons x xt) y hxs hy hsort m =
+    let he_x : bytes_le e (encode_der x) ≡ true = grind only (hsort) in
+    let hst : is_sorted_der_from (some (encode_der x)) xt ≡ true = grind only (hsort) in
+    Or.elim (So-prop (bytes_le e (encode_der y))) (eq-or-mem_of_mem-cons m)
+      (λ eq. subst (λ z. bytes_le e (encode_der z) ≡ true) (sym (der_meaning_inj d2 d1 y x hy hxs.0 eq)) he_x)
+      (λ m'. bytes_le_trans e (encode_der x) (encode_der y) he_x
+               (sorted_le_of_mem_meaning d1 d2 (encode_der x) xt y hxs.1 hy hst m'))
+
+mutual
+  valid_der_mono : (d1 d2 : ℕ) (v : DerValue) → ValidDer d1 v → d1 ≤ d2 → ValidDer d2 v
+  valid_der_mono _ _ (der_bool _) hv _ = hv
+  valid_der_mono _ _ (der_int _) hv _ = hv
+  valid_der_mono _ _ (der_bit_string _ _) hv _ = hv
+  valid_der_mono _ _ (der_octet_string _) hv _ = hv
+  valid_der_mono _ _ der_null hv _ = hv
+  valid_der_mono _ _ (der_oid _) hv _ = hv
+  valid_der_mono zero _ (der_seq _) hv _ = absurd hv
+  valid_der_mono (suc _) zero (der_seq _) _ hle = absurd omega
+  valid_der_mono (suc d1) (suc d2) (der_seq items) hv hle = (valid_der_list_mono d1 d2 items hv.0 omega, hv.1)
+  valid_der_mono zero _ (der_set _) hv _ = absurd hv
+  valid_der_mono (suc _) zero (der_set _) _ hle = absurd omega
+  valid_der_mono (suc d1) (suc d2) (der_set items) hv hle = (valid_der_list_mono d1 d2 items hv.0 omega, hv.1, hv.2)
+  valid_der_mono _ _ (der_context_prim _ _) hv _ = hv
+  valid_der_mono zero _ (der_context_cons _ _) hv _ = absurd hv
+  valid_der_mono (suc _) zero (der_context_cons _ _) _ hle = absurd omega
+  valid_der_mono (suc d1) (suc d2) (der_context_cons _ items) hv hle = (hv.0, valid_der_list_mono d1 d2 items hv.1 omega, hv.2)
+
+  valid_der_list_mono : (d1 d2 : ℕ) (xs : DerList) → ValidDerList d1 xs → d1 ≤ d2 → ValidDerList d2 xs
+  valid_der_list_mono _ _ dnil _ _ = tt
+  valid_der_list_mono d1 d2 (dcons v vs) hv hle = (valid_der_mono d1 d2 v hv.0 hle, valid_der_list_mono d1 d2 vs hv.1 hle)
+
+pub der_encode_inj : (d1 d2 : ℕ) (v1 v2 : DerValue)
+    → ValidDer d1 v1 → ValidDer d2 v2 → encode_der v1 ≡ encode_der v2 → v1 ≡ v2
+der_encode_inj d1 d2 v1 v2 hv1 hv2 eq =
+    let dm = if d1 ≤? d2 then d2 else d1 in
+    let h1 : d1 ≤ dm = grind in
+    let h2 : d2 ≤ dm = grind in
+    let r1 = der_roundtrip dm v1 (valid_der_mono d1 dm v1 hv1 h1) in
+    let r2 = der_roundtrip dm v2 (valid_der_mono d2 dm v2 hv2 h2) in
+    grind_qf only (sym r1 ∙ ap (decode_der dm) eq ∙ r2)
+
+sorted_perm_eq : (d1 d2 : ℕ) (xs ys : DerList)
+    → ValidDerList d1 xs → ValidDerList d2 ys
+    → is_sorted_der xs ≡ true → is_sorted_der ys ≡ true
+    → Perm (meaning_to_list (der_meaning_list xs)) (meaning_to_list (der_meaning_list ys))
+    → xs ≡ ys
+unfolding der_meaning_list
+sorted_perm_eq _ _ dnil dnil _ _ _ _ _ = refl
+sorted_perm_eq _ _ dnil (dcons _ _) _ _ _ _ hperm = absurd (grind_qf only (P.nil-eq hperm))
+sorted_perm_eq _ _ (dcons _ _) dnil _ _ _ _ hperm = absurd (grind_qf only (P.eq-nil hperm))
+sorted_perm_eq d1 d2 (dcons x xt) (dcons y yt) hxs hys hsx hsy hperm =
+    let my_in_x : Mem (der_meaning y) (der_meaning x ∷ meaning_to_list (der_meaning_list xt)) =
+      (P.mem_iff hperm).1 mem-cons_self in
+    let mx_in_y : Mem (der_meaning x) (der_meaning y ∷ meaning_to_list (der_meaning_list yt)) =
+      (P.mem_iff hperm).0 mem-cons_self in
+    let x_le_y : bytes_le (encode_der x) (encode_der y) ≡ true =
+      Or.elim (So-prop (bytes_le (encode_der x) (encode_der y))) (eq-or-mem_of_mem-cons my_in_x)
+        (λ eq. subst (λ z. bytes_le (encode_der x) (encode_der z) ≡ true) (sym (der_meaning_inj d2 d1 y x hys.0 hxs.0 eq)) (bytes_le_refl (encode_der x)))
+        (λ m'. sorted_le_of_mem_meaning d1 d2 (encode_der x) xt y hxs.1 hys.0 hsx m') in
+    let y_le_x : bytes_le (encode_der y) (encode_der x) ≡ true =
+      Or.elim (So-prop (bytes_le (encode_der y) (encode_der x))) (eq-or-mem_of_mem-cons mx_in_y)
+        (λ eq. subst (λ z. bytes_le (encode_der y) (encode_der z) ≡ true) (sym (der_meaning_inj d1 d2 x y hxs.0 hys.0 eq)) (bytes_le_refl (encode_der y)))
+        (λ m'. sorted_le_of_mem_meaning d2 d1 (encode_der y) yt x hys.1 hxs.0 hsy m') in
+    let xy : x ≡ y = der_encode_inj d1 d2 x y hxs.0 hys.0 (bytes_le_antisymm (encode_der x) (encode_der y) x_le_y y_le_x) in
+    let hperm' : Perm (der_meaning x ∷ meaning_to_list (der_meaning_list xt))
+                      (der_meaning x ∷ meaning_to_list (der_meaning_list yt)) =
+      subst (λ z. Perm (der_meaning x ∷ meaning_to_list (der_meaning_list xt))
+                       (der_meaning z ∷ meaning_to_list (der_meaning_list yt))) (sym xy) hperm in
+    let htl_perm = P.cons_inv hperm' in
+    let hsx_tl : is_sorted_der xt ≡ true = sorted_drop_bound (encode_der x) xt hsx in
+    let hsy_tl : is_sorted_der yt ≡ true = sorted_drop_bound (encode_der y) yt hsy in
+    rw (xy, sorted_perm_eq d1 d2 xt yt hxs.1 hys.1 hsx_tl hsy_tl htl_perm) refl
+  where
+    sorted_drop_bound : (e : List ℕ) (zs : DerList) → is_sorted_der_from (some e) zs ≡ true → is_sorted_der zs ≡ true
+    sorted_drop_bound _ dnil _ = refl
+    sorted_drop_bound _ (dcons _ _) hs = grind only (hs)
+
+pub der_set_permutation_non_malleable : (d1 d2 : ℕ) (bs1 bs2 : List ℕ) (xs ys : DerList)
+    → IsBytes bs1 → IsBytes bs2
+    → decode_der d1 bs1 ≡ some (der_set xs) → decode_der d2 bs2 ≡ some (der_set ys)
+    → Perm (meaning_to_list (der_meaning_list xs)) (meaning_to_list (der_meaning_list ys))
+    → bs1 ≡ bs2
+der_set_permutation_non_malleable zero _ _ _ _ _ h1 _ p1 _ _ = absurd (der_canonical zero _ _ h1 p1).0
+der_set_permutation_non_malleable (suc _) zero _ _ _ _ _ h2 _ p2 _ = absurd (der_canonical zero _ _ h2 p2).0
+der_set_permutation_non_malleable (suc d1) (suc d2) bs1 bs2 xs ys h1 h2 p1 p2 hperm =
+    let c1 = der_canonical (suc d1) bs1 (der_set xs) h1 p1 in
+    let c2 = der_canonical (suc d2) bs2 (der_set ys) h2 p2 in
+    let eq = sorted_perm_eq d1 d2 xs ys c1.0.0 c2.0.0 c1.0.1 c2.0.1 hperm in
+    sym c1.1 ∙ ap (λ zs. encode_der (der_set zs)) eq ∙ c2.1

@@ -1,0 +1,49 @@
+error: this leads back to itself through `app::in_a_tuple`, with a larger type each time, so there is no end to the types that it needs
+  --> endless_types.rs:14:1
+   |
+14 | fn in_a_tuple<T>(left: u32, value: T) {
+   | ^
+
+error: this leads back to itself through `app::there`, with a larger type each time, so there is no end to the types that it needs
+  --> endless_types.rs:24:1
+   |
+24 | fn back<T: Copy>(left: u32, value: T) -> u32 {
+   | ^
+
+error: this leads back to itself through `app::swapped`, with a larger type each time, so there is no end to the types that it needs
+  --> endless_types.rs:28:1
+   |
+28 | fn swapped<A, B>(left: u32, a: A, b: B) {
+   | ^
+
+error: this leads back to itself through `app::in_a_closure`, with a larger type each time, so there is no end to the types that it needs
+  --> endless_types.rs:34:1
+   |
+34 | fn in_a_closure<F: Fn() -> u32>(left: u32, count: F) -> u32 {
+   | ^
+
+error: this leads back to itself through `app::by_reference`, with a larger type each time, so there is no end to the types that it needs
+  --> endless_types.rs:38:1
+   |
+38 | fn by_reference<F: FnMut()>(left: u32, mut step: F) {
+   | ^
+
+error: this leads back to itself through `app::impl-Visit-for-Pair-T::visit`, with a larger type each time, so there is no end to the types that it needs
+  --> endless_types.rs:46:5
+   |
+46 |     fn visit(self, left: u32) -> u32 {
+   |     ^
+
+error: this leads back to itself through `app::printed`, with a larger type each time, so there is no end to the types that it needs
+  --> endless_types.rs:58:1
+   |
+58 | fn printed<T: Debug>(left: u32, value: T) {
+   | ^
+
+error: this leads back to itself through `app::up_to_a_size`, with a larger type each time, so there is no end to the types that it needs
+  --> endless_types.rs:66:1
+   |
+66 | fn up_to_a_size<T: Copy>(value: T) {
+   | ^
+
+found 8 errors

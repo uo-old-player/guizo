@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see guizo/registry/policy/grind-numerals.toml.
 
 //! Products. To the arithmetic a product of unknowns is one more unknown; here it is multiplied out, to a sum of *monomials*
 //! whose factors are sorted by their numbers as terms.
@@ -40,6 +41,8 @@ undone! {
         rewritten: Once<N>,
         pub powers: Stack<N>,
         pub of_powers: Once<(N, N)>,
+        /// powers synthesized by power monotonicity, which do not trigger monotonicity in turn
+        pub pow_brought: Once<N>,
         /// two powers whose exponents were compared, with the depth
         pub held_apart: Once<(N, N, u64)>,
         /// an exponent and the sum that it may be, and how many of these were made cases

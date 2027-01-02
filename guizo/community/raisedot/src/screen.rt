@@ -1,0 +1,273 @@
+//! Frames as text and escape sequences, without what the terminal already shows.
+
+use crate::columns::takes_one_column;
+use crate::{Cell, Frame, Rgb};
+use std::marker::Model;
+
+ghost { from Rattle.core.specs.Numbers.Decimal use of_natural };
+ghost { from Rattle.raisedot.specs.Frames use Grid, cell_at, on_frame };
+ghost { from Rattle.raisedot.specs.Terminal use ArePrinted, Brings, IsLook, IsSame, IsShown, Resets, Stamps, Turns, channels, go, inked, lines, looks, papered, spelled };
+
+/// Remembers what the terminal shows, so that the next frame costs only the bytes of its changes.
+#[derive(Drop)]
+pub struct Screen {
+    shown: Option<Frame>,
+}
+
+impl Model for Screen {
+    ghost Value = { Option Grid };
+    ghost Screen = { λ shown. shown };
+}
+
+impl Screen {
+    /// The text that gives your program a screen of its own and hides the cursor. Send it before the first frame. A terminal
+    /// without an alternate screen (mode 1049) stays on the one it has, and the first frame clears that.
+    pub const ENTER: &str = "\x1b[?1049h\x1b[?25l";
+
+    /// The text that shows the cursor and brings back what the terminal showed before `ENTER`, if it has an alternate screen.
+    /// Send it on every way out. It also works after a frame that was cut off.
+    pub const LEAVE: &str = "\x1b[?2026l\x1b[0m\x1b[?25h\x1b[?1049l";
+
+    /// Nothing is known of the terminal, so the first frame is sent whole.
+    pub fn new() -> Screen
+        ensures { result ≡ None }
+    {
+        Screen { shown: None }
+    }
+
+    /// The text that makes the terminal show `next` from its top left corner on, and nothing if it does so already. Between two
+    /// calls of the same size nothing else may change what the terminal shows; if something may have, call `forget`. Leave out
+    /// frames as you like, but send every text that this returned, or call `forget`.
+    pub fn show(&mut self, next: Frame) -> String
+        ensures { Brings self.old self.new next result }
+        ensures quiet { IsSame self.old next → result ≡ [] }
+        ensures short { length result ≤ 40 + 60 * (next.columns * next.rows) }
+    {
+        let is_known = match &self.shown {
+            Some(shown) => shown.columns() == next.columns() && shown.rows() == next.rows(),
+            None => false,
+        };
+        if is_known && self.shows_all(&next) {
+            self.shown = Some(next);
+            return String::new();
+        }
+
+        let mut pen = Pen::new();
+        pen.out.push_str(BEGIN);
+        if !is_known {
+            pen.out.push_str(CLEAR);
+        }
+        for row in 0..next.rows() {
+            let is_loose = self.is_loose(&next, row);
+            let mut is_in_place = false;
+            for column in 0..next.columns() {
+                let cell = next.at(column, row);
+                if is_known && self.shows(column, row, cell) && !is_loose {
+                    is_in_place = false;
+                    continue;
+                }
+                if !is_in_place {
+                    pen.go(column, row);
+                }
+                pen.cell(cell);
+                // After any other symbol nobody knows where the cursor is.
+                is_in_place = takes_one_column(cell.symbol);
+            }
+        }
+        pen.out.push_str(END);
+        self.shown = Some(next);
+        pen.out
+    }
+
+    /// Makes the next frame go out whole. For a terminal that may show something else by now: another program wrote to it, or
+    /// it was smaller for a moment.
+    pub fn forget(&mut self)
+        ensures { self.new ≡ None }
+    {
+        self.shown = None;
+    }
+
+    fn shows_all(&self, next: &Frame) -> bool
+        ensures { result ≡ true → (column row : ℕ) → on_frame next.now column row ≡ true → IsShown self.now column row (looks (cell_at next.now column row)) }
+        ensures all { IsSame self.now next.now → result ≡ true }
+    {
+        for row in 0..next.rows() {
+            for column in 0..next.columns() {
+                if !self.shows(column, row, next.at(column, row)) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Whether a row that changes had or gets a symbol that may not be one column wide. Such a symbol also changes what stands
+    /// beside it, so the row has to be sent whole.
+    fn is_loose(&self, next: &Frame, row: u16) -> bool {
+        let (mut has_changed, mut has_odd) = (false, false);
+        for column in 0..next.columns() {
+            let cell = next.at(column, row);
+            has_changed = has_changed || !self.shows(column, row, cell);
+            has_odd = has_odd || !takes_one_column(cell.symbol) || !self.had_one_column(column, row);
+        }
+        has_changed && has_odd
+    }
+
+    fn had_one_column(&self, column: u16, row: u16) -> bool {
+        match &self.shown {
+            Some(shown) => takes_one_column(shown.at(column, row).symbol),
+            None => true,
+        }
+    }
+
+    fn shows(&self, column: u16, row: u16, look: Cell) -> bool
+        ensures { result ≡ true → IsShown self.now column row look }
+        ensures back { IsShown self.now column row look → result ≡ true }
+    {
+        match &self.shown {
+            Some(shown) => shown.at(column, row) == look,
+            None => false,
+        }
+    }
+}
+
+/// Between these two the terminal collects changes, and then shows them at once.
+const BEGIN: &str = "\x1b[?2026h";
+const END: &str = "\x1b[0m\x1b[?2026l";
+const CLEAR: &str = "\x1b[0m\x1b[2J";
+
+impl Frame {
+    /// The characters without their colours and a line break after each row, for logs and files.
+    pub fn text(&self) -> String
+        ensures { result ≡ lines self.now self.now.rows }
+    {
+        let mut text = String::new();
+        for row in 0..self.rows() {
+            for column in 0..self.columns() {
+                text.push(self.at(column, row).symbol);
+            }
+            text.push('\n');
+        }
+        text
+    }
+
+    /// The cells as text with colours and a line break after each row, for printing.
+    pub fn render(&self) -> String
+        ensures { ArePrinted self.now self.now.rows result }
+    {
+        let mut pen = Pen::new();
+        for row in 0..self.rows() {
+            for column in 0..self.columns() {
+                pen.cell(self.at(column, row));
+            }
+            pen.reset();
+            pen.out.push('\n');
+        }
+        pen.out
+    }
+}
+
+/// Collects text, and knows what the terminal writes with after it.
+#[derive(Drop)]
+struct Pen {
+    out: String,
+    ink: Option<Rgb>,
+    paper: Option<Rgb>,
+}
+
+impl Pen {
+    /// The terminal has to have no colours set, as after a reset.
+    fn new() -> Pen
+        ensures { (result.out ≡ []) × (result.ink ≡ None) × (result.paper ≡ None) }
+    {
+        Pen { out: String::new(), ink: None, paper: None }
+    }
+
+    fn reset(&mut self)
+        ensures { Resets self.old.out self.new.out self.old.ink self.new.ink self.old.paper self.new.paper }
+    {
+        if self.ink.is_some() || self.paper.is_some() {
+            self.out.push_str("\x1b[0m");
+            self.ink = None;
+            self.paper = None;
+        }
+    }
+
+    fn cell(&mut self, look: Cell)
+        requires { IsLook look }
+        ensures { Stamps look self.old.out self.new.out self.old.ink self.new.ink self.old.paper self.new.paper }
+        ensures short { length self.new.out ≤ length self.old.out + 42 }
+    {
+        self.take_paper(look.paper);
+        if look.symbol != ' ' {
+            self.take_ink(look.ink);
+        }
+        self.out.push(look.symbol);
+    }
+
+    fn take_ink(&mut self, ink: Option<Rgb>)
+        ensures { Turns (inked ink) self.old.ink ink self.old.out self.new.out }
+        ensures left { (self.new.ink ≡ ink) × (self.new.paper ≡ self.old.paper) }
+        ensures short { length self.new.out ≤ length self.old.out + 19 }
+    {
+        if self.ink == ink {
+            return;
+        }
+        match ink {
+            Some(ink) => self.colour("\x1b[38;2;", ink),
+            None => self.out.push_str("\x1b[39m"),
+        }
+        self.ink = ink;
+    }
+
+    fn take_paper(&mut self, paper: Option<Rgb>)
+        ensures { Turns (papered paper) self.old.paper paper self.old.out self.new.out }
+        ensures left { (self.new.paper ≡ paper) × (self.new.ink ≡ self.old.ink) }
+        ensures short { length self.new.out ≤ length self.old.out + 19 }
+    {
+        if self.paper == paper {
+            return;
+        }
+        match paper {
+            Some(paper) => self.colour("\x1b[48;2;", paper),
+            None => self.out.push_str("\x1b[49m"),
+        }
+        self.paper = paper;
+    }
+
+    /// Terminals count from 1.
+    fn go(&mut self, column: u16, row: u16)
+        ensures { (self.new.out ≡ self.old.out ++ spelled (go column row)) × (self.new.ink ≡ self.old.ink) × (self.new.paper ≡ self.old.paper) }
+        ensures short { length self.new.out ≤ length self.old.out + 14 }
+    {
+        self.out.push_str("\x1b[");
+        self.number(row as u32 + 1);
+        self.out.push(';');
+        self.number(column as u32 + 1);
+        self.out.push('H');
+    }
+
+    fn colour(&mut self, selector: &str, colour: Rgb)
+        ensures { (self.new.out ≡ self.old.out ++ (selector.now ++ channels colour)) × (self.new.ink ≡ self.old.ink) × (self.new.paper ≡ self.old.paper) }
+        ensures short { length self.new.out ≤ length self.old.out + length selector.now + 12 }
+    {
+        self.out.push_str(selector);
+        self.number(colour.red as u32);
+        self.out.push(';');
+        self.number(colour.green as u32);
+        self.out.push(';');
+        self.number(colour.blue as u32);
+        self.out.push('m');
+    }
+
+    fn number(&mut self, number: u32)
+        ensures { (self.new.out ≡ self.old.out ++ of_natural number) × (self.new.ink ≡ self.old.ink) × (self.new.paper ≡ self.old.paper) }
+        ensures short { number ≤ 2 ^ 16 → length self.new.out ≤ length self.old.out + 5 }
+        ensures shorter { number < 2 ^ 8 → length self.new.out ≤ length self.old.out + 3 }
+    {
+        if number >= 10 {
+            self.number(number / 10);
+        }
+        self.out.push((b'0' + (number % 10) as u8) as char);
+    }
+}

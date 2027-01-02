@@ -1,0 +1,24 @@
+stable_deref_trait 1.2.1, MIT OR Apache-2.0, https://github.com/storyyeller/stable_deref_trait
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -119,7 +119,7 @@
+ 
+ 
+ */
+-pub unsafe trait StableDeref: Deref {}
++pub unsafe trait StableDeref {}
+ 
+ /**
+ An unsafe marker trait for types where clones deref to the same address. This has all the requirements of StableDeref, and additionally requires that after calling clone(), both the old and new value deref to the same address. For example, Rc and Arc implement CloneStableDeref, but Box and Vec do not.
+@@ -197,6 +197,6 @@
+ #[cfg(feature = "std")]
+ unsafe impl<'a, T: ?Sized> StableDeref for RwLockWriteGuard<'a, T> {}
+ 
+-unsafe impl<'a, T: ?Sized> StableDeref for &'a T {}
+-unsafe impl<'a, T: ?Sized> CloneStableDeref for &'a T {}
+-unsafe impl<'a, T: ?Sized> StableDeref for &'a mut T {}
++unsafe impl<'a, T> StableDeref for &'a T {}
++unsafe impl<'a, T> CloneStableDeref for &'a T {}
++unsafe impl<'a, T> StableDeref for &'a mut T {}

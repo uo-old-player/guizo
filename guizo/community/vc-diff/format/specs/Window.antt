@@ -1,0 +1,103 @@
+from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌-◌, ◌*◌
+from Rattle.format.specs.Reader use Bytes, Parsed, leaving, bind, byte, integer, piece
+from Rattle.format.specs.Instructions use execute, then_ok
+from Rattle.checksum.specs use adler32
+from Rattle.format.types use DecodeError as Error
+from RattleGenerated.Prelude use Err, Ok, Result, Option, Some, None
+from native.Bool use eqb, ltb, leb
+from native.List use drop, length, get_or, take
+from std.Bool use Bool, true, false, cond, ◌&&◌
+from std.List use [], ◌++◌
+
+abbrev pub nonempty : Bytes → Result Bytes Error
+nonempty rest = cond (eqb (length rest) 0) (Err Error.InvalidWindowBounds) (Ok rest)
+
+abbrev pub application : ℕ → Bytes → Result Bytes Error
+application flags rest =
+    cond (eqb flags 0) (nonempty rest)
+      (cond (eqb flags 4)
+         (bind (integer rest) λ n after. bind (piece n after) λ _ tail. nonempty tail)
+         (Err Error.UnsupportedFeature))
+
+abbrev pub header : Bytes → Result Bytes Error
+header input =
+    cond (ltb (length input) 5) (Err Error.Truncated)
+    (cond (eqb (get_or input 0 0) 214 && eqb (get_or input 1 0) 195 && eqb (get_or input 2 0) 196)
+      (cond (eqb (get_or input 3 0) 0)
+        (application (get_or input 4 0) (drop 5 input))
+        (Err Error.UnsupportedVersion))
+      (Err Error.InvalidMagic))
+
+abbrev pub segment : Bytes → Bytes → Bytes → Parsed (Bytes × Bool)
+segment source prior input =
+    bind (byte input) λ indicator after.
+      let checked = ltb 3 indicator in
+      let flag = cond checked (indicator - 4) indicator in
+      cond (ltb 7 indicator) (Err Error.UnsupportedFeature)
+      (cond (eqb flag 3) (Err Error.InvalidWindowBounds)
+      (cond (eqb flag 0) (Ok (([], checked), after))
+        (bind (integer after) λ len more.
+          bind (integer more) λ start rest.
+            let bytes = cond (eqb flag 1) source prior in
+            cond (ltb (length bytes) (start + len)) (Err Error.InvalidWindowBounds)
+                (Ok ((take len (drop start bytes), checked), rest)))))
+
+-- Check capacity only after all three sections have been located.
+abbrev pub fits : Option ℕ → ℕ → ℕ → Bool
+fits None _ _ = true
+fits (Some limit) written count = leb (written + count) limit
+
+-- The optional checksum is in network order. It covers only this window.
+abbrev pub width : Bool → ℕ
+width check = cond check 4 0
+
+abbrev pub word : Bytes → ℕ
+word p = get_or p 0 0 * 16777216 + get_or p 1 0 * 65536 + get_or p 2 0 * 256 + get_or p 3 0
+
+abbrev pub verified : Bool → Bytes → Result Bytes Error → Result Bytes Error
+verified false _ r = r
+verified true payload r = then_ok r λ win.
+    cond (eqb (adler32 win) (word payload)) (Ok win) (Err Error.ChecksumMismatch)
+
+abbrev pub sections : Bool → Option ℕ → ℕ → Bytes → ℕ → Bytes → Result Bytes Error
+sections check limit written source target input =
+    bind (integer input) λ data_len after_data_len.
+    bind (integer after_data_len) λ inst_len after_inst_len.
+    bind (integer after_inst_len) λ addr_len payload.
+    cond (eqb (width check + data_len + inst_len + addr_len) (length payload))
+        (cond (fits limit written target)
+           (let content = drop (width check) payload in
+            let rest = drop data_len content in
+            verified check payload (execute source target (take data_len content) (take inst_len rest) (drop inst_len rest)))
+           (Err Error.OutputTooSmall))
+        (Err Error.InvalidWindowBounds)
+
+abbrev pub delta : Bool → Option ℕ → ℕ → Bytes → Bytes → Result Bytes Error
+delta check limit written source body =
+    bind (integer body) λ target after_target.
+    bind (byte after_target) λ flag rest.
+    cond (eqb flag 0) (sections check limit written source target rest) (Err Error.UnsupportedFeature)
+
+abbrev pub window : Option ℕ → Bytes → Bytes → Bytes → Parsed Bytes
+window limit source prior input =
+    bind (segment source prior input) λ dictionary after_segment.
+    bind (integer after_segment) λ len after_len.
+    bind (piece len after_len) λ body rest.
+    leaving (delta dictionary.1 limit (length prior) dictionary.0 body) rest
+
+abbrev pub windows : ℕ → Option ℕ → Bytes → Bytes → Bytes → Result Bytes Error
+windows zero _ _ out _ = Ok out
+windows (suc fuel) limit source out rest =
+    cond (eqb (length rest) 0) (Ok out)
+        (bind (window limit source out rest) λ win later.
+           windows fuel limit source (out ++ win) later)
+
+abbrev pub decode_with : Bytes → Bytes → Option ℕ → Result Bytes Error
+decode_with source patch limit =
+    then_ok (header patch) λ rest. windows (length rest) limit source [] rest
+
+abbrev pub decode : Bytes → Bytes → Result Bytes Error
+decode source patch = decode_with source patch None
+
+abbrev pub decode_bounded : Bytes → Bytes → ℕ → Result Bytes Error
+decode_bounded source patch cap = decode_with source patch (Some cap)

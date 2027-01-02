@@ -1,0 +1,24 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! Promises as many numbers as it was given, and loses the ones that repeat. Give it an argument to have a repeated number.
+
+#![targets("x86_64-linux")]
+
+/// Puts the numbers in order. There must be as many as before.
+fn put_in_order(numbers: &mut Vec<u64>)
+    ensures keeps_all { specs.SameCount numbers.old numbers.new }
+{
+    numbers.sort_unstable();
+    numbers.dedup();
+}
+
+#[unconfined]
+fn main() {
+    let mut numbers: Vec<u64> = vec![3, 1, 2];
+    if std::env::args().count() > 1 {
+        numbers.push(1);
+    }
+    put_in_order(&mut numbers);
+    println!("{:?}", numbers);
+}

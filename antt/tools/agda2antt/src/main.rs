@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Modified by the Guizo project: correction 42 of guizo/registry/corrections.toml.
+// Modified by the Open Rattle contributors, 2026.
 
 //! agda2antt — translate an Agda library (elaborated, through Agda's reflection) into antt
 //! surface modules. The tool was built for Agda's cubical library. See

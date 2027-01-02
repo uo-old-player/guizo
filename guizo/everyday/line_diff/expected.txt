@@ -1,0 +1,26 @@
+pair 1
+ one
+-two
++2
+ three
++four
+2 kept, 1 removed, 2 added
+pair 2
+ same
+ lines
+2 kept, 0 removed, 0 added
+pair 3
++from nothing
+0 kept, 0 removed, 1 added
+pair 4
+-to nothing
+0 kept, 1 removed, 0 added
+pair 5
+-a
+ b
+-c
+ d
++a
+2 kept, 2 removed, 1 added
+pair 6
+no line `---` between two texts

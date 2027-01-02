@@ -1,0 +1,743 @@
+// SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: bounded the point count taken from a chunk, fixed delta-of-delta values that did not fit their bit width, stopped a bucket start from overflowing, kept series with punctuation in their tags apart, and kept a point written out of order in the window of its chunk.
+
+//! `rattle-tsdb`: Columnar Time-Series Engine with Facebook Gorilla (VLDB 2015) delta-of-delta
+//! timestamp + IEEE-754 XOR floating-point bit-stream compression, inverted tag indexing,
+//! and time-bucketed (`first`/`max`/`min`/`last`/`sum`/`avg`) downsampling queries.
+
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::string::String;
+use std::vec::Vec;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TsdbError {
+    CorruptedBitStream,
+    InvalidBucketWidth,
+    UnknownSeries,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DataPoint {
+    pub timestamp_ms: i64,
+    pub value: f64,
+}
+
+// ---------------------------------------------------------------------------
+// 1. Bit-Level MSB Stream Writer & Reader
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Default)]
+struct BitStreamWriter {
+    bytes: Vec<u8>,
+    cur_byte: u8,
+    used_bits: u8,
+}
+
+impl BitStreamWriter {
+    fn write_bit(&mut self, bit: bool) {
+        if bit {
+            self.cur_byte |= 1u8 << (7 - self.used_bits);
+        }
+        self.used_bits += 1;
+        if self.used_bits == 8 {
+            self.bytes.push(self.cur_byte);
+            self.cur_byte = 0;
+            self.used_bits = 0;
+        }
+    }
+
+    fn write_bits(&mut self, val: u64, num_bits: u8) {
+        if num_bits == 0 {
+            return;
+        }
+        let mut rem = num_bits;
+        while rem > 0 {
+            let shift = rem - 1;
+            let bit = ((val >> shift) & 1) != 0;
+            self.write_bit(bit);
+            rem -= 1;
+        }
+    }
+
+    fn write_signed(&mut self, val: i64, num_bits: u8) {
+        if num_bits == 64 {
+            self.write_bits(val as u64, 64);
+        } else {
+            let mask = (1u64 << num_bits) - 1;
+            self.write_bits((val as u64) & mask, num_bits);
+        }
+    }
+
+    fn snapshot_bytes(&self) -> Vec<u8> {
+        let mut out = self.bytes.clone();
+        if self.used_bits > 0 {
+            out.push(self.cur_byte);
+        }
+        out
+    }
+}
+
+struct BitStreamReader<'a> {
+    bytes: &'a [u8],
+    bit_pos: usize,
+}
+
+impl<'a> BitStreamReader<'a> {
+    fn new(bytes: &'a [u8]) -> BitStreamReader<'a> {
+        BitStreamReader { bytes, bit_pos: 0 }
+    }
+
+    fn read_bit(&mut self) -> Result<bool, TsdbError> {
+        let byte_idx = self.bit_pos >> 3;
+        if byte_idx >= self.bytes.len() {
+            return Err(TsdbError::CorruptedBitStream);
+        }
+        let bit_off = 7 - (self.bit_pos & 7);
+        self.bit_pos += 1;
+        Ok(((self.bytes[byte_idx] >> bit_off) & 1) != 0)
+    }
+
+    fn read_bits(&mut self, num_bits: u8) -> Result<u64, TsdbError> {
+        let mut acc = 0u64;
+        let mut i = 0;
+        while i < num_bits {
+            acc = (acc << 1) | (self.read_bit()? as u64);
+            i += 1;
+        }
+        Ok(acc)
+    }
+
+    fn read_signed(&mut self, num_bits: u8) -> Result<i64, TsdbError> {
+        let raw = self.read_bits(num_bits)?;
+        if num_bits == 64 {
+            Ok(raw as i64)
+        } else {
+            let shift = 64 - num_bits;
+            Ok(((raw << shift) as i64) >> shift)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Facebook Gorilla (VLDB 2015) Chunk Encoder & Decoder
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct GorillaChunkEncoder {
+    count: u32,
+    first_ts: i64,
+    prev_ts: i64,
+    prev_delta: i64,
+    prev_val_bits: u64,
+    prev_leading: u8,
+    prev_trailing: u8,
+    bw: BitStreamWriter,
+}
+
+impl Default for GorillaChunkEncoder {
+    fn default() -> GorillaChunkEncoder {
+        GorillaChunkEncoder::new()
+    }
+}
+
+impl GorillaChunkEncoder {
+    pub fn new() -> GorillaChunkEncoder {
+        GorillaChunkEncoder {
+            count: 0,
+            first_ts: 0,
+            prev_ts: 0,
+            prev_delta: 0,
+            prev_val_bits: 0,
+            prev_leading: u8::MAX,
+            prev_trailing: 0,
+            bw: BitStreamWriter::default(),
+        }
+    }
+
+    pub fn count(&self) -> u32 {
+        self.count
+    }
+
+    pub fn first_timestamp_ms(&self) -> Option<i64> {
+        if self.count == 0 {
+            None
+        } else {
+            Some(self.first_ts)
+        }
+    }
+
+    pub fn last_timestamp_ms(&self) -> Option<i64> {
+        if self.count == 0 {
+            None
+        } else {
+            Some(self.prev_ts)
+        }
+    }
+
+    pub fn push(&mut self, timestamp_ms: i64, value: f64) {
+        let val_bits = value.to_bits();
+        if self.count == 0 {
+            self.first_ts = timestamp_ms;
+            self.prev_ts = timestamp_ms;
+            self.prev_val_bits = val_bits;
+            self.bw.write_bits(timestamp_ms as u64, 64);
+            self.bw.write_bits(val_bits, 64);
+            self.count = 1;
+            return;
+        }
+
+        let delta = timestamp_ms.wrapping_sub(self.prev_ts);
+        if self.count == 1 {
+            // Second sample stores initial delta directly in signed 32-bit if it fits, else 64-bit
+            if delta >= (i32::MIN as i64) && delta <= (i32::MAX as i64) {
+                self.bw.write_bit(false);
+                self.bw.write_signed(delta, 32);
+            } else {
+                self.bw.write_bit(true);
+                self.bw.write_signed(delta, 64);
+            }
+        } else {
+            let dod = delta.wrapping_sub(self.prev_delta);
+            if dod == 0 {
+                self.bw.write_bit(false);
+            } else if (-64..=63).contains(&dod) {
+                self.bw.write_bits(0b10, 2);
+                self.bw.write_signed(dod, 7);
+            } else if (-256..=255).contains(&dod) {
+                self.bw.write_bits(0b110, 3);
+                self.bw.write_signed(dod, 9);
+            } else if (-2048..=2047).contains(&dod) {
+                self.bw.write_bits(0b1110, 4);
+                self.bw.write_signed(dod, 12);
+            } else {
+                self.bw.write_bits(0b1111, 4);
+                self.bw.write_signed(dod, 64);
+            }
+        }
+        self.prev_ts = timestamp_ms;
+        self.prev_delta = delta;
+
+        // Gorilla XOR float value encoding
+        let xor = val_bits ^ self.prev_val_bits;
+        if xor == 0 {
+            self.bw.write_bit(false);
+        } else {
+            self.bw.write_bit(true);
+            let leading = (xor.leading_zeros() as u8).min(31);
+            let trailing = xor.trailing_zeros() as u8;
+
+            if self.prev_leading != u8::MAX
+                && leading >= self.prev_leading
+                && trailing >= self.prev_trailing
+            {
+                self.bw.write_bit(false);
+                let prev_sig = 64 - self.prev_leading - self.prev_trailing;
+                let meaningful = xor >> self.prev_trailing;
+                self.bw.write_bits(meaningful, prev_sig);
+            } else {
+                self.bw.write_bit(true);
+                let sig_bits = 64 - leading - trailing; // guaranteed in 1..=64
+                self.bw.write_bits(leading as u64, 5);
+                self.bw.write_bits((sig_bits - 1) as u64, 6);
+                let meaningful = xor >> trailing;
+                self.bw.write_bits(meaningful, sig_bits);
+                self.prev_leading = leading;
+                self.prev_trailing = trailing;
+            }
+        }
+        self.prev_val_bits = val_bits;
+        self.count += 1;
+    }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let payload = self.bw.snapshot_bytes();
+        let mut out = Vec::with_capacity(4 + payload.len());
+        out.extend_from_slice(&self.count.to_be_bytes());
+        out.extend_from_slice(&payload);
+        out
+    }
+}
+
+pub fn decode_gorilla_chunk(raw: &[u8]) -> Result<Vec<DataPoint>, TsdbError> {
+    if raw.len() < 4 {
+        return Err(TsdbError::CorruptedBitStream);
+    }
+    let count = u32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]]) as usize;
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+
+    let mut br = BitStreamReader::new(&raw[4..]);
+    // A point takes at least two bits, so a short chunk cannot hold many points.
+    let mut out = Vec::with_capacity(count.min(raw.len() * 4));
+
+    let mut prev_ts = br.read_bits(64)? as i64;
+    let mut prev_val_bits = br.read_bits(64)?;
+    out.push(DataPoint {
+        timestamp_ms: prev_ts,
+        value: f64::from_bits(prev_val_bits),
+    });
+
+    let mut prev_delta = 0i64;
+    let mut prev_leading = u8::MAX;
+    let mut prev_trailing = 0u8;
+
+    let mut idx = 1usize;
+    while idx < count {
+        let delta = if idx == 1 {
+            if !br.read_bit()? {
+                br.read_signed(32)?
+            } else {
+                br.read_signed(64)?
+            }
+        } else if !br.read_bit()? {
+            prev_delta
+        } else if !br.read_bit()? {
+            prev_delta.wrapping_add(br.read_signed(7)?)
+        } else if !br.read_bit()? {
+            prev_delta.wrapping_add(br.read_signed(9)?)
+        } else if !br.read_bit()? {
+            prev_delta.wrapping_add(br.read_signed(12)?)
+        } else {
+            prev_delta.wrapping_add(br.read_signed(64)?)
+        };
+
+        let ts = prev_ts.wrapping_add(delta);
+        prev_ts = ts;
+        prev_delta = delta;
+
+        let val_bits = if !br.read_bit()? {
+            prev_val_bits
+        } else if !br.read_bit()? {
+            if prev_leading == u8::MAX {
+                return Err(TsdbError::CorruptedBitStream);
+            }
+            let sig_bits = 64 - prev_leading - prev_trailing;
+            let meaningful = br.read_bits(sig_bits)?;
+            prev_val_bits ^ (meaningful << prev_trailing)
+        } else {
+            let leading = br.read_bits(5)? as u8;
+            let sig_bits = (br.read_bits(6)? as u8) + 1;
+            if (leading as u16) + (sig_bits as u16) > 64 {
+                return Err(TsdbError::CorruptedBitStream);
+            }
+            let trailing = 64 - leading - sig_bits;
+            let meaningful = br.read_bits(sig_bits)?;
+            prev_leading = leading;
+            prev_trailing = trailing;
+            prev_val_bits ^ (meaningful << trailing)
+        };
+        prev_val_bits = val_bits;
+
+        out.push(DataPoint {
+            timestamp_ms: ts,
+            value: f64::from_bits(val_bits),
+        });
+        idx += 1;
+    }
+
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+// 3. Inverted-Tag Multi-Series Columnar `TsdbEngine` & Downsampling Rollups
+// ---------------------------------------------------------------------------
+
+pub type SeriesId = u64;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RollupBucket {
+    pub bucket_start_ms: i64,
+    pub count: u64,
+    pub first: f64,
+    pub max: f64,
+    pub min: f64,
+    pub last: f64,
+    pub sum: f64,
+}
+
+impl RollupBucket {
+    pub fn avg(&self) -> f64 {
+        if self.count == 0 {
+            0.0
+        } else {
+            self.sum / (self.count as f64)
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct SealedChunk {
+    min_ts: i64,
+    max_ts: i64,
+    compressed: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+struct SeriesStore {
+    #[allow(dead_code)]
+    metric: String,
+    #[allow(dead_code)]
+    tags: Vec<(String, String)>,
+    sealed: Vec<SealedChunk>,
+    active: GorillaChunkEncoder,
+    // The least and the greatest timestamp of `active`: points may come in any order.
+    active_span: (i64, i64),
+}
+
+#[derive(Clone, Debug)]
+pub struct TsdbEngine {
+    chunk_capacity: u32,
+    next_id: SeriesId,
+    series_by_key: BTreeMap<(String, Vec<(String, String)>), SeriesId>,
+    series: BTreeMap<SeriesId, SeriesStore>,
+    by_metric: BTreeMap<String, BTreeSet<SeriesId>>,
+    by_tag: BTreeMap<(String, String), BTreeSet<SeriesId>>,
+}
+
+impl Default for TsdbEngine {
+    fn default() -> TsdbEngine {
+        TsdbEngine::new(256)
+    }
+}
+
+impl TsdbEngine {
+    pub fn new(chunk_capacity: u32) -> TsdbEngine {
+        TsdbEngine {
+            chunk_capacity: chunk_capacity.max(8),
+            next_id: 1,
+            series_by_key: BTreeMap::new(),
+            series: BTreeMap::new(),
+            by_metric: BTreeMap::new(),
+            by_tag: BTreeMap::new(),
+        }
+    }
+
+    pub fn series_count(&self) -> usize {
+        self.series.len()
+    }
+
+    pub fn get_or_create_series(&mut self, metric: &str, tags: &[(&str, &str)]) -> SeriesId {
+        let mut sorted: Vec<(String, String)> = tags
+            .iter()
+            .map(|(k, v)| (String::from(*k), String::from(*v)))
+            .collect();
+        sorted.sort();
+        sorted.dedup_by(|a, b| a.0 == b.0);
+
+        // The parts themselves: a text joined from them can be the same for two series.
+        let key = (String::from(metric), sorted.clone());
+        if let Some(&id) = self.series_by_key.get(&key) {
+            return id;
+        }
+
+        let id = self.next_id;
+        self.next_id += 1;
+        self.series_by_key.insert(key, id);
+        self.by_metric
+            .entry(String::from(metric))
+            .or_default()
+            .insert(id);
+        for (tk, tv) in &sorted {
+            self.by_tag
+                .entry((tk.clone(), tv.clone()))
+                .or_default()
+                .insert(id);
+        }
+        self.series.insert(
+            id,
+            SeriesStore {
+                metric: String::from(metric),
+                tags: sorted,
+                sealed: Vec::new(),
+                active: GorillaChunkEncoder::new(),
+                active_span: (i64::MAX, i64::MIN),
+            },
+        );
+        id
+    }
+
+    pub fn insert(&mut self, metric: &str, tags: &[(&str, &str)], timestamp_ms: i64, value: f64) -> SeriesId {
+        let id = self.get_or_create_series(metric, tags);
+        let cap = self.chunk_capacity;
+        if let Some(store) = self.series.get_mut(&id) {
+            store.active.push(timestamp_ms, value);
+            let (low, high) = store.active_span;
+            store.active_span = (low.min(timestamp_ms), high.max(timestamp_ms));
+            if store.active.count() >= cap {
+                let (min_ts, max_ts) = store.active_span;
+                store.active_span = (i64::MAX, i64::MIN);
+                let compressed = store.active.to_bytes();
+                store.sealed.push(SealedChunk {
+                    min_ts,
+                    max_ts,
+                    compressed,
+                });
+                store.active = GorillaChunkEncoder::new();
+            }
+        }
+        id
+    }
+
+    pub fn match_series(&self, metric: &str, tag_filters: &[(&str, &str)]) -> Vec<SeriesId> {
+        let Some(base) = self.by_metric.get(metric) else {
+            return Vec::new();
+        };
+        let mut current = base.clone();
+        for (tk, tv) in tag_filters {
+            match self.by_tag.get(&(String::from(*tk), String::from(*tv))) {
+                Some(set) => {
+                    current.retain(|id| set.contains(id));
+                }
+                None => return Vec::new(),
+            }
+            if current.is_empty() {
+                break;
+            }
+        }
+        current.into_iter().collect()
+    }
+
+    pub fn query_series_range(
+        &self,
+        series_id: SeriesId,
+        start_ms: i64,
+        end_ms: i64,
+    ) -> Result<Vec<DataPoint>, TsdbError> {
+        let store = self
+            .series
+            .get(&series_id)
+            .ok_or(TsdbError::UnknownSeries)?;
+        let mut out = Vec::new();
+
+        for chunk in &store.sealed {
+            if chunk.max_ts < start_ms || chunk.min_ts > end_ms {
+                continue;
+            }
+            for pt in decode_gorilla_chunk(&chunk.compressed)? {
+                if pt.timestamp_ms >= start_ms && pt.timestamp_ms <= end_ms {
+                    out.push(pt);
+                }
+            }
+        }
+
+        if store.active.count() > 0 {
+            let active_bytes = store.active.to_bytes();
+            for pt in decode_gorilla_chunk(&active_bytes)? {
+                if pt.timestamp_ms >= start_ms && pt.timestamp_ms <= end_ms {
+                    out.push(pt);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Aggregates all matching series across `[start_ms, end_ms]` into fixed `bucket_ms` OHLC/sum/avg rollups.
+    pub fn query_rollup(
+        &self,
+        metric: &str,
+        tag_filters: &[(&str, &str)],
+        start_ms: i64,
+        end_ms: i64,
+        bucket_ms: i64,
+    ) -> Result<Vec<RollupBucket>, TsdbError> {
+        if bucket_ms <= 0 {
+            return Err(TsdbError::InvalidBucketWidth);
+        }
+        let ids = self.match_series(metric, tag_filters);
+        let mut all_points = Vec::new();
+        for id in ids {
+            let mut pts = self.query_series_range(id, start_ms, end_ms)?;
+            all_points.append(&mut pts);
+        }
+        all_points.sort_by_key(|p| p.timestamp_ms);
+
+        let mut buckets: BTreeMap<i64, RollupBucket> = BTreeMap::new();
+        for pt in all_points {
+            let b_start = pt.timestamp_ms.div_euclid(bucket_ms).saturating_mul(bucket_ms);
+            match buckets.get_mut(&b_start) {
+                Some(b) => {
+                    b.count += 1;
+                    if pt.value > b.max {
+                        b.max = pt.value;
+                    }
+                    if pt.value < b.min {
+                        b.min = pt.value;
+                    }
+                    b.last = pt.value;
+                    b.sum += pt.value;
+                }
+                None => {
+                    buckets.insert(
+                        b_start,
+                        RollupBucket {
+                            bucket_start_ms: b_start,
+                            count: 1,
+                            first: pt.value,
+                            max: pt.value,
+                            min: pt.value,
+                            last: pt.value,
+                            sum: pt.value,
+                        },
+                    );
+                }
+            }
+        }
+        Ok(buckets.into_values().collect())
+    }
+
+    /// Total compressed bytes stored across all chunks in the engine.
+    pub fn compressed_bytes_total(&self) -> usize {
+        let mut total = 0usize;
+        for store in self.series.values() {
+            for c in &store.sealed {
+                total += c.compressed.len();
+            }
+            if store.active.count() > 0 {
+                total += store.active.to_bytes().len();
+            }
+        }
+        total
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gorilla_compression_ratio_and_lossless_ieee754_edge_cases() {
+        let mut enc = GorillaChunkEncoder::new();
+        let base_ts = 1_750_000_000_000i64;
+        for i in 0..500 {
+            // Regular 1000ms interval with occasional jitter + slowly drifting price
+            let jitter = if i % 50 == 0 { 12 } else { 0 };
+            let val = 10.25 + ((i / 10) as f64) * 0.01;
+            enc.push(base_ts + i * 1000 + jitter, val);
+        }
+        let wire = enc.to_bytes();
+        // Raw uncompressed 500 * 16 bytes = 8000 bytes; Gorilla compresses < 600 bytes (> 13x!)
+        assert!(wire.len() < 600, "compressed len was {}", wire.len());
+
+        let decoded = decode_gorilla_chunk(&wire).unwrap();
+        assert_eq!(decoded.len(), 500);
+        assert_eq!(decoded[0].timestamp_ms, base_ts + 12);
+        assert_eq!(decoded[0].value, 10.25);
+        assert_eq!(decoded[499].value, 10.25 + 49.0 * 0.01);
+
+        // Extreme IEEE-754 bit patterns: 0.0, -0.0, 1.0, subnormal, MAX, MIN_POSITIVE
+        let specials = [
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            f64::from_bits(1), // smallest subnormal!
+            f64::MAX,
+            f64::MIN_POSITIVE,
+        ];
+        let mut enc2 = GorillaChunkEncoder::new();
+        for (idx, &v) in specials.iter().enumerate() {
+            enc2.push(1000 + (idx as i64) * 100, v);
+        }
+        let dec2 = decode_gorilla_chunk(&enc2.to_bytes()).unwrap();
+        for (idx, &v) in specials.iter().enumerate() {
+            assert_eq!(dec2[idx].value.to_bits(), v.to_bits());
+        }
+    }
+
+    #[test]
+    fn tsdb_inverted_tag_filter_and_ohlc_rollup_buckets() {
+        let mut db = TsdbEngine::new(16);
+        for step in 0..40i64 {
+            let ts = 60_000 + step * 1_000;
+            db.insert(
+                "call_latency_ms",
+                &[("model", "deepseek-r1"), ("region", "ap-east")],
+                ts,
+                40.0 + (step % 10) as f64,
+            );
+            db.insert(
+                "call_latency_ms",
+                &[("model", "claude-sonnet"), ("region", "us-west")],
+                ts,
+                120.0,
+            );
+        }
+
+        let rollups = db
+            .query_rollup(
+                "call_latency_ms",
+                &[("model", "deepseek-r1")],
+                60_000,
+                99_999,
+                20_000,
+            )
+            .unwrap();
+        assert_eq!(rollups.len(), 2);
+        assert_eq!(rollups[0].bucket_start_ms, 60_000);
+        assert_eq!(rollups[0].count, 20);
+        assert_eq!(rollups[0].first, 40.0);
+        assert_eq!(rollups[0].min, 40.0);
+        assert_eq!(rollups[0].max, 49.0);
+        assert!((rollups[0].avg() - 44.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_short_chunk_with_a_huge_count_is_an_error() {
+        assert_eq!(
+            decode_gorilla_chunk(&[0xFF, 0xFF, 0xFF, 0xFF]),
+            Err(TsdbError::CorruptedBitStream)
+        );
+    }
+
+    #[test]
+    fn timestamps_at_the_edge_of_each_bit_width_survive_a_round_trip() {
+        for dod in [64i64, 256, 2048, -64, -256, -2048] {
+            let stamps = [10_000i64, 20_000, 30_000 + dod];
+            let mut enc = GorillaChunkEncoder::new();
+            for &ts in &stamps {
+                enc.push(ts, 1.0);
+            }
+            let decoded = decode_gorilla_chunk(&enc.to_bytes()).unwrap();
+            assert_eq!(decoded[2].timestamp_ms, stamps[2]);
+        }
+    }
+
+    #[test]
+    fn rollup_of_the_smallest_timestamp_does_not_overflow() {
+        let mut db = TsdbEngine::new(16);
+        db.insert("m", &[], i64::MIN, 1.0);
+        let rollups = db.query_rollup("m", &[], i64::MIN, 0, 3).unwrap();
+        assert_eq!(rollups[0].bucket_start_ms, i64::MIN);
+    }
+
+    #[test]
+    fn series_with_braces_in_a_tag_value_stay_apart() {
+        let mut db = TsdbEngine::new(16);
+        let two = db.insert("m", &[("a", "x"), ("b", "y")], 1, 10.0);
+        let one = db.insert("m", &[("a", "x}{b=y")], 2, 20.0);
+        assert!(two != one);
+        assert_eq!(db.series_count(), 2);
+        let rollups = db.query_rollup("m", &[("b", "y")], 0, 9, 10).unwrap();
+        assert_eq!(rollups[0].sum, 10.0);
+        assert_eq!(db.match_series("m", &[("a", "x}{b=y")]).len(), 1);
+    }
+
+    #[test]
+    fn a_point_out_of_order_is_still_found_after_its_chunk_is_sealed() {
+        let mut db = TsdbEngine::new(8);
+        let mut id = 0;
+        for ts in [20i64, 90, 10, 30, 40, 50, 60, 70] {
+            id = db.insert("m", &[], ts, 1.0);
+        }
+        assert_eq!(db.query_series_range(id, 90, 90).unwrap().len(), 1);
+        assert_eq!(db.query_series_range(id, 10, 10).unwrap().len(), 1);
+        for ts in [1i64, 2, 3, 4, 5, 6, 7, 8] {
+            db.insert("m", &[], ts, 1.0);
+        }
+        assert_eq!(db.query_series_range(id, 1, 90).unwrap().len(), 16);
+    }
+}

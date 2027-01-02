@@ -1,0 +1,53 @@
+# patch | where the proved build must stop (a regular expression on a line of its output)
+# A goal that the default tactic proves is left open by a bug, and one that `proofs/` answers gets an answer of another type.
+# The two patches with `has no field` remove a step that the proof speaks of. The proof stops there, whatever the promise.
+
+# orientation, and the arithmetic that in_circle shares
+cross_swaps_two_coordinates | `cross` has goals
+distance_subtracts_before_widening | `distance` has goals
+product_multiplies_signed | `digits-product` has goals
+product_drops_the_sign | `digits-product` has goals
+settle_decides_too_early | `digits-settle` has goals
+sign_of_takes_zero_for_positive | `digits-sign_of` has goals
+orientation_swaps_two_digits | `wide_turn` has goals
+
+# i32 fast path
+map_misses_y | `map-extent` has goals
+map_turn_uses_wrong_axis | `map-turn` has goals
+map_circle_adds_products | `map-term` has goals
+
+# in_circle
+in_circle_swaps_two_corners | `in_circle` has goals
+in_circle_measures_from_the_wrong_corner | `in_circle` has goals
+square_distance_subtracts | `square_distance` has goals
+times_puts_a_product_in_the_wrong_place | expected type `Path ℤ \(whole record
+times_multiplies_the_wrong_digits | expected type `Path ℤ \(whole record
+sum_of_three_adds_one_twice | expected type `digits-sum_of_three-ensures-value
+
+# on_segment
+on_segment_ignores_y | has no field `between-then-between`
+on_segment_tests_x_twice | expected type `Between known.args.p.y
+on_segment_mixes_x_and_y | expected type `Between known.args.p.y
+on_segment_tests_another_line | expected type `.*cross known.args.a known.args.b known.args.p
+between_leaves_out_an_end | `regions-between` has goals
+between_wants_the_ends_in_order | `regions-between` has goals
+
+# segments_meet
+segments_meet_tests_an_end_twice | expected type `OnSegment known.args.c known.args.a known.args.b
+segments_meet_tests_an_end_on_its_own_segment | expected type `OnSegment known.args.d known.args.a known.args.b
+cross_inside_looks_at_one_line_only | `regions-cross_inside` has goals
+cross_inside_mixes_up_the_corners | `regions-cross_inside` has goals
+opposite_accepts_two_of_one_side | `regions-opposite` has goals
+
+# in_triangle
+in_triangle_forgets_that_it_may_be_flat | has no field `after-if-on_segment`
+in_triangle_tests_a_side_twice_when_flat | expected type `OnSegment known.args.p known.args.c known.args.a
+in_triangle_compares_a_pair_twice | but this has type `orientation-ensures-as-written .*known.args.c known.args.a known.args.p known.orientation-3.result
+in_triangle_walks_a_side_backwards | expected type `cross known.args.b known.args.c known.args.p
+in_triangle_accepts_the_outside | expected type `way.after-if-opposite-else.value
+
+# the whole crate
+a_new_function_allocates | goal push-effects, .*digits-collected-allows
+side_clockwise | `circle_side` has goals
+side_tie | `circle_side` has goals
+side_flat | `circle_side` has goals

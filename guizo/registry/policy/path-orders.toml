@@ -1,0 +1,27 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/typeck/src/checker/operators/comparisons.rt",
+  "rattle/library/std/proofs/Impls.antt",
+  "rattle/library/std/proofs/Impls/Hashes.antt",
+  "rattle/library/std/proofs/Impls/Orders.antt",
+  "rattle/library/std/specs/Lib.antt",
+  "rattle/library/std/specs/System.antt",
+  "rattle/library/std/src/ffi.rt",
+  "rattle/library/std/src/lang/rust/mixed.rt",
+  "rattle/tests/library/paths/BUILD.bazel",
+]
+kind = "modified"
+reason = "By zimkk, in a fork of Rattle (zimkk/rattle, commit 88333be5f053affdfce0ae75d019c299843510dc): an order between two forms of a path or an OsStr."
+
+[[divergence]]
+paths = [
+  "rattle/library/std/specs/System/CowOsStr.antt",
+  "rattle/library/std/src/ffi/cow.rt",
+  "rattle/tests/library/paths/orders.rs",
+  "rattle/tests/library/paths/orders.stdout",
+]
+kind = "added"
+reason = "By zimkk, in a fork of Rattle (zimkk/rattle, commit 88333be5f053affdfce0ae75d019c299843510dc): an order between two forms of a path or an OsStr."

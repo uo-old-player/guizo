@@ -56,6 +56,10 @@ class ProvenanceTest(unittest.TestCase):
         problems = check(policy(("src/a.rs", "modified")), {"src/a.rs": "modified"}, head)
         self.assertTrue(any("lost the notice line" in problem for problem in problems), problems)
 
+    def test_the_sign_of_copyright_is_not_the_argument_of_a_call(self):
+        lost = provenance.lost_notice_lines("(C) 2026 Somebody\n#[repr(C)]\nlet a = f(c);\n", "fn a() {}\n")
+        self.assertEqual(lost, ["(C) 2026 Somebody"])
+
     def test_a_modified_file_without_the_marker_is_refused(self):
         head = {"src/a.rs": UPSTREAM["src/a.rs"] + "fn b() {}\n"}
         problems = check(policy(("src/a.rs", "modified")), {"src/a.rs": "modified"}, head)
@@ -120,13 +124,17 @@ class ProvenanceTest(unittest.TestCase):
 
     def test_the_notice_of_an_expected_output_stands_in_the_program(self):
         base = {"t/a.rt": "fn a() {}\n", "t/a.txt": "1\n", "t/a.stdout": "1\n", "t/words.txt": "one\n"}
+        base |= {"t/f.rs": "fn f() {}\n", "t/f.stderr": "error: 1\n"}
         base |= {"t/b/src/main.rt": "fn a() {}\n", "t/b/expected.txt": "1\n"}
         base |= {"t/c/check.sh": "diff said.txt -\n", "t/c/said.txt": "1\n"}
         base |= {"t/d/BUILD.bazel": "golden_test()\n", "t/d/stdout": "1\n"}
         base |= {"t/e/BUILD.bazel": "antt_library()\n", "t/e/antt-project.json": "{}\n"}
-        for output, program in (("t/a.txt", "t/a.rt"), ("t/a.stdout", "t/a.rt"), ("t/b/expected.txt", "t/b/src/main.rt"),
-                                ("t/c/said.txt", "t/c/check.sh"), ("t/d/stdout", "t/d/BUILD.bazel"),
-                                ("t/e/antt-project.json", "t/e/BUILD.bazel")):
+        base |= {"t/w/run.cmd": "rem runs all\n", "t/w/expected.txt": "1\n"}
+        base |= {"t/g/check.sh": "diff h/report.txt -\n", "t/g/h/report.txt": "1\n", "t/g/h/locations.txt": "1\n"}
+        for output, program in (("t/a.txt", "t/a.rt"), ("t/a.stdout", "t/a.rt"), ("t/f.stderr", "t/f.rs"), ("t/b/expected.txt", "t/b/src/main.rt"),
+                                ("t/c/said.txt", "t/c/check.sh"), ("t/w/expected.txt", "t/w/run.cmd"), ("t/d/stdout", "t/d/BUILD.bazel"),
+                                ("t/e/antt-project.json", "t/e/BUILD.bazel"),
+                                ("t/g/h/report.txt", "t/g/check.sh"), ("t/g/h/locations.txt", "t/g/check.sh")):
             changes = {output: "modified", program: "modified"}
             told = {output: "2\n", program: f"fn a() {{}}\n// {MARKER}\n"}
             untold = told | {program: "fn a() { }\n"}
@@ -221,6 +229,55 @@ class ProvenanceTest(unittest.TestCase):
                     self.assertTrue(any("src/0.rs" in problem and "without the notice" in problem for problem in problems), problems)
                     self.assertFalse([problem for problem in problems if "src/1" in problem], problems)
                     self.assertLess(started.call_count, 6)
+
+    def test_a_file_as_the_core_has_it_needs_no_entry(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            notice = "// Copyright 2026 Somebody\n"
+
+            def git(*arguments):
+                command = ["git", "-C", folder, "-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "core.autocrlf=false"]
+                return subprocess.run([*command, *arguments], capture_output=True, check=True, text=True).stdout.strip()
+
+            def commit(files):
+                for path, text in files.items():
+                    (root / path).write_bytes(text.encode("utf-8"))
+                git("add", "."), git("commit", "--quiet", "-m", "x")
+                return git("rev-parse", "HEAD")
+
+            git("init", "--quiet")
+            base = commit({"both.rs": notice + "a\n", "theirs.rs": notice + "a\n", "lost.rs": notice + "a\n", "LICENSE": "x\n"})
+            git("tag", "base")
+            core = commit({"both.rs": notice + "b\n", "theirs.rs": notice + "b\n", "lost.rs": "b\n", "new.rs": "b\n", "newer.rs": "b\n"})
+            document = {
+                "schema": 1, "base_tag": "base", "base_commit": base, "owned": ["ours/"], "modification_marker": MARKER,
+                "core_commit": core, "core_origin": "https://example.com/commit/" + "c" * 40,
+            }
+
+            def problems(*entries, **changed):
+                entries = [{"path": path, "kind": kind, "reason": "because"} for path, kind in entries]
+                parsed, errors = provenance.parse_policy(document | {"divergence": entries} | changed)
+                self.assertIsNotNone(parsed, errors)
+                return provenance.run(root, parsed, "HEAD")
+
+            lost = "lost.rs: lost the notice line '// Copyright 2026 Somebody'"
+            self.assertEqual(problems(), [lost])
+            commit({"lost.rs": f"{notice}// {MARKER}\nb\n", "both.rs": f"{notice}// {MARKER}\nc\n", "newer.rs": "c\n"})
+            self.assertEqual(problems(("lost.rs", "modified"), ("both.rs", "modified"), ("newer.rs", "modified")),
+                             [f"newer.rs: modified without the notice {MARKER!r}"])
+            self.assertIn("both.rs: modified upstream file that the policy does not declare", problems())
+            self.assertIn("theirs.rs: declared as modified, but it does not differ from the base", problems(("theirs.rs", "modified")))
+            git("rm", "--quiet", "LICENSE"), git("commit", "--quiet", "-m", "x")
+            self.assertIn("LICENSE: deleted upstream file that the policy does not declare", problems())
+            git("checkout", "--quiet", "--orphan", "apart"), git("commit", "--quiet", "-m", "x")
+            self.assertEqual(problems(), [f"the core {core} is not in the history, so nobody can compare with it"])
+
+    def test_the_core_needs_a_commit_and_an_origin(self):
+        good = {"schema": 1, "base_tag": "t", "base_commit": "a" * 40, "owned": ["a/"], "modification_marker": "m"}
+        for broken in ({"core_commit": "b" * 40}, {"core_origin": "https://example.com/commit/" + "c" * 40},
+                       {"core_commit": "short", "core_origin": "https://example.com/commit/" + "c" * 40}):
+            with self.subTest(broken=broken):
+                self.assertIsNone(provenance.parse_policy(good | broken)[0])
 
     def test_helpers(self):
         self.assertTrue(provenance.is_protected("x/LICENSE-MIT"))

@@ -1,0 +1,7 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "antt/crates/antt-elab/src/tests/entry.rs"
+kind = "modified"
+reason = "Correction E278 of guizo/registry/corrections.toml: its test."

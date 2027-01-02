@@ -1,0 +1,13 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/library/core/proofs/Lib.antt",
+  "rattle/library/core/proofs/Shared/RefMap.antt",
+  "rattle/library/third_party/rust/core/src/cell/ref_cell.rt",
+  "rattle/tests/library/values/filtered_borrows.rt",
+  "rattle/tests/library/values/filtered_borrows.stdout",
+]
+kind = "modified"
+reason = "By zimkk, in a fork of Rattle (zimkk/rattle, commit 6cf22ad76d8494090a1466d8bc573fcb1eebd57c): RefMut::filter_map."

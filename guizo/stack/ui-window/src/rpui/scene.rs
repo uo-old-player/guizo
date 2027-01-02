@@ -1,0 +1,266 @@
+// Copyright 2026 the RPUI authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// From RPUI (https://github.com/avias8/rpui), crates/rpui/src/scene.rt, commit
+// ae40c408f9b067586773701397634d4dff2b9502, under Apache-2.0.
+// Modified by the Guizo project: the file is `.rs`, and it is a module of `rpui`.
+
+//! The scene: a flat list of primitives, in paint order, that a frame's
+//! layout tree turns into. Comparing two scenes gives the regions that changed.
+
+use crate::rpui::color::Rgba;
+use crate::rpui::geometry::{max, min, px_bounds, Bounds, Point};
+use crate::rpui::layout::{Node, NodeKind};
+use crate::rpui::num::{ceil, floor, int_f32};
+use crate::rpui::text::Fonts;
+
+#[derive(Clone, PartialEq)]
+pub enum Primitive {
+    Shadow {
+        bounds: Bounds,
+        corner_radius: f32,
+        blur: f32,
+        color: Rgba,
+        clip: Bounds,
+    },
+    Quad {
+        bounds: Bounds,
+        corner_radius: f32,
+        background: Rgba,
+        gradient_to: Option<Rgba>,
+        border_width: f32,
+        border_color: Rgba,
+        clip: Bounds,
+    },
+    Glyphs {
+        origin: Point,
+        text: String,
+        /// An index into the window's fonts.
+        face: usize,
+        color: Rgba,
+        clip: Bounds,
+    },
+}
+
+impl Primitive {
+    pub fn clip(&self) -> Bounds {
+        match self {
+            Primitive::Shadow { clip, .. } => *clip,
+            Primitive::Quad { clip, .. } => *clip,
+            Primitive::Glyphs { clip, .. } => *clip,
+        }
+    }
+
+    /// The pixels the primitive may touch, inside its clip, rounded out to
+    /// whole pixels.
+    pub fn extent(&self, fonts: &Fonts) -> Bounds {
+        let b = match self {
+            Primitive::Shadow { bounds, blur, .. } => bounds.dilate(*blur),
+            Primitive::Quad { bounds, .. } => *bounds,
+            Primitive::Glyphs { origin, text, face, .. } => {
+                let f = fonts.face(*face);
+                px_bounds(origin.x - 2.0, origin.y - 2.0, f.width_of(text) + 4.0, int_f32((f.ascent + f.descent) as i64) + 4.0)
+            }
+        };
+        let b = b.intersect(&self.clip());
+        let left = floor(b.left());
+        let top = floor(b.top());
+        px_bounds(left, top, ceil(b.right()) - left, ceil(b.bottom()) - top)
+    }
+}
+
+pub struct Scene {
+    pub primitives: Vec<Primitive>,
+}
+
+impl Scene {
+    pub fn new() -> Scene {
+        Scene { primitives: Vec::new() }
+    }
+
+    fn push(&mut self, p: Primitive, fonts: &Fonts) {
+        // Skip what the clip hides entirely.
+        let e = p.extent(fonts);
+        if e.size.width > 0.0 && e.size.height > 0.0 {
+            self.primitives.push(p);
+        }
+    }
+
+    /// Paints a node and its children inside `clip`, with hover styles for
+    /// nodes under `mouse` and focus rings on the `focused` element.
+    pub fn paint(&mut self, node: &Node, clip: Bounds, mouse: Option<Point>, focused: Option<&str>, fonts: &Fonts) {
+        let mut child_clip = clip;
+        let mut scrollbar = None;
+        match &node.kind {
+            NodeKind::Div { style, id, scroll, .. } => {
+                let is_focused = match (id, focused) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => false,
+                };
+                let hovered = match mouse {
+                    Some(p) => node.bounds.contains(p) && clip.contains(p),
+                    None => false,
+                };
+                let radius = min(style.corner_radius, min(node.bounds.size.width / 2.0, node.bounds.size.height / 2.0));
+                if let Some(shadow) = style.shadow {
+                    self.push(Primitive::Shadow {
+                        bounds: node.bounds.translate(0.0, shadow.offset_y),
+                        corner_radius: radius,
+                        blur: shadow.blur,
+                        color: shadow.color,
+                        clip,
+                    }, fonts);
+                }
+                let mut background = style.background;
+                let mut border_color = style.border_color;
+                if hovered {
+                    if let Some(h) = style.hover_background {
+                        background = Some(h);
+                    }
+                    if let Some(h) = style.hover_border_color {
+                        border_color = h;
+                    }
+                }
+                let mut border_width = style.border_width;
+                if is_focused {
+                    // A focus ring: a 2 px accent border.
+                    border_color = crate::rpui::color::rgb(0xd97757);
+                    border_width = max(border_width, 2.0);
+                }
+                if background.is_some() || border_width > 0.0 {
+                    self.push(Primitive::Quad {
+                        bounds: node.bounds,
+                        corner_radius: radius,
+                        background: background.unwrap_or(Rgba::transparent()),
+                        gradient_to: if hovered && style.hover_background.is_some() { None } else { style.gradient_to },
+                        border_width,
+                        border_color,
+                        clip,
+                    }, fonts);
+                }
+                if style.overflow_hidden || style.overflow_scroll_y {
+                    child_clip = clip.intersect(&node.bounds.inset(style.padding));
+                }
+                if let Some(s) = scroll {
+                    if s.content > s.viewport + 0.5 {
+                        let track = node.bounds.inset(style.padding);
+                        let thumb_h = max(24.0, s.viewport * s.viewport / s.content);
+                        let travel = s.viewport - thumb_h;
+                        let y = track.top() + travel * s.offset / (s.content - s.viewport);
+                        scrollbar = Some(px_bounds(node.bounds.right() - 8.0, y, 4.0, thumb_h));
+                    }
+                }
+            }
+            NodeKind::Text { lines, face, style } => {
+                let f = fonts.face(*face);
+                let mut y = node.bounds.top();
+                let lead = (f.line_height() - int_f32((f.ascent + f.descent) as i64)) / 2.0;
+                for line in lines {
+                    self.push(Primitive::Glyphs {
+                        origin: Point { x: node.bounds.left(), y: y + lead },
+                        text: line.clone(),
+                        face: *face,
+                        color: style.color,
+                        clip,
+                    }, fonts);
+                    y += f.line_height();
+                }
+            }
+        }
+        for child in &node.children {
+            self.paint(child, child_clip, mouse, focused, fonts);
+        }
+        if let Some(thumb) = scrollbar {
+            self.push(Primitive::Quad {
+                bounds: thumb,
+                corner_radius: 2.0,
+                background: crate::rpui::color::rgba(0x0f172a40),
+                gradient_to: None,
+                border_width: 0.0,
+                border_color: Rgba::transparent(),
+                clip,
+            }, fonts);
+        }
+    }
+
+    /// The regions that differ between `old` and this scene: the extents of
+    /// every primitive that was added, removed or changed, merged. The two
+    /// lists are walked together, and after a mismatch the walk looks a few
+    /// primitives ahead for the place where they line up again, so that one
+    /// inserted quad (a hover background, say) doesn't damage all after it.
+    pub fn damage(&self, old: &Scene, fonts: &Fonts) -> Vec<Bounds> {
+        let new = &self.primitives;
+        let was = &old.primitives;
+        let mut rects: Vec<Bounds> = Vec::new();
+        let (mut i, mut j) = (0, 0);
+        while i < new.len() || j < was.len() {
+            if i < new.len() && j < was.len() && new[i] == was[j] {
+                i += 1;
+                j += 1;
+                continue;
+            }
+            // Find the nearest pair (i + a, j + b) that matches again.
+            let mut found = None;
+            let mut reach = 1;
+            while found.is_none() && reach <= 8 {
+                let mut a = 0;
+                while a <= reach {
+                    let b = reach - a;
+                    if i + a < new.len() && j + b < was.len() && new[i + a] == was[j + b] {
+                        found = Some((a, b));
+                        break;
+                    }
+                    a += 1;
+                }
+                reach += 1;
+            }
+            let (a, b) = match found {
+                Some(step) => step,
+                None => (1, 1),
+            };
+            for k in i..(i + a).min(new.len()) {
+                add_rect(&mut rects, new[k].extent(fonts));
+            }
+            for k in j..(j + b).min(was.len()) {
+                add_rect(&mut rects, was[k].extent(fonts));
+            }
+            i += a;
+            j += b;
+        }
+        rects
+    }
+}
+
+fn touches(a: &Bounds, b: &Bounds) -> bool {
+    a.left() <= b.right() && b.left() <= a.right() && a.top() <= b.bottom() && b.top() <= a.bottom()
+}
+
+fn union(a: &Bounds, b: &Bounds) -> Bounds {
+    let left = min(a.left(), b.left());
+    let top = min(a.top(), b.top());
+    px_bounds(left, top, max(a.right(), b.right()) - left, max(a.bottom(), b.bottom()) - top)
+}
+
+/// Adds a rectangle, merging it with any it touches, and keeps at most 16.
+fn add_rect(rects: &mut Vec<Bounds>, rect: Bounds) {
+    let mut merged = rect;
+    let mut i = 0;
+    while i < rects.len() {
+        if touches(&rects[i], &merged) {
+            merged = union(&rects[i], &merged);
+            rects.remove(i);
+            i = 0;
+        } else {
+            i += 1;
+        }
+    }
+    rects.push(merged);
+    if rects.len() > 16 {
+        let mut all = rects[0];
+        for r in rects.iter() {
+            all = union(&all, r);
+        }
+        rects.clear();
+        rects.push(all);
+    }
+}

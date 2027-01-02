@@ -1,0 +1,72 @@
+// Copyright 2026
+// SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: a version before a release stays out of a range that does not name one.
+
+//! Ranges: caret, tilde, and exact. The v0 scope is one comparator per
+//! range — no `*`/`x` partial versions, no `||` comparator sets.
+
+use crate::compare::compare;
+use crate::version::parse;
+use crate::version::parse_range;
+use crate::version::Version;
+
+/// One range: an exact version, a caret range, or a tilde range.
+#[derive(Drop)]
+pub enum Range {
+    Exact(Version),
+    Caret(Version),
+    Tilde(Version),
+}
+
+/// Does `version` satisfy `range`? A side that does not parse satisfies
+/// nothing.
+pub fn satisfies(version: &str, range: &str) -> bool {
+    match parse(version) {
+        Err(_) => false,
+        Ok(v) => match parse_range(range) {
+            Err(_) => false,
+            Ok(r) => holds(&v, &r),
+        },
+    }
+}
+
+fn holds(v: &Version, r: &Range) -> bool {
+    match r {
+        Range::Exact(base) => compare(v, base).is_eq(),
+        Range::Caret(base) => asked_for(v, base) && caret_allows(v, base),
+        Range::Tilde(base) => asked_for(v, base) && tilde_allows(v, base),
+    }
+}
+
+/// A version before a release is in a range only if the range names one of the same three numbers.
+fn asked_for(v: &Version, base: &Version) -> bool {
+    v.prerelease.is_none()
+        || (base.prerelease.is_some() && v.major == base.major && v.minor == base.minor && v.patch == base.patch)
+}
+
+/// The caret rule: allow changes that do not modify the left-most non-zero
+/// element. `^1.2.3` allows `>=1.2.3 <2.0.0`, `^0.2.3` allows
+/// `>=0.2.3 <0.3.0`, `^0.0.3` allows `>=0.0.3 <0.0.4`.
+fn caret_allows(v: &Version, base: &Version) -> bool {
+    if compare(v, base).is_lt() {
+        return false;
+    }
+    if base.major > 0 {
+        // The upper bound is `(major + 1) . 0 . 0`, so `v.major ≤ base.major`
+        // says exactly that `v` stays below it — without the `+ 1` itself.
+        return v.major <= base.major;
+    }
+    if base.minor > 0 {
+        return v.major == 0 && v.minor <= base.minor;
+    }
+    v.major == 0 && v.minor == 0 && v.patch <= base.patch
+}
+
+/// The tilde rule: `~1.2.3` allows `>=1.2.3 <1.3.0` — the minor may rise to
+/// the base's, never past it.
+fn tilde_allows(v: &Version, base: &Version) -> bool {
+    if compare(v, base).is_lt() {
+        return false;
+    }
+    v.major == base.major && v.minor <= base.minor
+}

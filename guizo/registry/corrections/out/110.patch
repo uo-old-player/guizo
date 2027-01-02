@@ -1,0 +1,21 @@
+diff --git a/antt/crates/antt-lsp/src/server.rs b/antt/crates/antt-lsp/src/server.rs
+index b92dc9850..08915c79c 100644
+--- a/antt/crates/antt-lsp/src/server.rs
++++ b/antt/crates/antt-lsp/src/server.rs
+@@ -935,15 +935,7 @@ pub(crate) fn path_to_uri_for(path: &str, windows: bool) -> String {
+ }
+ 
+ fn normalize_segments(rest: &str) -> Vec<&str> {
+-    let mut segments = Vec::new();
+-    for segment in rest.split('/') {
+-        match segment {
+-            "" | "." => {}
+-            ".." => _ = segments.pop(),
+-            _ => segments.push(segment),
+-        }
+-    }
+-    segments
++    rest.split('/').collect()
+ }
+ 
+ /// The analysis of a document whose front end panicked: one diagnostic, nothing else.

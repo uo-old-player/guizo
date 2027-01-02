@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: correction fmt-keeps-owner of guizo/registry/corrections.toml.
 
 //! `antt fmt` breaks a long line at its loosest operator, and reads the fixities off the modules that the file's `use` lines name.
 
@@ -366,9 +367,11 @@ fn a_file_of_another_edition_is_refused_though_it_needs_no_module() {
             ("comment/antt-project.json", "// a later form\n{}"),
         ],
     );
+    #[cfg(unix)]
     std::os::unix::fs::symlink("../l/Use.antt", dir.join("m/Link.antt")).expect("a link");
     for (file, why) in [
         ("l/Use.antt", "edition \"2\""),
+        #[cfg(unix)]
         ("m/Link.antt", "edition \"2\""),
         ("comment/Use.antt", "not valid JSON"),
     ] {
@@ -795,5 +798,31 @@ fn a_file_is_replaced_in_one_step() {
     let mode = file.metadata().expect("there").permissions().mode();
     assert!(link.is_symlink() && mode & 0o777 == 0o640);
     assert_eq!(std::fs::read_dir(&dir).expect("a folder").count(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A file with another name is written in place, so that each name reads the new text; and a file whose name is as long as a name may be is formatted too.
+#[test]
+#[cfg(unix)]
+fn a_linked_file_keeps_its_names_and_a_long_name_is_formatted() {
+    let long = format!("{}.antt", "L".repeat(250));
+    let dir = project(
+        "linked",
+        &[("A.antt", "x  =  y\n"), (long.as_str(), "x  =  y\n")],
+    );
+    let (file, twin) = (dir.join("A.antt"), dir.join("B.antt"));
+    std::fs::hard_link(&file, &twin).expect("a link");
+    for f in [&file, &dir.join(&long)] {
+        let ran = (Command::new(common::antt_program()).arg("fmt").arg(f)).status();
+        assert!(ran.expect("antt runs").success(), "{f:?}");
+    }
+    for f in [&file, &twin, &dir.join(&long)] {
+        assert_eq!(
+            std::fs::read_to_string(f).expect("readable"),
+            "x = y\n",
+            "{f:?}"
+        );
+    }
+    assert_eq!(std::fs::read_dir(&dir).expect("a folder").count(), 3);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,0 +1,30 @@
+from std.List use List, [], ◌∷◌
+from RattleGenerated.Prelude use ⊤
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.plan.types use Part
+from native.List use length
+
+abbrev pub size : Part → ℕ
+size (Part.Read _ n) = n
+size (Part.Literal s) = length s.now
+size (Part.Fill _ n) = n
+size (Part.Back _ n) = n
+size (Part.Tile _ n) = n
+
+-- Half-open intervals. An initial [span, 0) admits the first read anywhere.
+abbrev pub Covers : ℕ → ℕ → ℕ → ℕ → Type 0
+Covers lo hi start count = (lo ≤ start) × (start + count ≤ hi)
+
+abbrev pub Reads : Type 0
+Reads = List (ℕ × ℕ)
+
+abbrev pub Contains : ℕ → ℕ → Reads → Type 0
+Contains _ _ [] = ⊤
+Contains l h (r ∷ rs) = Covers l h r.0 r.1 × Contains l h rs
+
+-- A bucket starts at (span, 0). Its bounds characterize all intervals
+-- containing every queued read, including when the queue is empty.
+abbrev pub Envelope : ℕ → ℕ → ℕ → Reads → Type 0
+Envelope span lo hi rs = (l h : ℕ) → l ≤ span →
+    (Contains l h rs → (l ≤ lo) × (hi ≤ h))
+    × ((l ≤ lo) × (hi ≤ h) → Contains l h rs)

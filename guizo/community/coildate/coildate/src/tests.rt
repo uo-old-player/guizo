@@ -1,0 +1,14 @@
+//! Days that others have counted.
+
+use crate::Date;
+
+#[test]
+#[partial]
+fn counts_days() {
+    let epoch = Date::new(1970, 1, 1).unwrap();
+    assert!(epoch.number() == 719_528);
+    assert!(epoch.weekday() == 4);
+    let last = Date::new(9999, 12, 31).unwrap();
+    assert!(last.number() == 3_652_424);
+    assert!(last.weekday() == 5);
+}

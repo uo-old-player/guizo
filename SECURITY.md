@@ -8,7 +8,7 @@ Guizo is not ready to protect anyone. Its base is published by upstream as a res
 
 | Version | Fixes |
 |---|---|
-| The latest [pre-release](https://github.com/cfigueiroa/guizo/releases) | Yes, in the next one. No version is changed after it was published. |
+| The latest [pre-release](https://github.com/guizo-project/guizo/releases) | Yes, in the next one. No version is changed after it was published. |
 | An earlier pre-release | No. Install the latest one. |
 | What you build yourself | On `main`, and nowhere else. |
 
@@ -45,7 +45,7 @@ Upstream lists known holes in its own [threat model](rattle/docs/THREAT_MODEL.md
 
 ## When a published version turns out to be bad
 
-1. A [security advisory](https://github.com/cfigueiroa/guizo/security/advisories) says which versions have the defect, what goes wrong with them and what to do.
+1. A [security advisory](https://github.com/guizo-project/guizo/security/advisories) says which versions have the defect, what goes wrong with them and what to do.
 2. The notes of the release begin with that advisory, and the site stops offering the version.
 3. The next pre-release has the fix, with a test that fails without it.
 

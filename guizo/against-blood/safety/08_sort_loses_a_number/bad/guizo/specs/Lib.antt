@@ -1,0 +1,12 @@
+-- Copyright 2026 Caio Figueirôa
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How many times a number is in a list.
+from Prim.Native.Nat use ℕ
+from native.List use length
+from std.List use List
+from std.Path use ◌≡◌
+
+-- Nothing was lost and nothing was added, as far as the count of the numbers says.
+abbrev pub SameCount : List ℕ → List ℕ → Type 0
+SameCount before after = length after ≡ length before

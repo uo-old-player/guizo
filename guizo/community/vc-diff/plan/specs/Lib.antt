@@ -1,0 +1,77 @@
+from RattleGenerated.Prelude use Result, Ok, Err
+from Rattle.format.types use DecodeError
+from Rattle.format.specs.Instructions use State
+from RattleGenerated.Prelude use List, [], ◌∷◌, ◌++◌, ℕ, take, drop, length
+from Rattle.format.specs.Reader use Bytes, Parsed
+from Rattle.format.specs.Instructions use run, copy_back
+from Rattle.plan.types use Part, Window, Pattern
+from Prim.Native.Nat use zero, suc, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
+from native.List use get_or
+from std.Path use ◌≡◌
+
+abbrev pub tile : Bytes → ℕ → Bytes
+tile seed zero = []
+tile seed (suc k) = tile seed k ++ [ get_or seed (k % length seed) 0 ]
+
+abbrev pub Known : Pattern → Bytes → Type 0
+Known p xs = (p.start + p.count ≤ length xs) ×
+    ((i : ℕ) → i < p.count →
+        get_or xs (p.start + i) 0 ≡ get_or p.literal.now (i % length p.literal.now) 0)
+
+abbrev pub emit : Bytes → Bytes → Part → Bytes
+emit src xs (Part.Read a n) = xs ++ take n (drop a src)
+emit src xs (Part.Literal literal) = xs ++ literal.now
+emit src xs (Part.Fill b n) = run n b xs
+emit src xs (Part.Back d n) = copy_back n d xs
+emit src xs (Part.Tile seed n) = xs ++ tile seed.now n
+
+abbrev pub fold : Bytes → Bytes → List Part → Bytes
+fold src out [] = out
+fold src out (p ∷ ps) = fold src (emit src out p) ps
+
+abbrev pub render : Bytes → List Part → Bytes
+render src = fold src []
+
+abbrev pub bytes : Bytes → Window → Bytes
+bytes src w = render (take w.length (drop w.offset src)) w.parts
+
+abbrev pub windows : Bytes → Bytes → List Window → Bytes
+windows src prior [] = prior
+windows src prior (w ∷ ws) = windows src (prior ++ bytes src w) ws
+
+-- The interpreter has total list operations. State the stricter conditions
+-- for the file executor separately, including empty copies and empty ranges.
+abbrev pub Legal : ℕ → ℕ → Part → Type 0
+Legal size used (Part.Read a n) = a + n ≤ size
+Legal size used (Part.Literal _) = zero ≡ zero
+Legal size used (Part.Fill _ _) = zero ≡ zero
+Legal size used (Part.Back d _) = (1 ≤ d) × (d ≤ used)
+Legal size used (Part.Tile seed _) = 1 ≤ length seed.now
+
+abbrev pub Ready : Bytes → Bytes → List Part → Type 0
+Ready src out [] = zero ≡ zero
+Ready src out (p ∷ ps) = Legal (length src) (length out) p × Ready src (emit src out p) ps
+
+abbrev pub Valid : Bytes → Window → Type 0
+Valid src w = (w.offset + w.length ≤ length src)
+    × (length (bytes src w) ≡ w.size)
+    × Ready (take w.length (drop w.offset src)) [] w.parts
+
+abbrev pub Safe : Bytes → List Window → Type 0
+Safe src [] = zero ≡ zero
+Safe src (w ∷ ws) = Valid src w × Safe src ws
+
+-- A validation pass retains only the size of the prefix. Its bytes exist
+-- only in the proof, not as a second copy of the output at runtime.
+
+abbrev pub prefix : Result State DecodeError → Bytes
+prefix (Ok s) = s.out
+prefix (Err _) = []
+
+abbrev pub produced : Result Bytes DecodeError → Bytes
+produced (Ok bs) = bs
+produced (Err _) = []
+
+abbrev pub output : Parsed Bytes → Bytes
+output (Ok (bytes, _)) = bytes
+output (Err _) = []

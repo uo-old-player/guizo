@@ -1,0 +1,321 @@
+//! Stripe offsets and source read batches for the file executor.
+#![targets("x86_64-linux")]
+#![total]
+
+use plan::Part;
+
+const STRIPE: usize = 128;
+
+#[inline]
+pub fn size_of_part(part: Part<'_>) -> usize
+    ensures { result ≡ specs.size part }
+{
+    match part {
+        Part::Literal(bytes) => bytes.len(),
+        Part::Back(_, n) => n,
+        Part::Tile(_, n) => n,
+        Part::Read(_, n) => n,
+        Part::Fill(_, n) => n,
+    }
+}
+
+#[inline]
+pub fn retained(part: Part<'_>, fragments: bool) -> bool
+    ensures { result ≡ specs.retain part fragments }
+{
+    match part {
+        Part::Read(_, n) => fragments && n <= 512,
+        Part::Literal(_) => false,
+        _ => true,
+    }
+}
+
+#[inline]
+fn mark(index: &mut [u32], start: usize, stop: usize)
+    requires { start ≤ stop × stop ≤ 4294967295 × stop / 128 < length index.old }
+    ensures {
+        specs.stamped index.old index.new (start / 128)
+        (cond (ltb start stop) ((stop + 127) / 128) (start / 128)) }
+{
+    if start == stop { return; }
+    let mut i = start / STRIPE;
+    let limit = (stop + STRIPE - 1) / STRIPE;
+    while i < limit {
+        index[i] = 1;
+        i += 1;
+    }
+}
+
+// Store offsets plus one so zero can still mean absent.
+fn compact(index: &mut [u32]) -> usize
+    requires { length index.old ≤ 33554432 }
+    ensures {
+        result ≡ specs.rank index.old (length index.old)
+        × specs.Prefix index.old index.new (length index.old) }
+{
+    let mut i = 0;
+    let mut needed = 0usize;
+    while i < index.len() {
+        if index[i] != 0 {
+            index[i] = (needed + 1) as u32;
+            needed += STRIPE;
+        }
+        i += 1;
+    }
+    needed
+}
+
+#[inline]
+pub fn packed(index: &[u32], pos: usize) -> Option<usize>
+    ensures present { specs.live index.now pos → result ≡ Some (specs.offset index.now pos) }
+    ensures valid {
+        (at : ℕ) → result ≡ Some at →
+        specs.live index.now pos × at ≡ specs.offset index.now pos }
+{
+    let slot = pos / STRIPE;
+    if slot >= index.len() { return None; }
+    let entry = index[slot];
+    if entry == 0 { return None; }
+    Some((entry - 1) as usize + pos % STRIPE)
+}
+
+#[inline]
+fn seed(end: usize, part: Part<'_>) -> Option<(usize, usize)>
+    ensures valid {
+        (a n : ℕ) → result ≡ Some (a, n) →
+        specs.legal end part × ((a, n) ≡ specs.seed end part) × (a + n ≤ end) }
+    ensures complete { specs.legal end part → result ≡ Some (specs.seed end part) }
+{
+    if let Part::Back(d, n) = part {
+        if d == 0 || d > end { return None; }
+        return Some((end - d, d.min(n)));
+    }
+    Some((end, 0))
+}
+
+fn scan(index: &mut [u32], parts: &[Part<'_>], limit: usize, fragments: bool) -> bool
+    requires { specs.Ready limit index.old }
+    ensures marked {
+        result ≡ true → (t : specs.Table) → specs.More index.new t →
+        specs.Trace (specs.Marked t fragments) limit 0 parts.now }
+    ensures complete { specs.Fits limit 0 parts.now → result ≡ true }
+{
+    let mut end = 0usize;
+    for &part in parts {
+        let n = size_of_part(part);
+        if n > limit - end { return false; }
+        let Some((a, count)) = seed(end, part) else { return false };
+        mark(index, a, a + count);
+        let width = if retained(part, fragments) { n } else { 0 };
+        mark(index, end, end + width);
+        end += n;
+    }
+    end == limit
+}
+
+/// The caller supplies one zeroed slot per stripe, including the end position.
+pub fn prepare(index: &mut [u32], parts: &[Part<'_>], limit: usize, fragments: bool) -> Option<usize>
+    ensures layout {
+        (n : ℕ) → result ≡ Some n →
+        specs.Layout index.new n × specs.Trace (specs.Mapped index.new n fragments) limit 0 parts.now }
+    ensures complete { specs.Ready limit index.old → specs.Fits limit 0 parts.now → result ≡ None → ⊥ }
+    ensures planned {
+        (dict : List ℕ) → specs.Ready limit index.old → specs.Planned dict limit parts.now →
+        result ≡ None → ⊥ }
+{
+    if limit > 4_294_967_295 || index.len() != limit / STRIPE + 1 { return None; }
+    if !scan(index, parts, limit, fragments) { return None; }
+    Some(compact(index))
+}
+
+#[inline]
+pub fn range(index: &[u32], pos: usize, n: usize, capacity: usize) -> Option<usize>
+    ensures valid {
+        (at : ℕ) → result ≡ Some at →
+        specs.live index.now pos × at ≡ specs.offset index.now pos × at + n ≤ capacity }
+    ensures complete {
+        specs.Saved index.now capacity pos n → 0 < n →
+        result ≡ Some (specs.offset index.now pos) }
+{
+    let at = packed(index, pos)?;
+    if at > capacity || n > capacity - at { return None; }
+    Some(at)
+}
+
+// A nonoverlapping seed can move closer, but never inside the destination.
+// Overlap requires the original period, including every intervening byte.
+#[inline]
+pub fn back_distance(index: &[u32], end: usize, d: usize, n: usize, at: usize) -> Option<usize>
+    ensures valid {
+        (gap : ℕ) → result ≡ Some gap →
+        (0 < d) × (d ≤ end) × (0 < gap) × (gap ≤ at)
+        × specs.live index.now (end - d) × (specs.offset index.now (end - d) + gap ≡ at)
+        × (min d n ≤ gap) × (d < n → gap ≡ d) }
+    ensures complete {
+        0 < n → 0 < d → d ≤ end → at ≡ specs.offset index.now end →
+        specs.live index.now (end - d) → specs.Distance index.now end d n →
+        result ≡ Some (at - specs.offset index.now (end - d)) }
+{
+    if d == 0 || d > end { return None; }
+    let from = packed(index, end - d)?;
+    if from >= at || at - from < n.min(d) || (d < n && at - from != d) {
+        return None;
+    }
+    Some(at - from)
+}
+
+#[inline]
+pub fn stripe_end(at: usize, next: usize) -> usize
+    ensures {
+        at < next → (at < result) × (result ≤ next)
+        × (result ≡ min next (128 * (at / 128 + 1)))
+        × ((p : ℕ) → at ≤ p → p < result → p / 128 ≡ at / 128) }
+{
+    if at >= next { return at; }
+    at + (STRIPE - at % STRIPE).min(next - at)
+}
+
+// A distant read ends the current batch. An invalid address rejects the plan.
+#[inline]
+fn consider(part: Part<'_>, cached: bool, lo: usize, hi: usize) -> Result<Option<(usize, usize)>, ()>
+    requires { specs.Bounds lo hi }
+    ensures accepted {
+        (a b : ℕ) → result ≡ Ok (Some (a, b)) →
+        specs.Bounds a b × specs.Includes cached a b part
+        × (lo < hi → (a ≤ lo) × (hi ≤ b)) × (cached ≡ true → b ≡ hi) }
+    ensures tight {
+        (a b left right : ℕ) → result ≡ Ok (Some (a, b)) →
+        specs.Inside lo hi left right → specs.Includes cached left right part →
+        specs.Inside a b left right }
+    ensures full { result ≡ Ok None → specs.Accept cached lo hi part → ⊥ }
+    ensures bad { result ≡ Err tt → specs.Allowed cached part → ⊥ }
+{
+    match part {
+        Part::Read(a, n) => {
+            if cached || n == 0 { return Ok(Some((lo, hi))); }
+            if a > 4_294_967_295 { return Err(()); }
+            if n >= 65_536 { return Ok(None); }
+            if hi == lo { return Ok(Some((a, a + n))); }
+            let lower = lo.min(a);
+            let upper = hi.max(a + n);
+            if a > hi + 16384 || lo > a + n + 16384 || upper > lower + 65_536 {
+                return Ok(None);
+            }
+            Ok(Some((lower, upper)))
+        }
+        Part::Literal(_) => Ok(Some((lo, hi))),
+        _ => Ok(None),
+    }
+}
+
+pub fn batch(parts: &[Part<'_>], first: usize, cached: bool) -> Option<(usize, usize, usize)>
+    ensures accepted {
+        (i lo hi : ℕ) → result ≡ Some (i, lo, hi) →
+        (first < i) × specs.Batch parts.now cached first i lo hi }
+    ensures progress { specs.Startable parts.now cached first → result ≡ None → ⊥ }
+    ensures maximal {
+        (i lo hi : ℕ) → result ≡ Some (i, lo, hi) →
+        specs.Stopped parts.now cached first i lo hi }
+{
+    if first >= parts.len() { return None; }
+    let mut i = first;
+    let (mut lo, mut hi) = (0, 0);
+    while i < parts.len() && i - first < 128 {
+        let Ok(range) = consider(parts[i], cached, lo, hi) else { return None };
+        let Some((lower, upper)) = range else {
+            if first == i { return None; }
+            return Some((i, lo, hi));
+        };
+        lo = lower;
+        hi = upper;
+        i += 1;
+    }
+    if first == i { return None; }
+    Some((i, lo, hi))
+}
+
+/// Translate an absolute read into a slice of the just-loaded range.
+#[inline]
+pub fn read_span(buf: &[u8], lo: usize, a: usize, n: usize) -> Option<&[u8]>
+    ensures exact {
+        elim result [
+          Some bytes ↦ (lo ≤ a) × (a + n ≤ lo + length buf.now) × (length bytes.now ≡ n)
+            × (bytes.now ≡ take n (drop (a - lo) buf.now))
+          | None ↦ ¬ ((lo ≤ a) × (a + n ≤ lo + length buf.now)) ] }
+{
+    if a < lo || n > buf.len() || a - lo > buf.len() - n { return None; }
+    Some(buf.split_at(a - lo).1.split_at(n).0)
+}
+
+/// Inspect a single stripe of an otherwise discarded literal or source read.
+#[inline]
+pub fn fragment(index: &[u32], start: usize, at: usize, next: usize, capacity: usize) -> Option<(usize, Option<usize>)>
+    ensures valid {
+        (stop : ℕ) (where_at : Option ℕ) → result ≡ Some (stop, where_at) →
+        (start ≤ at) × (at < stop) × (stop ≤ next) × (stop ≡ min next (128 * (at / 128 + 1)))
+        × (elim where_at [
+            None ↦ (p : ℕ) → at ≤ p → p < stop → ¬ specs.live index.now p
+          | Some base ↦ (base + (stop - at) ≤ capacity)
+            × ((p : ℕ) → at ≤ p → p < stop →
+                specs.live index.now p × specs.offset index.now p ≡ base + (p - at)) ]) }
+{
+    if at < start || at >= next || at / STRIPE >= index.len() { return None; }
+    let stop = stripe_end(at, next);
+    let Some(pos) = packed(index, at) else { return Some((stop, None)) };
+    if pos > capacity || stop - at > capacity - pos { return None; }
+    Some((stop, Some(pos)))
+}
+
+#[inline]
+pub fn slots(size: usize) -> usize
+    ensures { result ≡ size / 128 + 1 }
+{
+    size / STRIPE + 1
+}
+
+#[test]
+fn sparse_seeds() -> u8 {
+    // Two discarded stripes shorten the first distance. The second copy
+    // overlaps, so it must retain its exact three-byte period.
+    let parts = [Part::Read(0, 384), Part::Back(384, 5), Part::Back(3, 270)];
+    let mut index = [0u32; 6];
+    let Some(512) = prepare(&mut index, &parts, 659, false) else { return 1 };
+    if index != [1, 0, 0, 129, 257, 385] { return 2; }
+    let Some(128) = back_distance(&index, 384, 384, 5, 128) else { return 3 };
+    let Some(3) = back_distance(&index, 389, 3, 270, 133) else { return 4 };
+    let None = back_distance(&index, 384, 384, 385, 128) else { return 5 };
+    let Some((256, None)) = fragment(&index, 0, 128, 384, 512) else { return 6 };
+    let Some((128, Some(125))) = fragment(&index, 0, 125, 384, 512) else { return 7 };
+    let None = range(&index, 389, 270, 402) else { return 8 };
+    let Some(133) = range(&index, 389, 270, 403) else { return 9 };
+    0
+}
+
+#[test]
+fn sparse_limits() -> u8 {
+    let mut index = [0u32; 2];
+    let None = prepare(&mut index, &[Part::Back(1, 128)], 128, false) else { return 1 };
+    let None = prepare(&mut index, &[Part::Back(0, 128)], 128, false) else { return 2 };
+    let None = prepare(&mut index, &[Part::Read(0, 127)], 128, false) else { return 3 };
+    let Some(128) = prepare(&mut index, &[Part::Read(0, 128)], 128, true) else { return 4 };
+    if index != [1, 0] { return 5; }
+    if retained(Part::Read(0, 513), true) || !retained(Part::Read(0, 512), true) { return 6; }
+    0
+}
+
+#[test]
+fn gather_limits() -> u8 {
+    let parts = [
+        Part::Literal(b"abc"), Part::Read(40, 14), Part::Read(20, 10),
+        Part::Read(16438, 49118), Part::Read(65556, 1), Part::Fill(5, 10),
+    ];
+    let Some((4, 20, 65556)) = batch(&parts, 0, false) else { return 1 };
+    let Some((5, 65556, 65557)) = batch(&parts, 4, false) else { return 2 };
+    let Some((5, 0, 0)) = batch(&parts, 0, true) else { return 3 };
+    let Some((128, 0, 0)) = batch(&[Part::Read(5, 0); 129], 0, false) else { return 4 };
+    let Some((1, 0, 1)) = batch(&[Part::Read(0, 1), Part::Read(16386, 1)], 0, false) else { return 5 };
+    let None = batch(&[Part::Read(4294967296, 1)], 0, false) else { return 6 };
+    let Some(bytes) = read_span(b"abcdef", 20, 22, 3) else { return 7 };
+    if bytes != b"cde" { return 8; }
+    0
+}

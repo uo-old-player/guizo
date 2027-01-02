@@ -3,7 +3,7 @@
 //
 // From Open Rattle, https://github.com/openrattleorg/rattle,
 // stack/runtime/src/net.rs, commit a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and it has the module `udp`.
+// Modified by the Guizo project: this note was added, and it has the modules `udp` and `unix`, and `fd` can wait as its sockets do.
 
 //! Non-blocking TCP: a listener that accepts and streams that read and
 //! write without blocking the thread, each waiting in the reactor.
@@ -21,8 +21,12 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
 mod udp;
+#[cfg(unix)]
+mod unix;
 
 pub use udp::UdpSocket;
+#[cfg(unix)]
+pub use unix::{UnixListener, UnixStream};
 
 use crate::executor::{current, with_current};
 use crate::reactor::{Interest, Raw};
@@ -72,6 +76,12 @@ impl Drop for Ready {
     fn drop(&mut self) {
         self.forget();
     }
+}
+
+/// Waits once for `fd`, as `retry` does. It can end when the task was woken for something else.
+#[cfg(unix)]
+pub(crate) async fn ready(fd: Raw, interest: Interest) {
+    Ready { fd, interest, key: None }.await;
 }
 
 /// Runs `op` until it does not block, waiting for `interest` between tries.

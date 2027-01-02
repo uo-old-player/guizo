@@ -1,0 +1,15 @@
+42 1
+4 3
+true
+true
+true
+written by syscall
+19
+(55, 55) (1, 1)
+1818
+0xff 0xf0 5
+11 7
+44 1
+0x18
+2.5 u
+12

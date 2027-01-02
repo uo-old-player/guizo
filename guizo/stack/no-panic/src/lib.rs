@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/no-panic/src/lib.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
 // Modified by the Guizo project: this note was added, and nothing else changed.
 
 //! `no_panic`: finds the places in a Rust source file where the code can
@@ -10,7 +10,7 @@
 //! Owns: one pure function, `sites`. A program built with Rattle aborts on a
 //! panic (nothing unwinds, `catch_unwind` catches nothing), so a request
 //! handler that panics ends the whole server. A handler that returns an error
-//! instead (`server::fallible`) behaves the same under rustc and Rattle.
+//! instead (`server::fallible`) costs only its own request.
 //! This crate is the check that a file keeps to that.
 //!
 //! The properties it keeps, tested in `tests.rs`: it reports `unwrap`,
@@ -252,7 +252,13 @@ fn blanked(source: &str) -> Vec<(String, String)> {
                     } else if c == '"' {
                         code.push(' ');
                         state = In::Str;
-                    } else if c == 'r' && (next == Some('"') || next == Some('#')) && !prev_is_word(&chars, i) {
+                    } else if c == 'r'
+                        && (next == Some('"') || next == Some('#'))
+                        && (!prev_is_word(&chars, i)
+                            || (i >= 1
+                                && matches!(chars[i - 1], 'b' | 'c')
+                                && (i == 1 || !prev_is_word(&chars, i - 1))))
+                    {
                         let hashes = chars[i + 1..].iter().take_while(|h| **h == '#').count();
                         if chars.get(i + 1 + hashes) == Some(&'"') {
                             for _ in 0..hashes + 2 {
@@ -265,7 +271,19 @@ fn blanked(source: &str) -> Vec<(String, String)> {
                         }
                     } else if c == '\'' {
                         // A character literal is 'x' or '\..' ; a lifetime has no closing quote.
-                        let close = if next == Some('\\') { chars[i + 2..].iter().position(|q| *q == '\'').map(|p| i + 2 + p) } else if chars.get(i + 2) == Some(&'\'') { Some(i + 2) } else { None };
+                        let close = if next == Some('\\') {
+                            if chars.get(i + 2) == Some(&'x') || chars.get(i + 2) == Some(&'u') {
+                                chars[i + 3..].iter().position(|q| *q == '\'').map(|p| i + 3 + p)
+                            } else if chars.get(i + 3) == Some(&'\'') {
+                                Some(i + 3)
+                            } else {
+                                None
+                            }
+                        } else if chars.get(i + 2) == Some(&'\'') {
+                            Some(i + 2)
+                        } else {
+                            None
+                        };
                         match close {
                             Some(end) => {
                                 for _ in i..=end {

@@ -1,0 +1,56 @@
+diff --git a/src/range.rt b/src/range.rt
+index 638ad4c..ba35ccc 100644
+--- a/src/range.rt
++++ b/src/range.rt
+@@ -1,5 +1,6 @@
+ // Copyright 2026
+ // SPDX-License-Identifier: Apache-2.0
++// Modified by the Guizo project: a version before a release stays out of a range that does not name one.
+ 
+ //! Ranges: caret, tilde, and exact. The v0 scope is one comparator per
+ //! range — no `*`/`x` partial versions, no `||` comparator sets.
+@@ -32,11 +33,17 @@ pub fn satisfies(version: &str, range: &str) -> bool {
+ fn holds(v: &Version, r: &Range) -> bool {
+     match r {
+         Range::Exact(base) => compare(v, base).is_eq(),
+-        Range::Caret(base) => caret_allows(v, base),
+-        Range::Tilde(base) => tilde_allows(v, base),
++        Range::Caret(base) => asked_for(v, base) && caret_allows(v, base),
++        Range::Tilde(base) => asked_for(v, base) && tilde_allows(v, base),
+     }
+ }
+ 
++/// A version before a release is in a range only if the range names one of the same three numbers.
++fn asked_for(v: &Version, base: &Version) -> bool {
++    v.prerelease.is_none()
++        || (base.prerelease.is_some() && v.major == base.major && v.minor == base.minor && v.patch == base.patch)
++}
++
+ /// The caret rule: allow changes that do not modify the left-most non-zero
+ /// element. `^1.2.3` allows `>=1.2.3 <2.0.0`, `^0.2.3` allows
+ /// `>=0.2.3 <0.3.0`, `^0.0.3` allows `>=0.0.3 <0.0.4`.
+diff --git a/src/tests.rt b/src/tests.rt
+index 8076096..1d9cfde 100644
+--- a/src/tests.rt
++++ b/src/tests.rt
+@@ -1,5 +1,6 @@
+ // Copyright 2026
+ // SPDX-License-Identifier: Apache-2.0
++// Modified by the Guizo project: a version before a release stays out of a range that does not name one.
+ 
+ //! Test cases ported from npm `semver`'s suite and the semver.org spec.
+ 
+@@ -166,3 +167,13 @@ fn parses_ranges() {
+     assert!(parse_range(">1.2.3").is_err());
+     assert!(!satisfies("1.2.3", "junk"));
+ }
++
++#[test]
++fn a_version_before_a_release_is_only_in_a_range_that_names_one() {
++    assert!(!satisfies("1.3.0-alpha", "^1.2.3"));
++    assert!(!satisfies("1.2.4-alpha", "~1.2.3"));
++    assert!(!satisfies("1.3.0-alpha", "^1.2.3-alpha"));
++    assert!(satisfies("1.2.3-beta", "^1.2.3-alpha"));
++    assert!(satisfies("1.2.3-beta", "~1.2.3-alpha"));
++    assert!(satisfies("1.3.0", "^1.2.3-alpha"));
++}

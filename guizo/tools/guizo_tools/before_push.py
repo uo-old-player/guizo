@@ -34,7 +34,7 @@ class Step:
 # How to give the commits of a branch the address that the forge gives to each account.
 ADDRESS = """The forge gives you an address that is not private: https://github.com/settings/emails. Then, on your branch:
     git config user.email "NUMBER+NAME@users.noreply.github.com"
-    git fetch https://github.com/cfigueiroa/guizo main
+    git fetch https://github.com/guizo-project/guizo main
     git rebase --exec "git commit --amend --no-edit --reset-author" FETCH_HEAD
     git push --force-with-lease
 Without a terminal: close the pull request, tick "Keep my email addresses private" there, and make the files again."""
@@ -49,8 +49,10 @@ STEPS = (
     Step("secrets and paths, in the files", (RUN, "leak-scan", "--worktree")),
     Step("secrets and paths, in the commits", (RUN, "leak-scan", "--commits")),
     Step("addresses of the commits", (RUN, "identity-check")),
-    Step("links and numbers of the pages", (RUN, "docs-check", "--worktree"),
+    Step("links, tables and numbers of the pages", (RUN, "docs-check", "--worktree"),
          "If a page fell behind: python3 guizo/tools/run.py refresh, and commit what it wrote."),
+    Step("libraries of the community", ("-B", "guizo/community/take.py", "--check"),
+         "A file there keeps the bytes of its origin. A change goes to guizo/community/fixes, as guizo/community/README.md says."),
     Step("names that Windows refuses", (RUN, "windows-paths", "--worktree")),
     Step("lines that the pages cite", (RUN, "citation-check", "--worktree")),
     Step("tables of the mutations", (RUN, "mutation-gate", "--check", *TABLES),

@@ -1,0 +1,78 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Mapping
+pub mod Parts
+pub mod Batch
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from native.List use elements, get_elem?-eq-get_or, get_or-set-ne, get_or-set_same
+from Prim.Native.Nat use ℕ
+
+use Rattle.layout.crate.needs {𝓁} as needs
+from Rattle.layout.specs use rank, slot
+from native.Numerals use add-one
+from std.Path use refl, ◌≡◌
+from std.Logic use inl, inr
+
+from Rattle.layout.specs use width, size, seed, More, Trace, Marked
+from Prim.Native.Nat use ◌+◌
+from std.List use ◌∷◌
+from std.List use []
+pub ruleset default_tactic = (with_elements, elements, get_elem?-eq-get_or, get_or-set-ne, get_or-set_same)
+pub mark-loop-i-preserved : needs.mark-loop-i-preserved-goal
+mark-loop-i-preserved known =
+    (refl, omega, omega, λ j. grind (known.loop-i.invariant.3 j, get_or-set_same, get_or-set-ne))
+
+pub compact-loop-i-init : needs.compact-loop-i-init-goal
+unfolding rank
+compact-loop-i-init known = (refl, omega, omega, refl, λ j. grind_qf)
+
+pub compact-loop-i-preserved : needs.compact-loop-i-preserved-goal
+unfolding rank
+compact-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let done = known.loop-i.invariant.4 in
+    let value : slot known.args.index.old i ≡ known.element-index.value =
+      grind (done i, get_elem?-eq-get_or {A = ℕ} _ 0) in
+    elim known.if-index-ne0.branch [
+      | inl write ↦
+          (refl, omega, omega, rw (known.i.is, add-one i) grind_qf,
+            λ j. rw write.index-is (grind (done j, get_or-set_same, get_or-set-ne)))
+      | inr skip ↦
+          (refl, omega, omega, rw (known.i.is, add-one i) grind_qf,
+            λ j. grind_qf (done j))
+    ]
+
+pub scan-loop-part-preserved : needs.scan-loop-part-preserved-goal
+scan-loop-part-preserved known =
+    let p = known.in-Some.field-0.now in
+    let pos = known.loop-part.end in
+    let f = known.args.fragments in
+    let adv : known.loop-part.part-iterator ≡ p ∷ known.borrow-next.new = grind_qf in
+    let prev = rw adv at known.loop-part.invariant in
+    let pair = known.in-Some-seed.field-0 in
+    let ok = known.seed-a.ensures.valid _ _ known.in-Some-seed.is in
+    let first = Parts.added _ _ pair.0 pair.1 known.mark.ensures.value in
+    let second = Parts.added _ _ pos known.if-retained.width known.mark-2.ensures.value in
+    let w : known.if-retained.width ≡ width p f = grind_qf in
+    let next : known.end.result ≡ pos + size p = grind_qf in
+    (refl, omega, λ fits. rw next (prev.2 fits).3,
+      λ t more tail.
+        prev.3 t (λ x old. more x (second.0 x (first.0 x old)))
+          (grind_qf, ok.0,
+            (rw (← ok.1) (λ x lo hi. more x (second.0 x (first.1 x lo hi))),
+             rw (← w) (λ x lo hi. more x (second.1 x lo hi))),
+            rw (← next) tail))
+
+pub prepare-returns-clause-layout : needs.prepare-returns-clause-layout-goal
+prepare-returns-clause-layout known n some =
+    let (total, prefix) = known.compact.ensures.value in
+    let same : n ≡ known.compact.result = grind_qf in
+    let layout = Mapping.compacted _ _ known.borrow-compact.length prefix in
+    let trace = known.scan.ensures.marked known.if-not-scan.is in
+    rw (known.end-index, same, total) (layout,
+        Parts.mapped _ _ layout _ _ _ _ (trace _ (Mapping.keep _ _ known.borrow-compact.length prefix)))
+
+pub prepare-returns-then-not-scan-clause-planned : needs.prepare-returns-then-not-scan-clause-planned-goal
+prepare-returns-then-not-scan-clause-planned known dict ready plan _ =
+    let fits = Parts.fits dict [] known.args.parts.now known.args.limit plan.0 plan.1 in
+    grind_qf (known.scan.ensures.complete fits.1)

@@ -1,0 +1,5 @@
+from RattleGenerated.Prelude use Bool, leb, ℕ
+
+-- Valid non-zero downsampling bucket duration invariant: bucket_ms >= 1.
+abbrev pub valid_rollup_bucket_ms : ℕ → Bool
+valid_rollup_bucket_ms bucket_ms = leb 1 bucket_ms

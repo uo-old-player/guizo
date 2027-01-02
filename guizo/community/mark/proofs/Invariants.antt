@@ -1,0 +1,798 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rattle_mark.crate.given use
+    autolink-bare-given,
+    autolink-domain_label-given,
+    autolink-email-given,
+    autolink-trim_url-given,
+    autolink-url-given,
+    autolink-web_url-given,
+    block-impl-Document-a-close-given,
+    block-impl-Document-a-close_code-given,
+    block-impl-Document-a-close_list-given,
+    block-impl-Document-a-continue_fence-given,
+    block-impl-Document-a-finish-given,
+    block-impl-Document-a-open-given,
+    block-impl-Document-a-open_atx-given,
+    block-impl-Document-a-open_fence-given,
+    block-impl-Document-a-parse-given,
+    block-impl-Document-a-parse_line-given,
+    block-is_thematic_break-given,
+    block-list_marker-given,
+    block-setext_bar-given,
+    html-attribute-given,
+    html-attributes-given,
+    html-block_end-given,
+    html-block_start-given,
+    html-impl-Text-a-at-given,
+    html-impl-Text-a-grow-given,
+    html-impl-Text-a-skip-given,
+    html-only_spaces-given,
+    html-tag_end_space-given,
+    html-until-given,
+    inline-impl-State-a-backtick_runs-given,
+    inline-impl-State-a-checkbox-given,
+    inline-impl-State-a-clear_delimiters-given,
+    inline-impl-State-a-code_span-given,
+    inline-impl-State-a-dispatch-given,
+    inline-impl-State-a-find_opener-given,
+    inline-impl-State-a-full_reference-given,
+    inline-impl-State-a-link-given,
+    inline-impl-State-a-process_delimiters-given,
+    inline-impl-State-a-reference-given,
+    inline-impl-State-a-run-given,
+    inline-impl-State-a-scan_delimiter-given,
+    inline-impl-State-a-trim_code_span-given,
+    inline-impl-State-a-wrap-given,
+    linkref-collect-given,
+    linkref-destination-given,
+    linkref-normalize-given,
+    linkref-transform-given,
+    page-parse_inlines-given,
+    reader-columns-given,
+    reader-impl-BlockReader-a-advance-given,
+    reader-impl-BlockReader-a-find_closure-given,
+    reader-impl-BlockReader-a-skip_spaces-given,
+    reader-impl-BlockReader-a-value-given,
+    reader-impl-Reader-a-advance-given,
+    reader-impl-Reader-a-skip_blank_lines-given,
+    render-has-given,
+    render-impl-Renderer-a-alt-given,
+    render-impl-Renderer-a-code_span_text-given,
+    render-impl-Renderer-a-inline_content-given,
+    render-impl-Renderer-a-run-given,
+    render-is_class-given,
+    render-is_plain-given,
+    render-resolve-given,
+    table-delimiter_row-given,
+    table-is_delimiter_cell-given,
+    table-row-given,
+    table-transform-given,
+    tree-impl-Forest-after-given,
+    unicode-entity-given,
+    unicode-fold-given,
+    unicode-fold_of-given,
+    unicode-in_ranges-given,
+    url-escape-given,
+    url-resolve_named-given,
+    url-resolve_numeric-given,
+    url-run-given,
+    url-sanitize-given,
+    url-scheme-given,
+    url-unescape-given,
+    url-unescape_punctuation-given,
+    util-decode-given,
+    util-find-given,
+    util-first_non_space-given,
+    util-impl-Seg-trim_left_space_width-given,
+    util-indent_position_padding-given,
+    util-indent_width-given,
+    util-left_space_len-given,
+    util-right_space_len-given,
+    util-rune_at-given,
+    writer-escape_into-given,
+    writer-impl-Writer-spaces-given,
+    writer-relative-given,
+    writer-starts-given,
+    writer-visible-given
+from Rattle.rattle_mark.specs use escaped, visible, relative, starts
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- autolink
+
+-- ---- autolink
+
+-- ---- autolink
+
+-- ---- autolink
+
+abbrev pub autolink-bare {𝓁} : autolink-bare-given {𝓁, _}
+autolink-bare = record {
+  loop-i = λ now. now.i ≤ now.line.pad + length now.line.bytes.now;
+  loop-i-measure = λ now. now.stop - now.i;
+  loop-end = λ now. ⊤;
+  loop-end-measure = λ now. now.end;
+}
+
+abbrev pub autolink-domain_label {𝓁} : autolink-domain_label-given {𝓁, _}
+autolink-domain_label = record {
+  loop-j = λ now. (now.i < now.end) × (now.end ≤ now.j) × (now.j ≤ now.line.pad + length now.line.bytes.now);
+  loop-j-measure = λ now. now.i + 63 - now.j;
+}
+
+abbrev pub autolink-email {𝓁} : autolink-email-given {𝓁, _}
+autolink-email = record {
+  loop-line = λ now. now.i ≤ now.line.pad + length now.line.bytes.now;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+  loop-line-2 = λ now. (now.end ≤ now.line.pad + length now.line.bytes.now) × (now.local ≤ now.line.pad + length now.line.bytes.now);
+  loop-line-2-measure = λ now. now.line.pad + length now.line.bytes.now - now.end;
+}
+
+abbrev pub autolink-trim_url {𝓁} : autolink-trim_url-given {𝓁, _}
+autolink-trim_url = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. now.end - now.i;
+  loop-i-then-end-ge2 = λ now. ⊤;
+  loop-i-then-end-ge2-measure = λ now. now.i;
+}
+
+abbrev pub autolink-url {𝓁} : autolink-url-given {𝓁, _}
+autolink-url = record {
+  loop-line = λ now. ⊤;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+  loop-line-2 = λ now. now.i ≤ now.line.pad + length now.line.bytes.now;
+  loop-line-2-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+}
+
+abbrev pub autolink-web_url {𝓁} : autolink-web_url-given {𝓁, _}
+autolink-web_url = record {
+  loop-run = λ now. ⊤;
+  loop-run-measure = λ now. 257 - now.run;
+  loop-k = λ now. now.k ≤ 256;
+  loop-k-measure = λ now. now.k;
+  loop-line = λ now. ⊤;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.end;
+  loop-line-then-unwrap_or = λ now. ⊤;
+  loop-line-then-unwrap_or-measure = λ now. now.line.pad + length now.line.bytes.now - now.end;
+  loop-line-then-matches = λ now. ⊤;
+  loop-line-then-matches-measure = λ now. now.line.pad + length now.line.bytes.now - now.end;
+}
+
+-- ---- block
+
+abbrev pub block-impl-Document-a-close {𝓁} : block-impl-Document-a-close-given {𝓁, _}
+block-impl-Document-a-close = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. now.i;
+}
+
+abbrev pub block-impl-Document-a-close_code {𝓁} : block-impl-Document-a-close_code-given {𝓁, _}
+block-impl-Document-a-close_code = record {
+  loop-block = λ now. ⊤;
+  loop-block-measure = λ now. length now.block.lines;
+}
+
+abbrev pub block-impl-Document-a-close_list {𝓁} : block-impl-Document-a-close_list-given {𝓁, _}
+block-impl-Document-a-close_list = record {
+  loop-item = λ now. ⊤;
+  loop-item-measure = λ now. now.items_left;
+  loop-child = λ now. ⊤;
+  loop-child-measure = λ now. now.left;
+  loop-item-2 = λ now. ⊤;
+  loop-item-2-measure = λ now. now.items_left;
+  loop-child-then-items_left-gt0 = λ now. ⊤;
+  loop-child-then-items_left-gt0-measure = λ now. now.left;
+}
+
+abbrev pub block-impl-Document-a-continue_fence {𝓁} : block-impl-Document-a-continue_fence-given {𝓁, _}
+block-impl-Document-a-continue_fence = record {
+  loop-line = λ now. now.pos ≤ now.i;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+}
+
+abbrev pub block-impl-Document-a-finish {𝓁} : block-impl-Document-a-finish-given {𝓁, _}
+block-impl-Document-a-finish = record {
+  loop-order = λ now. ⊤;
+}
+
+abbrev pub block-impl-Document-a-open {𝓁} : block-impl-Document-a-open-given {𝓁, _}
+block-impl-Document-a-open = record {
+  retry = λ now. ⊤;
+  retry-measure = λ now. now.left;
+  loop-trigger = λ now. ⊤;
+  loop-trigger-measure = λ now. 6 - now.step;
+}
+
+abbrev pub block-impl-Document-a-open_atx {𝓁} : block-impl-Document-a-open_atx-given {𝓁, _}
+block-impl-Document-a-open_atx = record {
+  loop-line = λ now. now.pos ≤ now.i × ((now.i ≡ now.pos) ⊎ (now.i ≤ now.line.pad + length now.line.bytes.now));
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+  loop-j = λ now. ⊤;
+  loop-j-measure = λ now. now.j;
+}
+
+abbrev pub block-impl-Document-a-open_fence {𝓁} : block-impl-Document-a-open_fence-given {𝓁, _}
+block-impl-Document-a-open_fence = record {
+  loop-line = λ now. now.pos ≤ now.i × now.i ≤ now.line.pad + length now.line.bytes.now;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+}
+
+abbrev pub block-impl-Document-a-parse {𝓁} : block-impl-Document-a-parse-given {𝓁, _}
+block-impl-Document-a-parse = record {
+  loop-left = λ now. ⊤;
+  loop-left-measure = λ now. now.left;
+  loop-inner = λ now. ⊤;
+  loop-inner-measure = λ now. now.inner;
+}
+
+abbrev pub block-impl-Document-a-parse_line {𝓁} : block-impl-Document-a-parse_line-given {𝓁, _}
+block-impl-Document-a-parse_line = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub block-is_thematic_break {𝓁} : block-is_thematic_break-given {𝓁, _}
+block-is_thematic_break = record {
+  loop-line = λ now. now.count ≤ now.i;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+}
+
+abbrev pub block-list_marker {𝓁} : block-list_marker-given {𝓁, _}
+block-list_marker = record {
+  loop-line = λ now. now.i ≤ now.line.pad + length now.line.bytes.now;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+  loop-line-in_default = λ now. now.indent ≤ now.i × now.i ≤ now.line.pad + length now.line.bytes.now;
+  loop-line-in_default-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+}
+
+abbrev pub block-setext_bar {𝓁} : block-setext_bar-given {𝓁, _}
+block-setext_bar = record {
+  loop-line = λ now. ⊤;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.start;
+  loop-line-2 = λ now. ⊤;
+  loop-line-2-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+}
+
+-- ---- html
+
+abbrev pub html-attribute {𝓁} : html-attribute-given {𝓁, _}
+html-attribute = record {
+  loop-text = λ now. (length now.text.old.bytes + now.text.old.left ≤ length now.args.text.old.bytes + now.args.text.old.left) × (now.i < now.end)
+    × (now.end ≤ length now.text.old.bytes) × (now.end < now.j);
+  loop-text-measure = λ now. length now.text.bytes + now.text.left - now.j;
+}
+
+abbrev pub html-attributes {𝓁} : html-attributes-given {𝓁, _}
+html-attributes = record {
+  loop-text = λ now. ⊤;
+  loop-text-measure = λ now. length now.text.bytes + now.text.left - now.j;
+}
+
+abbrev pub html-block_end {𝓁} : html-block_end-given {𝓁, _}
+html-block_end = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. length now.text - now.i;
+  loop-tag = λ now. ⊤;
+}
+
+abbrev pub html-block_start {𝓁} : html-block_start-given {𝓁, _}
+html-block_start = record {
+  loop-line = λ now. ⊤;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.spaces;
+  loop-tag = λ now. ⊤;
+  loop-text = λ now. ⊤;
+  loop-text-measure = λ now. length now.text - now.i;
+  loop-text-2 = λ now. ⊤;
+  loop-text-2-measure = λ now. length now.text - now.i;
+  loop-text-3 = λ now. ⊤;
+  loop-text-3-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub html-impl-Text-a-at {𝓁} : html-impl-Text-a-at-given {𝓁, _}
+html-impl-Text-a-at = record {
+  loop-i = λ now. (length now.self.old.bytes + now.self.old.left ≤ length now.args.self.old.bytes + now.args.self.old.left) × (length now.args.self.old.bytes ≤ length now.self.old.bytes);
+  loop-i-measure = λ now. now.i + 1 - length now.self.bytes;
+}
+
+abbrev pub html-impl-Text-a-grow {𝓁} : html-impl-Text-a-grow-given {𝓁, _}
+html-impl-Text-a-grow = record {
+  loop-i = λ now. (length now.self.old.bytes + now.self.old.left ≡ length now.args.self.old.bytes + now.args.self.old.left)
+    × (length now.self.old.bytes ≡ length now.args.self.old.bytes + now.i);
+  loop-i-measure = λ now. 64 - now.i;
+}
+
+abbrev pub html-impl-Text-a-skip {𝓁} : html-impl-Text-a-skip-given {𝓁, _}
+html-impl-Text-a-skip = record {
+  loop-self = λ now. (length now.self.old.bytes + now.self.old.left ≤ length now.args.self.old.bytes + now.args.self.old.left) × (length now.args.self.old.bytes ≤ length now.self.old.bytes)
+    × (now.i ≤ now.j) × (now.i < now.j → now.j ≤ length now.self.old.bytes);
+  loop-self-measure = λ now. length now.self.bytes + now.self.left - now.j;
+}
+
+abbrev pub html-only_spaces {𝓁} : html-only_spaces-given {𝓁, _}
+html-only_spaces = record {
+  loop-rest = λ now. ⊤;
+  loop-rest-measure = λ now. length now.rest - now.i;
+}
+
+abbrev pub html-tag_end_space {𝓁} : html-tag_end_space-given {𝓁, _}
+html-tag_end_space = record {
+  loop-text = λ now. ⊤;
+  loop-text-measure = λ now. length now.text.bytes + now.text.left - now.j;
+}
+
+abbrev pub html-until {𝓁} : html-until-given {𝓁, _}
+html-until = record {
+  loop-block = λ now. ⊤;
+  loop-block-measure = λ now. length now.block.segs.now - now.block.line;
+}
+
+-- ---- inline
+
+abbrev pub inline-impl-State-a-backtick_runs {𝓁} : inline-impl-State-a-backtick_runs-given {𝓁, _}
+inline-impl-State-a-backtick_runs = record {
+  loop-seg = λ now. ⊤;
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. length now.bytes - now.i;
+  loop-i-2 = λ now. now.from < now.i × now.i ≤ length now.bytes.now;
+  loop-i-2-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub inline-impl-State-a-checkbox {𝓁} : inline-impl-State-a-checkbox-given {𝓁, _}
+inline-impl-State-a-checkbox = record {
+  loop-line = λ now. ⊤;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.n;
+}
+
+abbrev pub inline-impl-State-a-clear_delimiters {𝓁} : inline-impl-State-a-clear_delimiters-given {𝓁, _}
+inline-impl-State-a-clear_delimiters = record {
+  loop-d = λ now. ⊤;
+  loop-d-measure = λ now. now.budget;
+}
+
+abbrev pub inline-impl-State-a-code_span {𝓁} : inline-impl-State-a-code_span-given {𝓁, _}
+inline-impl-State-a-code_span = record {
+  loop-line = λ now. ⊤;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.opener;
+  loop-budget = λ now. ⊤;
+  loop-budget-measure = λ now. now.budget;
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+  loop-line-2 = λ now. now.from < now.i;
+  loop-line-2-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+}
+
+abbrev pub inline-impl-State-a-dispatch {𝓁} : inline-impl-State-a-dispatch-given {𝓁, _}
+inline-impl-State-a-dispatch = record {
+  loop-step = λ now. ⊤;
+  loop-step-measure = λ now. 2 - now.step;
+}
+
+abbrev pub inline-impl-State-a-find_opener {𝓁} : inline-impl-State-a-find_opener-given {𝓁, _}
+inline-impl-State-a-find_opener = record {
+  loop-opener = λ now. ⊤;
+  loop-opener-measure = λ now. now.budget;
+}
+
+abbrev pub inline-impl-State-a-full_reference {𝓁} : inline-impl-State-a-full_reference-given {𝓁, _}
+inline-impl-State-a-full_reference = record {
+  loop-seg = λ now. ⊤;
+}
+
+abbrev pub inline-impl-State-a-link {𝓁} : inline-impl-State-a-link-given {𝓁, _}
+inline-impl-State-a-link = record {
+  loop-child = λ now. ⊤;
+  loop-child-measure = λ now. now.budget;
+}
+
+abbrev pub inline-impl-State-a-process_delimiters {𝓁} : inline-impl-State-a-process_delimiters-given {𝓁, _}
+inline-impl-State-a-process_delimiters = record {
+  loop-closer = λ now. ⊤;
+  loop-closer-measure = λ now. now.budget;
+}
+
+abbrev pub inline-impl-State-a-reference {𝓁} : inline-impl-State-a-reference-given {𝓁, _}
+inline-impl-State-a-reference = record {
+  loop-lo = λ now. ⊤;
+  loop-lo-measure = λ now. now.hi - now.lo;
+}
+
+abbrev pub inline-impl-State-a-run {𝓁} : inline-impl-State-a-run-given {𝓁, _}
+inline-impl-State-a-run = record {
+  loop-seg = λ now. ⊤;
+  loop-budget = λ now. ⊤;
+  loop-budget-measure = λ now. now.budget;
+  loop-i = λ now. now.pending ≤ now.i;
+  loop-i-measure = λ now. now.end.length - now.i;
+}
+
+abbrev pub inline-impl-State-a-scan_delimiter {𝓁} : inline-impl-State-a-scan_delimiter-given {𝓁, _}
+inline-impl-State-a-scan_delimiter = record {
+  loop-line = λ now. ⊤;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.length;
+}
+
+abbrev pub inline-impl-State-a-trim_code_span {𝓁} : inline-impl-State-a-trim_code_span-given {𝓁, _}
+inline-impl-State-a-trim_code_span = record {
+  loop-child = λ now. ⊤;
+  loop-child-measure = λ now. now.budget;
+}
+
+abbrev pub inline-impl-State-a-wrap {𝓁} : inline-impl-State-a-wrap-given {𝓁, _}
+inline-impl-State-a-wrap = record {
+  loop-d = λ now. ⊤;
+  loop-child = λ now. ⊤;
+  loop-child-measure = λ now. now.budget;
+  loop-d-2 = λ now. ⊤;
+  loop-d-2-measure = λ now. now.budget;
+}
+
+-- ---- linkref
+
+abbrev pub linkref-collect {𝓁} : linkref-collect-given {𝓁, _}
+linkref-collect = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. now.to - now.i;
+}
+
+abbrev pub linkref-destination {𝓁} : linkref-destination-given {𝓁, _}
+linkref-destination = record {
+  loop-line = λ now. ⊤;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+  loop-line-2 = λ now. now.opened ≤ 32;
+  loop-line-2-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+}
+
+abbrev pub linkref-normalize {𝓁} : linkref-normalize-given {𝓁, _}
+linkref-normalize = record {
+  loop-label = λ now. ⊤;
+  loop-label-measure = λ now. length now.label - now.start;
+  loop-stop = λ now. ⊤;
+  loop-stop-measure = λ now. now.stop;
+  loop-c = λ now. ⊤;
+}
+
+abbrev pub linkref-transform {𝓁} : linkref-transform-given {𝓁, _}
+linkref-transform = record {
+  loop-budget = λ now. ⊤;
+  loop-budget-measure = λ now. now.budget;
+  loop-start = λ now. ⊤;
+}
+
+-- ---- page
+
+abbrev pub page-parse_inlines {𝓁} : page-parse_inlines-given {𝓁, _}
+page-parse_inlines = record {
+  loop-n = λ now. ⊤;
+  loop-n-measure = λ now. now.left;
+}
+
+-- ---- reader
+
+abbrev pub reader-columns {𝓁} : reader-columns-given {𝓁, _}
+reader-columns = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. now.pos - now.i;
+}
+
+abbrev pub reader-impl-BlockReader-a-advance {𝓁} : reader-impl-BlockReader-a-advance-given {𝓁, _}
+reader-impl-BlockReader-a-advance = record {
+  loop-left = λ now. ⊤;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub reader-impl-BlockReader-a-find_closure {𝓁} : reader-impl-BlockReader-a-find_closure-given {𝓁, _}
+reader-impl-BlockReader-a-find_closure = record {
+  loop-self = λ now. ⊤;
+  loop-self-measure = λ now. length now.self.segs.now - now.self.line;
+  loop-line = λ now. ⊤;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+}
+
+abbrev pub reader-impl-BlockReader-a-skip_spaces {𝓁} : reader-impl-BlockReader-a-skip_spaces-given {𝓁, _}
+reader-impl-BlockReader-a-skip_spaces = record {
+  loop-left = λ now. ⊤;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub reader-impl-BlockReader-a-value {𝓁} : reader-impl-BlockReader-a-value-given {𝓁, _}
+reader-impl-BlockReader-a-value = record {
+  loop-lo = λ now. ⊤;
+  loop-lo-measure = λ now. now.hi - now.lo;
+  loop-self = λ now. ⊤;
+  loop-self-measure = λ now. length now.self.segs.now - now.line;
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. now.s.pad - now.i;
+}
+
+abbrev pub reader-impl-Reader-a-advance {𝓁} : reader-impl-Reader-a-advance-given {𝓁, _}
+reader-impl-Reader-a-advance = record {
+  loop-left = λ now. ⊤;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub reader-impl-Reader-a-skip_blank_lines {𝓁} : reader-impl-Reader-a-skip_blank_lines-given {𝓁, _}
+reader-impl-Reader-a-skip_blank_lines = record {
+  loop-left = λ now. ⊤;
+  loop-left-measure = λ now. now.left;
+}
+
+-- ---- render
+
+abbrev pub render-has {𝓁} : render-has-given {𝓁, _}
+render-has = record {
+  loop-lo = λ now. ⊤;
+  loop-lo-measure = λ now. now.hi - now.lo;
+}
+
+abbrev pub render-impl-Renderer-a-alt {𝓁} : render-impl-Renderer-a-alt-given {𝓁, _}
+render-impl-Renderer-a-alt = record {
+  loop-cur = λ now. ⊤;
+  loop-cur-measure = λ now. now.left;
+}
+
+abbrev pub render-impl-Renderer-a-code_span_text {𝓁} : render-impl-Renderer-a-code_span_text-given {𝓁, _}
+render-impl-Renderer-a-code_span_text = record {
+  loop-child = λ now. ⊤;
+  loop-child-measure = λ now. now.left;
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. now.stop - now.i;
+}
+
+abbrev pub render-impl-Renderer-a-inline_content {𝓁} : render-impl-Renderer-a-inline_content-given {𝓁, _}
+render-impl-Renderer-a-inline_content = record {
+  loop-cur = λ now. ⊤;
+  loop-cur-measure = λ now. now.enters;
+  loop-leaves = λ now. ⊤;
+  loop-leaves-measure = λ now. now.leaves;
+}
+
+abbrev pub render-impl-Renderer-a-run {𝓁} : render-impl-Renderer-a-run-given {𝓁, _}
+render-impl-Renderer-a-run = record {
+  loop-n = λ now. ⊤;
+  loop-n-measure = λ now. now.enters;
+  loop-leaves = λ now. ⊤;
+  loop-leaves-measure = λ now. now.leaves;
+}
+
+abbrev pub render-is_class {𝓁} : render-is_class-given {𝓁, _}
+render-is_class = record {
+  loop-text = λ now. ⊤;
+  loop-text-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub render-is_plain {𝓁} : render-is_plain-given {𝓁, _}
+render-is_plain = record {
+  loop-text = λ now. ⊤;
+  loop-text-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub render-resolve {𝓁} : render-resolve-given {𝓁, _}
+render-resolve = record {
+  loop-text = λ now. ⊤;
+  loop-text-measure = λ now. length now.text - now.i;
+}
+
+-- ---- table
+
+abbrev pub table-delimiter_row {𝓁} : table-delimiter_row-given {𝓁, _}
+table-delimiter_row = record {
+  loop-line = λ now. ⊤;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+  loop-c = λ now. ⊤;
+  loop-cell = λ now. ⊤;
+}
+
+abbrev pub table-is_delimiter_cell {𝓁} : table-is_delimiter_cell-given {𝓁, _}
+table-is_delimiter_cell = record {
+  loop-lo = λ now. ⊤;
+  loop-lo-measure = λ now. now.hi - now.lo;
+  loop-lo-2 = λ now. ⊤;
+  loop-lo-2-measure = λ now. now.hi - now.lo;
+  loop-c = λ now. ⊤;
+}
+
+abbrev pub table-row {𝓁} : table-row-given {𝓁, _}
+table-row = record {
+  loop-pos = λ now. (now.limit ≤ length now.line.now) × (now.count ≤ now.pos);
+  loop-pos-measure = λ now. now.limit + 1 - now.pos;
+  loop-close = λ now. (now.limit ≤ length now.line.now) × (now.count ≤ now.pos) × (now.pos ≤ now.close)
+    × (now.close ≤ now.limit) × (now.pos < now.limit);
+  loop-close-measure = λ now. now.limit - now.close;
+  loop-count = λ now. ⊤;
+  loop-count-measure = λ now. now.columns - now.count;
+}
+
+abbrev pub table-transform {𝓁} : table-transform-given {𝓁, _}
+table-transform = record {
+  loop-lines = λ now. 1 ≤ now.i;
+  loop-lines-measure = λ now. length now.lines - now.i;
+  loop-lines-in-Some = λ now. 1 ≤ now.i;
+  loop-lines-in-Some-measure = λ now. length now.lines - now.j;
+}
+
+-- ---- tree
+
+abbrev pub tree-impl-Forest-after {𝓁} : tree-impl-Forest-after-given {𝓁, _}
+tree-impl-Forest-after = record {
+  loop-cur = λ now. ⊤;
+  loop-cur-measure = λ now. now.left;
+}
+
+-- ---- unicode
+
+abbrev pub unicode-entity {𝓁} : unicode-entity-given {𝓁, _}
+unicode-entity = record {
+  loop-lo = λ now. ⊤;
+  loop-lo-measure = λ now. now.hi - now.lo;
+}
+
+abbrev pub unicode-fold {𝓁} : unicode-fold-given {𝓁, _}
+unicode-fold = record {
+  loop-text = λ now. ⊤;
+  loop-text-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub unicode-fold_of {𝓁} : unicode-fold_of-given {𝓁, _}
+unicode-fold_of = record {
+  loop-lo = λ now. ⊤;
+  loop-lo-measure = λ now. now.hi - now.lo;
+}
+
+abbrev pub unicode-in_ranges {𝓁} : unicode-in_ranges-given {𝓁, _}
+unicode-in_ranges = record {
+  loop-lo = λ now. now.hi ≤ length now.table.now;
+  loop-lo-measure = λ now. now.hi - now.lo;
+}
+
+-- ---- url
+
+abbrev pub url-escape {𝓁} : url-escape-given {𝓁, _}
+url-escape = record {
+  loop-text = λ now. ⊤;
+  loop-text-measure = λ now. length now.text - now.i;
+  loop-b = λ now. ⊤;
+}
+
+abbrev pub url-resolve_named {𝓁} : url-resolve_named-given {𝓁, _}
+url-resolve_named = record {
+  loop-text = λ now. ⊤;
+  loop-text-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub url-resolve_numeric {𝓁} : url-resolve_numeric-given {𝓁, _}
+url-resolve_numeric = record {
+  loop-text = λ now. ⊤;
+  loop-text-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub url-run {𝓁} : url-run-given {𝓁, _}
+url-run = record {
+  loop-text = λ now. (now.i ≤ now.j) × (now.j ≤ max now.i (length now.text.now));
+  loop-text-measure = λ now. length now.text - now.j;
+}
+
+abbrev pub url-sanitize {𝓁} : url-sanitize-given {𝓁, _}
+url-sanitize = record {
+  loop-url = λ now. ⊤;
+  loop-url-measure = λ now. length now.url;
+  loop-cut_at = λ now. now.cut_at < length now.url.now;
+  loop-cut_at-measure = λ now. now.cut_at;
+  loop-c = λ now. ⊤;
+}
+
+abbrev pub url-scheme {𝓁} : url-scheme-given {𝓁, _}
+url-scheme = record {
+  loop-text = λ now. ⊤;
+  loop-text-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub url-unescape {𝓁} : url-unescape-given {𝓁, _}
+url-unescape = record {
+  loop-text = λ now. ⊤;
+  loop-text-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub url-unescape_punctuation {𝓁} : url-unescape_punctuation-given {𝓁, _}
+url-unescape_punctuation = record {
+  loop-text = λ now. ⊤;
+  loop-text-measure = λ now. length now.text - now.i;
+}
+
+-- ---- util
+
+abbrev pub util-decode {𝓁} : util-decode-given {𝓁, _}
+util-decode = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. now.len - now.i;
+}
+
+abbrev pub util-find {𝓁} : util-find-given {𝓁, _}
+util-find = record {
+  loop-i = λ now. now.i ≤ length now.hay.now;
+  loop-i-measure = λ now. length now.hay + 1 - now.i;
+}
+
+abbrev pub util-first_non_space {𝓁} : util-first_non_space-given {𝓁, _}
+util-first_non_space = record {
+  loop-line = λ now. ⊤;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+}
+
+abbrev pub util-impl-Seg-trim_left_space_width {𝓁} : util-impl-Seg-trim_left_space_width-given {𝓁, _}
+util-impl-Seg-trim_left_space_width = record {
+  loop-left = λ now. ⊤;
+  loop-left-measure = λ now. now.pad;
+  loop-c = λ now. ⊤;
+}
+
+abbrev pub util-indent_position_padding {𝓁} : util-indent_position_padding-given {𝓁, _}
+util-indent_position_padding = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. now.line.pad + length now.line.bytes.now - now.i;
+}
+
+abbrev pub util-indent_width {𝓁} : util-indent_width-given {𝓁, _}
+util-indent_width = record {
+  loop-line = λ now. ⊤;
+  loop-line-measure = λ now. now.line.pad + length now.line.bytes.now - now.pos;
+}
+
+abbrev pub util-left_space_len {𝓁} : util-left_space_len-given {𝓁, _}
+util-left_space_len = record {
+  loop-bytes = λ now. now.i ≤ length now.bytes.now;
+  loop-bytes-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub util-right_space_len {𝓁} : util-right_space_len-given {𝓁, _}
+util-right_space_len = record {
+  loop-n = λ now. ⊤;
+  loop-n-measure = λ now. length now.bytes - now.n;
+}
+
+abbrev pub util-rune_at {𝓁} : util-rune_at-given {𝓁, _}
+util-rune_at = record {
+  loop-bytes = λ now. ⊤;
+  loop-bytes-measure = λ now. now.i;
+}
+
+-- ---- writer
+
+abbrev pub writer-escape_into {𝓁} : writer-escape_into-given {𝓁, _}
+writer-escape_into = record {
+  loop-c = λ now. now.out.old ++ escaped now.c-iterator ≡ now.args.out.old ++ escaped now.text.now;
+}
+
+abbrev pub writer-impl-Writer-spaces {𝓁} : writer-impl-Writer-spaces-given {𝓁, _}
+writer-impl-Writer-spaces = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub writer-relative {𝓁} : writer-relative-given {𝓁, _}
+writer-relative = record {
+  loop-c = λ now. relative now.c-iterator ≡ relative now.url.now;
+}
+
+abbrev pub writer-starts {𝓁} : writer-starts-given {𝓁, _}
+writer-starts = record {
+  loop-need = λ now. starts now.need.now now.left.now ≡ starts now.prefix.now now.text.now;
+  loop-need-measure = λ now. length now.need;
+}
+
+abbrev pub writer-visible {𝓁} : writer-visible-given {𝓁, _}
+writer-visible = record {
+  loop-c = λ now. visible now.c-iterator ≡ visible now.text.now;
+}

@@ -2,7 +2,7 @@
 --
 -- From iluebbe/coilregex, coilregex/specs/Meaning.antt, commit
 -- 5699f986b129d503f6bdb610dc2fe2850ac99053, under Apache-2.0.
--- Modified by the Guizo project: this note was added, and nothing else changed.
+-- Modified by the Guizo project: `Pattern`, `IsPlaced` and `Locates` were added, for ^ and $.
 
 -- What a regular expression stands for, and what a search for it gives.
 
@@ -66,3 +66,24 @@ IsFirst it text start end =
 abbrev pub Finds : Expression → (text : List ℕ) → Option (ℕ × ℕ) → Type 0
 Finds it text none = (s t : ℕ) → IsMatch it text s t → ⊥
 Finds it text (some (start, end)) = IsMatch it text start end × IsFirst it text start end
+
+-- ---- A whole pattern
+
+-- An expression, and whether a match has to start where the text does, and to end where it does.
+pub record Pattern : Type 0 where
+  pub it : Expression
+  pub at_start : Bool
+  pub at_end : Bool
+
+abbrev pub IsPlaced : Pattern → (text : List ℕ) (start end : ℕ) → Type 0
+IsPlaced pattern text start end =
+    IsMatch pattern.it text start end
+    × (pattern.at_start ≡ true → start ≡ 0)
+    × (pattern.at_end ≡ true → end ≡ length text)
+
+-- As `Finds`, of the matches that are in such a place.
+abbrev pub Locates : Pattern → (text : List ℕ) → Option (ℕ × ℕ) → Type 0
+Locates pattern text none = (s t : ℕ) → IsPlaced pattern text s t → ⊥
+Locates pattern text (some (start, end)) =
+    IsPlaced pattern text start end
+    × ((s t : ℕ) → IsPlaced pattern text s t → (start < s) ⊎ ((start ≡ s) × (t ≤ end)))

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import os
 import subprocess
@@ -168,6 +169,40 @@ class TheCommand(unittest.TestCase):
         for scanned in (self.scan(), self.scan_commits()):
             self.assertEqual((scanned[0], scanned[1].count(":1: github-token: ")), (1, 4), scanned[1])
 
+    def test_an_address_in_a_file_that_was_taken_is_its_author_s_and_a_token_is_not(self) -> None:
+        taken, changed = b"write to them@example.com\n", b"write to somebody@example.com\n"
+        named = "".join(f"{hashlib.sha256(taken).hexdigest()} {'0' * 64} {name}\n" for name in ("a.md", "b.md"))
+        own = f"{hashlib.sha256(changed).hexdigest()} - own.md\n"
+        self.commit("three files", {"guizo/community/files.txt": f"# hash, hash there, name\n{named}{own}".encode(),
+                                    "guizo/community/a.md": taken, "guizo/community/b.md": changed, "guizo/community/own.md": changed})
+        for scanned in (self.scan(), self.scan_commits()):
+            self.assertEqual((scanned[0], scanned[1].count(": email: ")), (1, 2), scanned[1])
+            self.assertNotIn("community/a.md", scanned[1])
+        with_token = f"{TOKEN}\n".encode()
+        self.commit("a token", {"guizo/community/files.txt": f"{hashlib.sha256(with_token).hexdigest()} {'0' * 64} a.md\n".encode(),
+                                "guizo/community/a.md": with_token, "guizo/community/b.md": None, "guizo/community/own.md": None})
+        self.assertIn("community/a.md:1: github-token: ", self.scan()[1])
+
+    def test_a_line_of_the_core_is_not_the_fork_s_to_take_out(self) -> None:
+        self.commit("the core", {"other.md": b"write to them@example.com\n"})
+        core = self.git("rev-parse", "HEAD")
+        files = {"policy.toml": f'owned = ["guizo/"]\ncore_commit = "{core}"\n[[divergence]]\npath = "other.md"\n'.encode(),
+                 "other.md": b"write to them@example.com\nand a line\n"}
+        self.commit("a file of the core, changed", files)
+        self.assertEqual((self.scan(), self.scan_commits()), ((0, ""), (0, "")))
+        self.commit("one address more", {"other.md": b"write to them@example.com\nor to somebody@example.com\n"})
+        for scanned in (self.scan(), self.scan_commits()):
+            self.assertEqual((scanned[0], scanned[1].count(": email: ")), (1, 1), scanned[1])
+
+    def test_the_policy_may_name_more_paths_than_a_command_line_holds(self) -> None:
+        others = "".join(f'  "other/{number:0100}.md",\n' for number in range(30000))
+        self.commit("a long policy", {"policy.toml": f'owned = [\n{others}  "guizo/a.md",\n]\n'.encode()})
+        self.commit("a leak in a file of the policy, and one beside it",
+                    {"guizo/a.md": f"{TOKEN}\n".encode(), "guizo/a.md.txt": f"{TOKEN}\n".encode()})
+        for scanned in (self.scan(), self.scan_commits()):
+            self.assertEqual((scanned[0], scanned[1].count("guizo/a.md:1: github-token: ")), (1, 1), scanned[1])
+            self.assertIn("1 problem(s)", scanned[1])
+
     def test_a_file_that_is_not_text_is_a_finding_until_the_history_is_free_of_it(self) -> None:
         added = self.commit("a picture", {"guizo/a.png": b"\x89PNG\0"})
         self.assertEqual(self.scan(), (1, f"leak scan: 1 problem(s)\n  guizo/a.png: {scan.NOT_TEXT}\n"))
@@ -235,6 +270,20 @@ class TheCommand(unittest.TestCase):
         code, errors = self.scan_commits()
         self.assertEqual(code, 1)
         self.assertIn(f"{changed}:message:3: github-token: ", errors)
+
+    def test_a_file_of_the_base_answers_only_for_the_lines_that_the_fork_added(self) -> None:
+        self.commit("a file of the base", {"theirs.txt": f"one\n{TOKEN}\n".encode()})
+        policy = (f'base_commit = "{self.git("rev-parse", "HEAD")}"\nowned = ["guizo/"]\n'
+                  '[[divergence]]\npath = "theirs.txt"\nkind = "modified"\n').encode()
+        self.commit("a change", {"policy.toml": policy, "theirs.txt": f"zero\none\r\n{TOKEN}\r\n".encode()})
+        self.assertEqual(self.scan(), (0, ""))
+        self.commit("a leak", {"theirs.txt": f"zero\none\n{TOKEN}\nand {TOKEN}\n".encode()})
+        code, errors = self.scan()
+        self.assertEqual((code, errors.count("github-token")), (1, 1), errors)
+        self.assertIn("  theirs.txt:4: github-token: ", errors)
+        # A file of the fork's own has no base to point at, even where the base has one of that name.
+        self.commit("the fork's own", {"policy.toml": policy.replace(b'["guizo/"]', b'["guizo/", "theirs.txt"]')})
+        self.assertEqual(self.scan()[1].count("github-token"), 2)
 
     def test_a_history_without_leaks_passes(self) -> None:
         self.commit("a change", {"guizo/a.rs": b"// nothing\n", "outside.png": b"\0"})

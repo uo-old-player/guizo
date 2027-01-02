@@ -1,0 +1,589 @@
+hybrid-array 0.4.16, MIT OR Apache-2.0, https://github.com/RustCrypto/hybrid-array
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/flatten.rs
++++ b/src/flatten.rs
+@@ -57,7 +57,7 @@
+     // Basically, this is doing transmute between [T; K*N] and [[T; K], M], which is guaranteed to
+     // be safe by the Rust memory layout of these types.
+     fn unflatten(self) -> Array<Self::Part, M> {
+-        let part_size = Quot::<N, M>::USIZE;
++        let part_size = Quot::<N, M>::USIZE();
+         let whole = ManuallyDrop::new(self);
+         Array::from_fn(|i| unsafe {
+             let offset = i.checked_mul(part_size).expect("overflow");
+@@ -78,7 +78,7 @@
+     // Basically, this is doing transmute between [T; K*N] and [[T; K], M], which is guaranteed to
+     // be safe by the Rust memory layout of these types.
+     fn unflatten(self) -> Array<Self::Part, M> {
+-        let part_size = Quot::<N, M>::USIZE;
++        let part_size = Quot::<N, M>::USIZE();
+         let mut ptr: *const T = self.as_ptr();
+         Array::from_fn(|_i| unsafe {
+             let part = &*(ptr.cast());
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -44,7 +44,7 @@
+ //!
+ //! [`ArraySize`] bounds on the [`typenum::Unsigned`] trait, which can be used to obtain integer
+ //! sizes of arrays via associated constants. For example, to obtain the size of an `ArraySize` as
+-//! a `usize`, use the associated [`typenum::Unsigned::USIZE`] constant.
++//! a `usize`, use the associated [`typenum::Unsigned::USIZE()`] constant.
+ //!
+ //! ### [`AsArrayRef`] and [`AsArrayMut`] traits
+ //!
+@@ -174,27 +174,27 @@
+ {
+     /// Returns a slice containing the entire array. Equivalent to `&s[..]`.
+     #[inline]
+-    pub const fn as_slice(&self) -> &[T] {
++    pub fn as_slice(&self) -> &[T] {
+         // SAFETY: `[T]` is layout-identical to `Array<T, U>`, which is a `repr(transparent)`
+         // newtype for `[T; N]`.
+-        unsafe { slice::from_raw_parts(self.as_ptr(), U::USIZE) }
++        unsafe { slice::from_raw_parts(self.as_ptr(), U::USIZE()) }
+     }
+ 
+     /// Returns a mutable slice containing the entire array. Equivalent to `&mut s[..]`.
+     #[inline]
+-    pub const fn as_mut_slice(&mut self) -> &mut [T] {
++    pub fn as_mut_slice(&mut self) -> &mut [T] {
+         // SAFETY: `[T]` is layout-identical to `Array<T, U>`, which is a `repr(transparent)`
+         // newtype for `[T; N]`.
+-        unsafe { slice::from_raw_parts_mut(self.as_mut_ptr(), U::USIZE) }
++        unsafe { slice::from_raw_parts_mut(self.as_mut_ptr(), U::USIZE()) }
+     }
+ 
+     /// Returns a pointer to the start of the array.
+-    pub const fn as_ptr(&self) -> *const T {
++    pub fn as_ptr(&self) -> *const T {
+         ptr::from_ref::<Self>(self).cast::<T>()
+     }
+ 
+     /// Returns a mutable pointer to the start of the array.
+-    pub const fn as_mut_ptr(&mut self) -> *mut T {
++    pub fn as_mut_ptr(&mut self) -> *mut T {
+         ptr::from_mut::<Self>(self).cast::<T>()
+     }
+ 
+@@ -252,7 +252,7 @@
+         unsafe {
+             let array = ManuallyDrop::new(self);
+             let head = ptr::read(array.as_ptr().cast());
+-            let tail = ptr::read(array.as_ptr().add(N::USIZE).cast());
++            let tail = ptr::read(array.as_ptr().add(N::USIZE()).cast());
+             (head, tail)
+         }
+     }
+@@ -268,7 +268,7 @@
+         unsafe {
+             let array_ptr = self.as_ptr();
+             let head = &*array_ptr.cast();
+-            let tail = &*array_ptr.add(N::USIZE).cast();
++            let tail = &*array_ptr.add(N::USIZE()).cast();
+             (head, tail)
+         }
+     }
+@@ -284,7 +284,7 @@
+         unsafe {
+             let array_ptr = self.as_mut_ptr();
+             let head = &mut *array_ptr.cast();
+-            let tail = &mut *array_ptr.add(N::USIZE).cast();
++            let tail = &mut *array_ptr.add(N::USIZE()).cast();
+             (head, tail)
+         }
+     }
+@@ -294,10 +294,10 @@
+     /// Returns `None` if the slice's length is not exactly equal to the array size.
+     #[inline]
+     #[must_use]
+-    pub const fn slice_as_array(slice: &[T]) -> Option<&Self> {
+-        if slice.len() == U::USIZE {
+-            // SAFETY: `Self` is ensured to be layout-identical to `[T; U::USIZE]`, and immediately
+-            // above we validated that `slice` is also layout-identical to `[T; U::USIZE]`,
++    pub fn slice_as_array(slice: &[T]) -> Option<&Self> {
++        if slice.len() == U::USIZE() {
++            // SAFETY: `Self` is ensured to be layout-identical to `[T; U::USIZE()]`, and immediately
++            // above we validated that `slice` is also layout-identical to `[T; U::USIZE()]`,
+             // therefore the cast is valid.
+             unsafe { Some(&*slice.as_ptr().cast()) }
+         } else {
+@@ -311,10 +311,10 @@
+     /// Returns `None` if the slice's length is not exactly equal to the array size.
+     #[inline]
+     #[must_use]
+-    pub const fn slice_as_mut_array(slice: &mut [T]) -> Option<&mut Self> {
+-        if slice.len() == U::USIZE {
+-            // SAFETY: `Self` is ensured to be layout-identical to `[T; U::USIZE]`, and immediately
+-            // above we validated that `slice` is also layout-identical to `[T; U::USIZE]`,
++    pub fn slice_as_mut_array(slice: &mut [T]) -> Option<&mut Self> {
++        if slice.len() == U::USIZE() {
++            // SAFETY: `Self` is ensured to be layout-identical to `[T; U::USIZE()]`, and immediately
++            // above we validated that `slice` is also layout-identical to `[T; U::USIZE()]`,
+             // therefore the cast is valid.
+             unsafe { Some(&mut *slice.as_mut_ptr().cast()) }
+         } else {
+@@ -329,13 +329,13 @@
+     /// Panics if `U` is 0.
+     #[allow(clippy::arithmetic_side_effects)]
+     #[inline]
+-    pub const fn slice_as_chunks(buf: &[T]) -> (&[Self], &[T]) {
+-        assert!(U::USIZE != 0, "chunk size must be non-zero");
+-        // Arithmetic safety: we have checked that `N::USIZE` is not zero, thus
++    pub fn slice_as_chunks(buf: &[T]) -> (&[Self], &[T]) {
++        assert!(U::USIZE() != 0, "chunk size must be non-zero");
++        // Arithmetic safety: we have checked that `N::USIZE()` is not zero, thus
+         // division always returns correct result. `tail_pos` can not be bigger than `buf.len()`,
+         // thus overflow on multiplication and underflow on substraction are impossible.
+-        let chunks_len = buf.len() / U::USIZE;
+-        let tail_pos = U::USIZE * chunks_len;
++        let chunks_len = buf.len() / U::USIZE();
++        let tail_pos = U::USIZE() * chunks_len;
+         let tail_len = buf.len() - tail_pos;
+         unsafe {
+             let ptr = buf.as_ptr();
+@@ -352,13 +352,13 @@
+     /// Panics if `U` is 0.
+     #[allow(clippy::arithmetic_side_effects)]
+     #[inline]
+-    pub const fn slice_as_chunks_mut(buf: &mut [T]) -> (&mut [Self], &mut [T]) {
+-        assert!(U::USIZE != 0, "chunk size must be non-zero");
+-        // Arithmetic safety: we have checked that `N::USIZE` is not zero, thus
++    pub fn slice_as_chunks_mut(buf: &mut [T]) -> (&mut [Self], &mut [T]) {
++        assert!(U::USIZE() != 0, "chunk size must be non-zero");
++        // Arithmetic safety: we have checked that `N::USIZE()` is not zero, thus
+         // division always returns correct result. `tail_pos` can not be bigger than `buf.len()`,
+         // thus overflow on multiplication and underflow on substraction are impossible.
+-        let chunks_len = buf.len() / U::USIZE;
+-        let tail_pos = U::USIZE * chunks_len;
++        let chunks_len = buf.len() / U::USIZE();
++        let tail_pos = U::USIZE() * chunks_len;
+         let tail_len = buf.len() - tail_pos;
+         unsafe {
+             let ptr = buf.as_mut_ptr();
+@@ -373,10 +373,10 @@
+     /// # Panics
+     /// - if the length calculation for the flattened slice overflows
+     #[inline]
+-    pub const fn slice_as_flattened(slice: &[Self]) -> &[T] {
++    pub fn slice_as_flattened(slice: &[Self]) -> &[T] {
+         let len = slice
+             .len()
+-            .checked_mul(U::USIZE)
++            .checked_mul(U::USIZE())
+             .expect("slice len overflow");
+ 
+         // SAFETY: `[T]` is layout-identical to `Array<T, U>`, which is a `repr(transparent)`
+@@ -389,10 +389,10 @@
+     /// # Panics
+     /// - if the length calculation for the flattened slice overflows
+     #[inline]
+-    pub const fn slice_as_flattened_mut(slice: &mut [Self]) -> &mut [T] {
++    pub fn slice_as_flattened_mut(slice: &mut [Self]) -> &mut [T] {
+         let len = slice
+             .len()
+-            .checked_mul(U::USIZE)
++            .checked_mul(U::USIZE())
+             .expect("slice len overflow");
+ 
+         // SAFETY: `[T]` is layout-identical to `Array<T, U>`, which is a `repr(transparent)`
+@@ -401,18 +401,6 @@
+     }
+ }
+ 
+-impl<T> Array<T, U1> {
+-    /// Convert a reference to `T` into a reference to an [`Array`] of length [`U1`].
+-    pub const fn from_ref(r: &T) -> &Self {
+-        Self::cast_from_core(core::array::from_ref(r))
+-    }
+-
+-    /// Converts a mutable reference to `T` into a mutable reference to an [`Array`] of
+-    /// length [`U1`].
+-    pub const fn from_mut(r: &mut T) -> &mut Self {
+-        Self::cast_from_core_mut(core::array::from_mut(r))
+-    }
+-}
+ 
+ impl<T, U, V> Array<Array<T, U>, V>
+ where
+@@ -449,7 +437,7 @@
+     /// let empty_slice_of_arrays: &Array<Array<u32, U10>, U0>  = &Array([]);
+     /// assert!(empty_slice_of_arrays.as_flattened().is_empty());
+     /// ```
+-    pub const fn as_flattened(&self) -> &[T] {
++    pub fn as_flattened(&self) -> &[T] {
+         Array::slice_as_flattened(self.as_slice())
+     }
+ 
+@@ -478,58 +466,11 @@
+     /// add_5_to_all(array.as_flattened_mut());
+     /// assert_eq!(array, Array([Array([6, 7, 8]), Array([9, 10, 11]), Array([12, 13, 14])]));
+     /// ```
+-    pub const fn as_flattened_mut(&mut self) -> &mut [T] {
++    pub fn as_flattened_mut(&mut self) -> &mut [T] {
+         Array::slice_as_flattened_mut(self.as_mut_slice())
+     }
+ }
+ 
+-// Impls which depend on the inner array type being `[T; N]`.
+-impl<T, U, const N: usize> Array<T, U>
+-where
+-    U: ArraySize<ArrayType<T> = [T; N]>,
+-{
+-    /// Cast a reference to a core array to an [`Array`] reference.
+-    #[inline]
+-    pub const fn cast_from_core(array_ref: &[T; N]) -> &Self {
+-        // SAFETY: `Self` is a `repr(transparent)` newtype for `[T; N]`
+-        unsafe { &*array_ref.as_ptr().cast() }
+-    }
+-
+-    /// Cast a mutable reference to a core array to an [`Array`] reference.
+-    #[inline]
+-    pub const fn cast_from_core_mut(array_ref: &mut [T; N]) -> &mut Self {
+-        // SAFETY: `Self` is a `repr(transparent)` newtype for `[T; 1]`
+-        unsafe { &mut *array_ref.as_mut_ptr().cast() }
+-    }
+-
+-    /// Transform slice to slice of core array type.
+-    #[inline]
+-    pub const fn cast_slice_from_core(slice: &[[T; N]]) -> &[Self] {
+-        // SAFETY: `Self` is a `repr(transparent)` newtype for `[T; N]`
+-        unsafe { slice::from_raw_parts(slice.as_ptr().cast(), slice.len()) }
+-    }
+-
+-    /// Transform mutable slice to mutable slice of core array type.
+-    #[inline]
+-    pub const fn cast_slice_from_core_mut(slice: &mut [[T; N]]) -> &mut [Self] {
+-        // SAFETY: `Self` is a `repr(transparent)` newtype for `[T; N]`
+-        unsafe { slice::from_raw_parts_mut(slice.as_mut_ptr().cast(), slice.len()) }
+-    }
+-
+-    /// Transform slice to slice of core array type.
+-    #[inline]
+-    pub const fn cast_slice_to_core(slice: &[Self]) -> &[[T; N]] {
+-        // SAFETY: `Self` is a `repr(transparent)` newtype for `[T; N]`
+-        unsafe { slice::from_raw_parts(slice.as_ptr().cast(), slice.len()) }
+-    }
+-
+-    /// Transform mutable slice to mutable slice of core array type.
+-    #[inline]
+-    pub const fn cast_slice_to_core_mut(slice: &mut [Self]) -> &mut [[T; N]] {
+-        // SAFETY: `Self` is a `repr(transparent)` newtype for `[T; N]`
+-        unsafe { slice::from_raw_parts_mut(slice.as_mut_ptr().cast(), slice.len()) }
+-    }
+-}
+ 
+ impl<T, U> Array<MaybeUninit<T>, U>
+ where
+@@ -537,7 +478,7 @@
+ {
+     /// Create an uninitialized array of [`MaybeUninit`]s for the given type.
+     #[must_use]
+-    pub const fn uninit() -> Array<MaybeUninit<T>, U> {
++    pub fn uninit() -> Array<MaybeUninit<T>, U> {
+         // SAFETY: `Array` is a `repr(transparent)` newtype for `[MaybeUninit<T>, N]`, i.e. an
+         // array of uninitialized memory mediated via the `MaybeUninit` interface, where the inner
+         // type is constrained by `ArraySize` impls which can only be added by this crate.
+@@ -603,15 +544,6 @@
+     }
+ }
+ 
+-impl<T, U, const N: usize> AsRef<[T; N]> for Array<T, U>
+-where
+-    U: ArraySize<ArrayType<T> = [T; N]>,
+-{
+-    #[inline]
+-    fn as_ref(&self) -> &[T; N] {
+-        &self.0
+-    }
+-}
+ 
+ impl<T, U> AsMut<Array<T, U>> for Array<T, U>
+ where
+@@ -633,15 +565,6 @@
+     }
+ }
+ 
+-impl<T, U, const N: usize> AsMut<[T; N]> for Array<T, U>
+-where
+-    U: ArraySize<ArrayType<T> = [T; N]>,
+-{
+-    #[inline]
+-    fn as_mut(&mut self) -> &mut [T; N] {
+-        &mut self.0
+-    }
+-}
+ 
+ impl<T, U> Borrow<[T]> for Array<T, U>
+ where
+@@ -653,15 +576,6 @@
+     }
+ }
+ 
+-impl<T, U, const N: usize> Borrow<[T; N]> for Array<T, U>
+-where
+-    U: ArraySize<ArrayType<T> = [T; N]>,
+-{
+-    #[inline]
+-    fn borrow(&self) -> &[T; N] {
+-        &self.0
+-    }
+-}
+ 
+ impl<T, U> BorrowMut<[T]> for Array<T, U>
+ where
+@@ -673,15 +587,6 @@
+     }
+ }
+ 
+-impl<T, U, const N: usize> BorrowMut<[T; N]> for Array<T, U>
+-where
+-    U: ArraySize<ArrayType<T> = [T; N]>,
+-{
+-    #[inline]
+-    fn borrow_mut(&mut self) -> &mut [T; N] {
+-        &mut self.0
+-    }
+-}
+ 
+ impl<T, U> Clone for Array<T, U>
+ where
+@@ -752,65 +657,11 @@
+ {
+ }
+ 
+-impl<T, U, const N: usize> From<[T; N]> for Array<T, U>
+-where
+-    U: ArraySize<ArrayType<T> = [T; N]>,
+-{
+-    #[inline]
+-    fn from(arr: [T; N]) -> Array<T, U> {
+-        Array(arr)
+-    }
+-}
+ 
+-impl<T, U, const N: usize> From<Array<T, U>> for [T; N]
+-where
+-    U: ArraySize<ArrayType<T> = [T; N]>,
+-{
+-    #[inline]
+-    fn from(arr: Array<T, U>) -> [T; N] {
+-        arr.0
+-    }
+-}
+ 
+-impl<'a, T, U, const N: usize> From<&'a [T; N]> for &'a Array<T, U>
+-where
+-    U: ArraySize<ArrayType<T> = [T; N]>,
+-{
+-    #[inline]
+-    fn from(array_ref: &'a [T; N]) -> &'a Array<T, U> {
+-        Array::cast_from_core(array_ref)
+-    }
+-}
+ 
+-impl<'a, T, U, const N: usize> From<&'a Array<T, U>> for &'a [T; N]
+-where
+-    U: ArraySize<ArrayType<T> = [T; N]>,
+-{
+-    #[inline]
+-    fn from(array_ref: &'a Array<T, U>) -> &'a [T; N] {
+-        array_ref.as_ref()
+-    }
+-}
+ 
+-impl<'a, T, U, const N: usize> From<&'a mut [T; N]> for &'a mut Array<T, U>
+-where
+-    U: ArraySize<ArrayType<T> = [T; N]>,
+-{
+-    #[inline]
+-    fn from(array_ref: &'a mut [T; N]) -> &'a mut Array<T, U> {
+-        Array::cast_from_core_mut(array_ref)
+-    }
+-}
+ 
+-impl<'a, T, U, const N: usize> From<&'a mut Array<T, U>> for &'a mut [T; N]
+-where
+-    U: ArraySize<ArrayType<T> = [T; N]>,
+-{
+-    #[inline]
+-    fn from(array_ref: &'a mut Array<T, U>) -> &'a mut [T; N] {
+-        array_ref.as_mut()
+-    }
+-}
+ 
+ #[cfg(feature = "alloc")]
+ impl<T, U> From<Array<T, U>> for alloc::boxed::Box<[T]>
+@@ -869,29 +720,7 @@
+     }
+ }
+ 
+-impl<T, I, U> Index<I> for Array<T, U>
+-where
+-    [T]: Index<I>,
+-    U: ArraySize,
+-{
+-    type Output = <[T] as Index<I>>::Output;
+-
+-    #[inline]
+-    fn index(&self, index: I) -> &Self::Output {
+-        Index::index(self.as_slice(), index)
+-    }
+-}
+ 
+-impl<T, I, U> IndexMut<I> for Array<T, U>
+-where
+-    [T]: IndexMut<I>,
+-    U: ArraySize,
+-{
+-    #[inline]
+-    fn index_mut(&mut self, index: I) -> &mut Self::Output {
+-        IndexMut::index_mut(self.as_mut_slice(), index)
+-    }
+-}
+ 
+ impl<T, U> PartialEq for Array<T, U>
+ where
+@@ -904,27 +733,7 @@
+     }
+ }
+ 
+-impl<T, U, const N: usize> PartialEq<[T; N]> for Array<T, U>
+-where
+-    T: PartialEq,
+-    U: ArraySize<ArrayType<T> = [T; N]>,
+-{
+-    #[inline]
+-    fn eq(&self, other: &[T; N]) -> bool {
+-        self.0.eq(other)
+-    }
+-}
+ 
+-impl<T, U, const N: usize> PartialEq<Array<T, U>> for [T; N]
+-where
+-    T: PartialEq,
+-    U: ArraySize<ArrayType<T> = [T; N]>,
+-{
+-    #[inline]
+-    fn eq(&self, other: &Array<T, U>) -> bool {
+-        self.eq(&other.0)
+-    }
+-}
+ 
+ impl<T, U> PartialOrd for Array<T, U>
+ where
+@@ -1220,9 +1029,9 @@
+ 
+ /// Generate a [`TryFromSliceError`] if the slice doesn't match the given length.
+ fn check_slice_length<T, U: ArraySize>(slice: &[T]) -> Result<(), TryFromSliceError> {
+-    debug_assert_eq!(Array::<(), U>::default().len(), U::USIZE);
++    debug_assert_eq!(Array::<(), U>::default().len(), U::USIZE());
+ 
+-    if slice.len() == U::USIZE {
++    if slice.len() == U::USIZE() {
+         Ok(())
+     } else {
+         // Hack: `TryFromSliceError` lacks a public constructor, so this fakes one
+--- a/src/serde.rs
++++ b/src/serde.rs
+@@ -29,7 +29,7 @@
+             type Value = Array<T, U>;
+ 
+             fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+-                write!(formatter, "an array of length {}", U::USIZE)
++                write!(formatter, "an array of length {}", U::USIZE())
+             }
+ 
+             fn visit_seq<A>(self, mut seq: A) -> Result<Array<T, U>, A::Error>
+@@ -47,7 +47,7 @@
+             element: PhantomData,
+         };
+ 
+-        deserializer.deserialize_tuple(U::USIZE, visitor)
++        deserializer.deserialize_tuple(U::USIZE(), visitor)
+     }
+ }
+ 
+@@ -60,7 +60,7 @@
+     where
+         S: Serializer,
+     {
+-        let mut seq = serializer.serialize_tuple(U::USIZE)?;
++        let mut seq = serializer.serialize_tuple(U::USIZE())?;
+ 
+         for elem in self {
+             seq.serialize_element(elem)?;
+--- a/src/sizes.rs
++++ b/src/sizes.rs
+@@ -16,12 +16,12 @@
+ /// Implement the `ArraySize` and `AssocArraySize` traits for a given list of `N => UN, ...`
+ /// mappings.
+ ///
+-/// `N` is used over `UN::USIZE` in order to improve compile times (avoids associated constant
++/// `N` is used over `UN::USIZE()` in order to improve compile times (avoids associated constant
+ /// resolution)
+ macro_rules! impl_array_sizes {
+     ($testname:ident, $($len:expr => $ty:ident),+ $(,)?) => {
+         $(
+-            // SAFETY: we depend on `<$ty as Unsigned>::USIZE == $len` for unsafe pointer casts.
++            // SAFETY: we depend on `<$ty as Unsigned>::USIZE() == $len` for unsafe pointer casts.
+             // We ensure this property holds by having the macro write a test for that below.
+             unsafe impl ArraySize for $ty {
+                 type ArrayType<T> = [T; $len];
+--- a/src/traits.rs
++++ b/src/traits.rs
+@@ -14,7 +14,7 @@
+ /// # Safety
+ ///
+ /// `ArrayType` MUST be an array with a number of elements exactly equal to
+-/// [`Unsigned::USIZE`]. Breaking this requirement will cause undefined behavior.
++/// [`Unsigned::USIZE()`]. Breaking this requirement will cause undefined behavior.
+ ///
+ /// NOTE: This trait is effectively sealed and can not be implemented by third-party crates.
+ /// It is implemented only for a number of types defined in [`typenum::consts`].
+@@ -23,18 +23,12 @@
+     /// Array type which corresponds to this size.
+     ///
+     /// This is always defined to be `[T; N]` where `N` is the same as
+-    /// [`ArraySize::USIZE`][`typenum::Unsigned::USIZE`].
++    /// [`ArraySize::USIZE()`][`typenum::Unsigned::USIZE()`].
+     type ArrayType<T>: AssocArraySize<Size = Self>
+         + AsRef<[T]>
+         + AsMut<[T]>
+         + Borrow<[T]>
+         + BorrowMut<[T]>
+-        + From<Array<T, Self>>
+-        + Index<usize>
+-        + Index<Range<usize>>
+-        + IndexMut<usize>
+-        + IndexMut<Range<usize>>
+-        + Into<Array<T, Self>>
+         + IntoIterator<Item = T>;
+ }
+ 
+@@ -127,25 +121,7 @@
+     }
+ }
+ 
+-impl<T, U, const N: usize> AsArrayRef<T> for [T; N]
+-where
+-    Self: AssocArraySize<Size = U>,
+-    U: ArraySize<ArrayType<T> = Self>,
+-{
+-    fn as_array_ref(&self) -> &Array<T, U> {
+-        self.into()
+-    }
+-}
+ 
+-impl<T, U, const N: usize> AsArrayMut<T> for [T; N]
+-where
+-    Self: AssocArraySize<Size = U>,
+-    U: ArraySize<ArrayType<T> = Self>,
+-{
+-    fn as_array_mut(&mut self) -> &mut Array<T, U> {
+-        self.into()
+-    }
+-}
+ 
+ /// Extension trait for `[T]` providing methods for working with [`Array`].
+ pub trait SliceExt<T>: sealed::Sealed {

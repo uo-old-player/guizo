@@ -1,0 +1,32 @@
+sobol_burley 0.5.0, MIT OR Apache-2.0, https://github.com/cessen/sobol_burley
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/wide.rs
++++ b/src/wide.rs
+@@ -1,6 +1,6 @@
+ //--------------------------------------------------------------------------
+ // x86/64 SSE
+-#[cfg(all(target_arch = "x86_64", feature = "simd"))]
++#[cfg(any())]
+ pub(crate) mod sse {
+     use core::arch::x86_64::{
+         __m128i, _mm_add_epi32, _mm_and_si128, _mm_or_si128, _mm_set1_epi32, _mm_set1_ps,
+@@ -317,12 +317,9 @@
+         }
+     }
+ }
+-#[cfg(all(target_arch = "x86_64", feature = "simd"))]
+-pub use sse::Int4;
+ 
+ //--------------------------------------------------------------------------
+ // Fallback
+-#[cfg(not(all(target_arch = "x86_64", feature = "simd")))]
+ pub(crate) mod fallback {
+     /// A packed set of four `u32`s.
+     ///
+@@ -547,5 +544,4 @@
+         }
+     }
+ }
+-#[cfg(not(all(target_arch = "x86_64", feature = "simd")))]
+ pub use fallback::Int4;

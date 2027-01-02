@@ -1,0 +1,403 @@
+//! A job may read the old file or its own target prefix, never another job.
+//! Only an exclusive new output may be written without advance validation.
+
+use schedule::{Job, jobs, lead, split};
+use crate::WIDTH;
+use std::{fs, io, thread};
+use std::ffi::OsStr;
+use std::io::{Seek, Write};
+use std::os::unix::fs::{FileExt, MetadataExt};
+
+const MIB: usize = 1_048_576;
+
+#[unconfined]
+fn joined(input: &mut fs::File, jobs: &[Job<'_>], size: usize, pad: usize,
+          output: &OsStr) -> io::Result<bool> {
+    let mut bytes = files::load_shifted(input, size, pad)?;
+    if bytes.len() != size.saturating_add(pad) { return Ok(false); }
+    let mut end: usize = 0;
+    for job in jobs {
+        let next = end.saturating_add(job.size);
+        if next > bytes.len() || end > next { return Ok(false); }
+        let (written, tail) = bytes.split_at_mut(next);
+        let dictionary = if job.length == 0 {
+            &tail[..0]
+        } else {
+            let Some(dict) = files::dictionary(tail, next, pad, job.offset, job.length)
+                else { return Ok(false); };
+            dict
+        };
+        let Ok(n) = decoder::delta::<WIDTH>(dictionary, job.delta, &mut written[end..], job.checked) else {
+            return Ok(false);
+        };
+        if n != job.size { return Ok(false); }
+        end = next;
+    }
+    if end > bytes.len() { return Ok(false); }
+    fs::write(output, &bytes[..end])?;
+    Ok(true)
+}
+
+#[unconfined]
+fn validate(source_len: usize, jobs: &[Job<'_>], two: bool) -> bool {
+    if two {
+        let (count, _) = split(jobs, 2);
+        if count != 0 && count < jobs.len() {
+            let (a, b) = jobs.split_at(count);
+            return thread::scope(|scope| {
+                match thread::Builder::new().spawn_scoped(scope, move || validate(source_len, a, false)) {
+                    Ok(child) => {
+                        let done = validate(source_len, b, false);
+                        child.join() && done
+                    }
+                    Err(_) => validate(source_len, jobs, false),
+                }
+            });
+        }
+    }
+    for job in jobs {
+        if !files::valid_window(source_len, job.encoded, job.size) { return false; }
+    }
+    true
+}
+
+fn largest(jobs: &[Job<'_>]) -> usize {
+    let mut size: usize = 0;
+    for job in jobs {
+        size = size.max(job.size);
+    }
+    size
+}
+
+fn reconstruct<'a>(source: &[u8], base: usize, job: &Job<'_>, buf: &'a mut [u8]) -> io::Result<&'a [u8]> {
+    if job.size > buf.len() { return Err(io::Error::from(io::ErrorKind::InvalidData)); }
+    let dictionary = if job.length == 0 {
+        &source[..0]
+    } else {
+        files::dictionary(source, base, 0, job.offset, job.length)
+            .ok_or(io::Error::from(io::ErrorKind::InvalidData))?
+    };
+    let window = &mut buf[..job.size];
+    match decoder::delta::<WIDTH>(dictionary, job.delta, window, job.checked) {
+        Ok(n) if n == job.size => Ok(window),
+        _ => Err(io::Error::from(io::ErrorKind::InvalidData)),
+    }
+}
+
+fn invalid() -> io::Error {
+    io::Error::from(io::ErrorKind::InvalidData)
+}
+
+// The disk variant contains one descriptor per job. Only the current
+// window is resident, even if the patch has hundreds of megabytes of data.
+#[derive(Clone, Copy)]
+struct Input<'a> {
+    file: &'a fs::File,
+    patch: Option<&'a fs::File>,
+    spans: &'a [(usize, usize)],
+    compact: bool,
+}
+
+#[unconfined]
+fn write_group(input: Input<'_>, first: usize, cache: Option<(&[u8], usize)>,
+               jobs: &[Job<'_>], out: Option<&fs::File>, mut pos: usize, buf: &mut [u8]) -> io::Result<()> {
+    let mut queue = if cache.is_none() { Some(crate::scatter::queue_buffer(input.compact)) } else { None };
+    if input.compact {
+        let Some(dest) = out else { return Err(invalid()); };
+        let Some(ref mut q) = queue else { return Err(invalid()); };
+        for job in jobs {
+            crate::scatter::compact(input.file, dest, pos, job, q, buf)?;
+            pos = pos.checked_add(job.size).ok_or(invalid())?;
+        }
+        return Ok(());
+    }
+    let mut needed: usize = 0;
+    if input.patch.is_some() {
+        let last = first.checked_add(jobs.len()).ok_or(invalid())?;
+        if last > input.spans.len() { return Err(invalid()); }
+        for &(_, n) in &input.spans[first..last] {
+            needed = needed.max(n);
+        }
+    }
+    let mut storage = files::scratch_buffer(needed);
+    let mut frontier = 0usize;
+    let mut index = first;
+    for job in jobs {
+        if job.size > buf.len() { return Err(invalid()); }
+        if cache.is_none() && input.patch.is_some() {
+            frontier = files::advise_window(input.file, job.offset, job.length, job.size, frontier);
+        }
+        let delta = if let Some(patch) = input.patch {
+            if index >= input.spans.len() { return Err(invalid()); }
+            let (start, length) = input.spans[index];
+            if length > storage.len() { return Err(invalid()); }
+            patch.read_exact_at(&mut storage[..length], start as u64)?;
+            index += 1;
+            &storage[..length]
+        } else {
+            job.delta
+        };
+        let frame = Job { encoded: &[], delta, length: job.length, offset: job.offset,
+                          size: job.size, cost: job.cost, checked: job.checked };
+        let bytes = if let Some((source, base)) = cache {
+            reconstruct(source, base, &frame, buf)?
+        } else {
+            let win = &mut buf[..job.size];
+            let Some(ref mut q) = queue else { return Err(invalid()); };
+            crate::scatter::fill(input.file, &frame, q, win)?;
+            &win[..]
+        };
+        if let Some(dest) = out {
+            dest.write_all_at(bytes, pos as u64)?;
+        }
+        pos = pos.checked_add(job.size).ok_or(invalid())?;
+    }
+    Ok(())
+}
+
+#[unconfined]
+fn dispatch(input: Input<'_>, first: usize, cache: Option<(&[u8], usize)>, jobs: &[Job<'_>],
+            out: Option<&fs::File>, pos: usize, workers: usize, buf: &mut [u8]) -> io::Result<()> {
+    if workers <= 1 { return write_group(input, first, cache, jobs, out, pos, buf); }
+    let (count, size) = split(jobs, workers);
+    if count == 0 || count >= jobs.len() { return write_group(input, first, cache, jobs, out, pos, buf); }
+    let off = pos.checked_add(size).ok_or(invalid())?;
+    let next = first.checked_add(count).ok_or(invalid())?;
+    let (a, b) = jobs.split_at(count);
+    let (left, right) = buf.split_at_mut(buf.len() / workers);
+    thread::scope(|scope| {
+        match thread::Builder::new().spawn_scoped(scope, move || write_group(input, first, cache, a, out, pos, left)) {
+            Ok(child) => {
+                let later = dispatch(input, next, cache, b, out, off, workers - 1, right);
+                // Finish every writer before handling an error. A decode
+                // failure takes priority over an unrelated failed write.
+                let earlier = child.join();
+                match later {
+                    Err(e) if e.kind() == io::ErrorKind::InvalidData => Err(e),
+                    other => { earlier?; other }
+                }
+            }
+            Err(_) => write_group(input, first, cache, jobs, out, pos, right),
+        }
+    })
+}
+
+const CACHE_LIMIT: usize = crate::scatter::LIMIT;
+
+// Reuse a whole dictionary across neighboring windows with many short
+// operations. Sparse updates need only a queue and one target per worker.
+#[unconfined]
+fn batches(mut input: Input<'_>, mut jobs: &[Job<'_>], size: usize, out: Option<&fs::File>, workers: usize)
+    -> io::Result<()> {
+    let mut start: usize = 0;
+    let mut end: usize = 0;
+    let mut pos: usize = 0;
+    let mut first: usize = 0;
+    let mut heavy: usize = 0;
+    for j in jobs {
+        if j.cost > (j.size / 128).saturating_mul(3) { heavy = heavy.saturating_add(1); }
+    }
+    let cap = largest(jobs).saturating_mul(workers);
+    let before = files::faults();
+    let mut scratch = if input.compact {
+        let mut total = 0usize;
+        let mut encoded = 0usize;
+        for j in jobs {
+            total = total.saturating_add(j.size);
+            encoded = encoded.saturating_add(j.delta.len());
+        }
+        let compact = if encoded > total / 2 { MIB / 8 } else { 1536 * 1024 };
+        let (mut buf, use_blocks) = files::probe_buffer(cap, compact);
+        if use_blocks {
+            let count = if total >= 16 * MIB && let Ok(cpus) = thread::available_parallelism() {
+                cpus.get().min(2)
+            } else { 1 };
+            return dispatch(input, 0, None, jobs, out, 0, count, &mut buf);
+        }
+        input.compact = false;
+        buf
+    } else {
+        files::scratch_buffer(cap)
+    };
+    let small = scratch.len() < 2 * MIB || files::faults().saturating_sub(before) >= 256;
+    let dense = (heavy >= jobs.len() / 2 && jobs.len() >= 4)
+        || (!small && size <= 256 * MIB && workers == 1);
+    if (small && size <= 64 * MIB) || (!dense && (small || size > CACHE_LIMIT)) {
+        return dispatch(input, 0, None, jobs, out, 0, workers, &mut scratch);
+    }
+    let mut buf = if small { Vec::zeroed(size.min(CACHE_LIMIT)) }
+                  else { files::scratch_buffer(size.min(CACHE_LIMIT)) };
+    while !jobs.is_empty() {
+        let Some(g) = schedule::group(jobs, size, buf.len()) else { return Err(invalid()); };
+        let (from, keep) = schedule::overlap(start, end, g.lo, g.hi, buf.len());
+        if keep > 0 && from > 0 { core::slice::copy_run(&mut buf, from, 0, keep); }
+        let chunk = &mut buf[..g.hi - g.lo];
+        if keep < chunk.len() {
+            input.file.read_exact_at(&mut chunk[keep..], (g.lo + keep) as u64)?;
+        }
+        let (group, rest) = jobs.split_at(g.count);
+        dispatch(input, first, Some((chunk, g.lo)), group, out, pos, workers, &mut scratch)?;
+        first = first.checked_add(g.count).ok_or(invalid())?;
+        pos = pos.checked_add(g.bytes).ok_or(invalid())?;
+        jobs = rest;
+        start = g.lo;
+        end = g.hi;
+    }
+    Ok(())
+}
+
+// This branch owns a newly created path. No pre-existing file or pipe
+// is opened for writing here. dispatch joins every worker before returning.
+#[unconfined]
+fn fresh(mut input: Input<'_>, jobs: &[Job<'_>], size: usize, output: &OsStr, workers: usize)
+    -> io::Result<Option<Outcome>> {
+    // Existing destinations, pipes and checked windows use the original
+    // full-window path. Only a new regular file can supply prior blocks.
+    input.compact = workers == 1 && size <= crate::scatter::COMPACT_LIMIT
+        && input.patch.is_none() && largest(jobs) >= 2 * MIB;
+    for job in jobs {
+        if job.checked { input.compact = false; break; }
+    }
+    let Ok(out) = fs::OpenOptions::new().read(input.compact).write(true).create_new(true).open(output) else {
+        return Ok(None);
+    };
+    match batches(input, jobs, size, Some(&out), workers) {
+        Ok(()) => Ok(Some(Outcome::Written)),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            // A worker can fail in a later window first. Remove this trial
+            // and let the ordered decoder choose the exact format error.
+            let created = out.metadata()?;
+            let current = fs::symlink_metadata(output)?;
+            if current.dev() != created.dev() || current.ino() != created.ino() {
+                return Err(io::Error::from(io::ErrorKind::Other));
+            }
+            fs::remove_file(output)?;
+            Ok(Some(Outcome::Skip))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[derive(Drop)]
+pub enum Outcome {
+    Skip,
+    Written,
+}
+
+#[unconfined]
+pub fn apply(input: &mut fs::File, patch: &[u8], declared: usize, output: &OsStr) -> io::Result<Outcome> {
+    let Ok(cpus) = thread::available_parallelism() else { return Ok(Outcome::Skip); };
+    let meta = input.metadata()?;
+    let size = meta.len() as usize;
+    if !meta.is_file() || size < declared / 2 || size > 2048 * MIB
+        || (declared < 2 * MIB && size < 8 * MIB) {
+        return Ok(Outcome::Skip);
+    }
+    let Ok(body) = format::header(patch) else { return Ok(Outcome::Skip); };
+    let Ok(list) = jobs(body, declared) else { return Ok(Outcome::Skip); };
+    let slice = list.as_slice();
+    // A dense single window with a small dictionary cannot amortize
+    // the deferred read queue or a split across workers.
+    if slice.len() == 1 && size <= 16 * MIB && slice[0].cost > declared / 16 {
+        return Ok(Outcome::Skip);
+    }
+    let mut cost: usize = 0;
+    let mut checked = false;
+    for job in slice {
+        cost = cost.saturating_add(job.cost);
+        checked = checked || job.checked;
+        if job.offset > size || job.length > size - job.offset || job.length > CACHE_LIMIT {
+            return Ok(Outcome::Skip);
+        }
+    }
+    let workers = writers(declared, cost, slice.len());
+    let small_pages = patch.len() >= 2 * MIB && files::faults() > (patch.len() / 8192) as u64;
+    if !small_pages && cpus.get() == 1 && declared > 64 * MIB && size <= CACHE_LIMIT {
+        if let Some(pad) = lead(slice, size, declared) {
+            if joined(input, slice, size, pad, output)? { return Ok(Outcome::Written); }
+            input.rewind()?;
+            return Ok(Outcome::Skip);
+        }
+    }
+    let source = Input { file: input, patch: None, spans: &[], compact: false };
+    if let Some(done) = fresh(source, slice, size, output, workers)? {
+        return Ok(done);
+    }
+    // A regular pre-existing destination may alias the input. Avoid opening
+    // a pipe for a speculative write. All skip paths retain the input cursor.
+    if declared <= 64 * MIB && !checked { return Ok(Outcome::Skip); }
+    let Ok(dest) = fs::metadata(output) else { return Ok(Outcome::Skip); };
+    if !dest.is_file() || (dest.dev() == meta.dev() && dest.ino() == meta.ino()) {
+        return Ok(Outcome::Skip);
+    }
+    if checked {
+        if batches(source, slice, size, None, 1).is_err() { return Ok(Outcome::Skip); }
+    } else if !validate(size, slice, cpus.get() >= 4) {
+        return Ok(Outcome::Skip);
+    }
+    let out = fs::OpenOptions::new().write(true).open(output)?;
+    let opened = out.metadata()?;
+    if !opened.is_file() || (opened.dev() == meta.dev() && opened.ino() == meta.ino()) {
+        return Ok(Outcome::Skip);
+    }
+    out.set_len(0)?;
+    batches(source, slice, size, Some(&out), workers)?;
+    Ok(Outcome::Written)
+}
+
+// Look ahead only through section lengths. If a legal encoding has more
+// leading zeros than fit here, the ordinary decoder will read all of them.
+// No partial scan is allowed to pick a format error or touch an output.
+#[unconfined]
+pub fn streamed(input: &fs::File, patch: &fs::File, length: usize, limit: usize, output: &OsStr)
+    -> io::Result<bool> {
+    if length < 4 * MIB || length > 2048 * MIB { return Ok(false); }
+    let meta = input.metadata()?;
+    let size = meta.len() as usize;
+    if !meta.is_file() || size < 64 * MIB || size > 2048 * MIB { return Ok(false); }
+    let mut head = [0u8; 4096];
+    patch.read_exact_at(&mut head, 0)?;
+    let Ok(rest) = format::header(&head) else { return Ok(false); };
+    if rest.len() >= head.len() { return Ok(false); }
+    let mut at = head.len() - rest.len();
+    let mut declared: usize = 0;
+    let mut cost: usize = 0;
+    let mut list = Vec::new();
+    let mut spans = Vec::new();
+    while at < length {
+        let count = (length - at).min(80);
+        patch.read_exact_at(&mut head[..count], at as u64)?;
+        if declared > limit { return Ok(false); }
+        let Ok(w) = schedule::frame(&head[..count], limit - declared, list.len())
+            else { return Ok(false); };
+        if w.header == 0 || w.header > count || w.offset > size || w.length > size - w.offset
+            || w.length > CACHE_LIMIT || w.body > 16 * MIB || w.body > length - at - w.header {
+            return Ok(false);
+        }
+        at += w.header;
+        spans.push((at, w.body));
+        list.push(Job { encoded: &[], delta: &[], length: w.length, offset: w.offset,
+                        size: w.size, cost: w.cost, checked: w.checked });
+        at += w.body;
+        cost = cost.saturating_add(w.cost);
+        declared = declared.saturating_add(w.size);
+    }
+    if declared > limit || declared < 2 * MIB || size < declared / 2 || list.len() < 2 {
+        return Ok(false);
+    }
+    let source = Input { file: input, patch: Some(patch), spans: spans.as_slice(), compact: false };
+    let count = writers(declared, cost, list.len());
+    match fresh(source, list.as_slice(), size, output, count)? {
+        Some(Outcome::Written) => Ok(true),
+        _ => Ok(false),
+    }
+}
+
+#[unconfined]
+fn writers(declared: usize, cost: usize, count: usize) -> usize {
+    let Ok(cpus) = thread::available_parallelism() else { return 1; };
+    if declared <= 64 * MIB { return 1; }
+    let ceiling = if cost > (declared / 128).saturating_mul(3) { 4 }
+                  else if declared <= 320 * MIB { 3 } else { 2 };
+    cpus.get().min(ceiling).min(count).max(1)
+}

@@ -1,0 +1,11 @@
+# Copyright 2026 Qubitpage
+# SPDX-License-Identifier: Apache-2.0
+# From the fork lambda-world/rattle-zen at commit 7ba930c0d, which has it from qubitpage/rattle-windows.
+
+load("//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "arm64",
+    proved = False,
+    deps = ["//library/std"],
+)

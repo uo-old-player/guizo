@@ -1,0 +1,7 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+from Rattle.strict_der.specs.Der use from_to_der_list
+
+pub ruleset default_tactic = (auto, with_lists, with_elements, from_to_der_list)

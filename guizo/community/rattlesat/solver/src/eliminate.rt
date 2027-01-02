@@ -1,0 +1,140 @@
+//! Eliminates variables. All clauses that follow by resolution on a variable say as much as the clauses that
+//! have it, so they replace those if they aren't more (Davis and Putnam, SatELite). If the variable is
+//! defined by a gate, only resolutions with the gate's clauses matter.
+
+use crate::gates::Finder;
+use crate::occurrences::Occurrences;
+use engine::checked::{at, put};
+use engine::trail::{Trail, UNSET};
+use kernel::{Kernel, negated};
+
+/// A variable with more clauses for one of its literals stays.
+const MOST_CLAUSES: u32 = 100;
+/// So does one that would give a longer clause.
+const LONGEST: usize = 100;
+
+#[derive(Drop)]
+pub struct Eliminator {
+    finder: Finder,
+    /// How many more clauses there may be after eliminating a variable.
+    pub bound: usize,
+    pub eliminated: u64,
+}
+
+impl Eliminator {
+    pub fn new() -> Eliminator {
+        Eliminator { finder: Finder::new(), bound: 0, eliminated: 0 }
+    }
+
+    /// Eliminates the variable, unless that gives too many clauses. Says whether it did.
+    pub fn eliminate(
+        &mut self,
+        kernel: &mut Kernel,
+        trail: &mut Trail,
+        occurrences: &mut Occurrences,
+        marks: &mut Vec<bool>,
+        variable: u32,
+    ) -> Option<bool>
+        ensures { kernel.new.problem ≡ kernel.old.problem }
+    {
+        let positive = variable.checked_mul(2)?;
+        let negative = negated(positive);
+        if trail.value(positive)? != UNSET
+            || occurrences.count_of(positive)? > MOST_CLAUSES
+            || occurrences.count_of(negative)? > MOST_CLAUSES
+        {
+            return Some(false);
+        }
+        self.finder.collect(occurrences, positive)?;
+        let test = self.finder.find(kernel, marks, positive)?;
+        if !self.has_few_resolvents(kernel, occurrences, marks, positive)? {
+            return Some(false);
+        }
+        let gate = self.finder.places();
+        let with = forget(kernel, occurrences, &self.finder.positive.clauses)?;
+        let against = forget(kernel, occurrences, &self.finder.negative.clauses)?;
+        let mut next = kernel.end();
+        // The kernel keeps those of the first literal.
+        if with.len() <= against.len() {
+            kernel.eliminate(positive, &with, &against, &gate, test)?;
+        } else {
+            kernel.eliminate(negative, &against, &with, &gate, test)?;
+        }
+        'resolvents: while let Some(place) = kernel.next_clause(&mut next) {
+            occurrences.enter(kernel, trail, place)?;
+        }
+        trail.eliminate(variable);
+        self.eliminated = self.eliminated.wrapping_add(1);
+        Some(true)
+    }
+
+    /// Whether the resolvents that aren't always true are few and short enough.
+    fn has_few_resolvents(
+        &self,
+        kernel: &Kernel,
+        occurrences: &mut Occurrences,
+        marks: &mut Vec<bool>,
+        positive: u32,
+    ) -> Option<bool> {
+        let (with, against) = (&self.finder.positive, &self.finder.negative);
+        let most = with.clauses.len().wrapping_add(against.clauses.len()).wrapping_add(self.bound);
+        let has_gate = with.gate > 0;
+        let mut work = 0u64;
+        let mut pairs = 0usize;
+        let mut is_fine = true;
+        let mut i = 0;
+        'one: while is_fine && i < with.clauses.len() {
+            let (_, place) = with.clauses[i];
+            let clause = kernel.clause(place)?;
+            for &literal in clause {
+                put(marks, literal as usize, true)?;
+            }
+            let mut j = 0;
+            'other: while is_fine && j < against.clauses.len() {
+                let (_, other_place) = against.clauses[j];
+                // With a gate, exactly one of the two has to belong to it.
+                if !has_gate || (i < with.gate) != (j < against.gate) {
+                    let other = kernel.clause(other_place)?;
+                    work = work.wrapping_add(1 + other.len() as u64 / 8);
+                    if let Some(more) = count_new(marks, other, negated(positive))? {
+                        pairs = pairs.wrapping_add(1);
+                        is_fine = pairs <= most && clause.len().wrapping_add(more) <= LONGEST;
+                    }
+                }
+                j += 1;
+            }
+            for &literal in clause {
+                put(marks, literal as usize, false)?;
+            }
+            i += 1;
+        }
+        occurrences.work = occurrences.work.wrapping_add(work);
+        Some(is_fine)
+    }
+}
+
+/// How many of the clause's literals aren't marked. `None` if the negation of one is, other than this one's.
+fn count_new(marks: &[bool], clause: &[u32], except: u32) -> Option<Option<usize>> {
+    let mut count = 0usize;
+    for &literal in clause {
+        if literal != except {
+            if at(marks, negated(literal) as usize)? {
+                return Some(None);
+            }
+            if !at(marks, literal as usize)? {
+                count = count.wrapping_add(1);
+            }
+        }
+    }
+    Some(Some(count))
+}
+
+/// Leaves out the clauses, and gives their places in ascending order.
+fn forget(kernel: &Kernel, occurrences: &mut Occurrences, clauses: &[(u32, u32)]) -> Option<Vec<u32>> {
+    let mut places = Vec::new();
+    for &(number, _) in clauses {
+        places.push(occurrences.forget(kernel, number)?);
+    }
+    places.sort_unstable();
+    Some(places)
+}

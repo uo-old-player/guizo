@@ -1,0 +1,15 @@
+get a
+put a 1
+put b 2
+put c 3
+get a
+put d 4
+get b
+put c 30
+put e 5
+get a
+get c
+peek c
+put f
+get d
+get e

@@ -1,0 +1,33 @@
+-- Signs of products of integers, and means of two and three integers.
+
+from Prim.Native.Nat use suc, zero
+from RattleIntegers.Integer use negsuc, pos, ℤ, ◌*ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from std.Logic use ◌≢◌
+from std.Path use refl, ◌≡◌
+
+pub not-negative : (m n : ℤ) → pos 0 ≤ℤ m → pos 0 ≤ℤ n → pos 0 ≤ℤ m *ℤ n
+not-negative (pos m) (pos n) _ _ = omega integers
+not-negative (negsuc m) _ h _ = absurd (omega (integers, h))
+not-negative (pos _) (negsuc n) _ h = absurd (omega (integers, h))
+
+pub cancel-≤ : (m n : ℤ) → pos 0 <ℤ m → pos 0 ≤ℤ m *ℤ n → pos 0 ≤ℤ n
+cancel-≤ _ (pos n) _ _ = omega integers
+cancel-≤ (pos (suc m)) (negsuc n) _ h = absurd (omega (integers, h))
+cancel-≤ (pos zero) (negsuc n) h _ = absurd (omega (integers, h))
+cancel-≤ (negsuc m) (negsuc n) h _ = absurd (omega (integers, h))
+
+pub cancel : (m n : ℤ) → m ≢ pos 0 → m *ℤ n ≡ pos 0 → n ≡ pos 0
+cancel _ (pos zero) _ _ = refl
+cancel (pos zero) _ h _ = absurd (h refl)
+cancel (pos (suc m)) (pos (suc n)) _ h = absurd (omega (integers, h))
+cancel (pos (suc m)) (negsuc n) _ h = absurd (omega (integers, h))
+cancel (negsuc m) (pos (suc n)) _ h = absurd (omega (integers, h))
+cancel (negsuc m) (negsuc n) _ h = absurd (omega (integers, h))
+
+pub product-positive : (m n : ℤ) → pos 0 <ℤ m → pos 0 <ℤ n → pos 0 <ℤ m *ℤ n
+product-positive (pos (suc m)) (pos (suc n)) _ _ = omega integers
+product-positive (pos zero) _ h _ = absurd (omega (integers, h))
+product-positive (negsuc m) _ h _ = absurd (omega (integers, h))
+product-positive (pos (suc _)) (pos zero) _ h = absurd (omega (integers, h))
+product-positive (pos (suc _)) (negsuc n) _ h = absurd (omega (integers, h))

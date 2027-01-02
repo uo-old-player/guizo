@@ -1,9 +1,11 @@
-<!-- Modified by the Guizo project: pull request 205, by 4lxn. -->
+<!-- Modified by the Guizo project: pull request 205, by 4lxn, and pull request 291, by YourWisemaker. -->
 # AnTT
 
-Research preview. Not maintained and not accepting contributions.
+Research preview from Anthropic. Upstream does not accept contributions; this copy, in the [Open Rattle](../README.md) fork, does: see [CONTRIBUTING.yaml](../CONTRIBUTING.yaml).
 
 Copyright 2026 Anthropic PBC
+
+*The rest of this README is from upstream. "We" in it means the AnTT authors at Anthropic, not Open Rattle.*
 
 AnTT[^1] is a proof assistant implementing predicative [Cartesian cubical type theory](https://www.cambridge.org/core/journals/mathematical-structures-in-computer-science/article/syntax-and-models-of-cartesian-cubical-type-theory/01B9E98DF997F0861E4BA13A34B72A7D). It is most directly inspired by (Cubical) [Agda](https://agda.readthedocs.io/en/latest/getting-started/what-is-agda.html) and [cooltt](https://github.com/RedPRL/cooltt). We use AnTT for the contract and proof layers of [Rattle](../rattle/README.md), our verified Rust-like systems programming language.
 
@@ -47,7 +49,7 @@ sum (x ∷ xs) = x + sum xs
 -- add_left_comm      : (n m k : ℕ) → n + (m + k) ≡ m + (n + k)
 sum (swap x y xs i) = add_left_comm x y (sum xs) i
 
-total : sum (7 ∷ 8 ∷ 9 ∷ []) ≡ 24
+total : sum [ 7, 8, 9 ] ≡ 24
 -- `sum` is opaque to the normalizer unless we ask to unfold it
 unfolding sum
 total = refl
@@ -65,9 +67,9 @@ cargo build --release -p antt -p antt-core
 
 Start with [the primer](docs/primer.md). See [the index](docs/README.md) for the rest of the documentation. [The standard library](lib/README.md) is in `lib/`, `editors/` has grammars for AnTT, and `antt lsp` provides a language server. Files ported from other projects are under `third_party/` and symlinked into the correct locations, so copy folders such as `lib/` with `cp -rL`.
 
-## Prebuilt checker
+## Building the same checker
 
-To check someone else's proofs with the same checker that they used, build it with [`../rattle/bootstrap/antt.sh`](../rattle/bootstrap/antt.sh). It needs rustup and network access, but no C compiler. It builds `antt` and `antt-core` as static executables for x86-64 Linux, with the toolchain, lock file and allocator that stage 0 of [Rattle's bootstrap](../rattle/README.md#bootstrapping) uses, and it prints their SHA-256 sums. This takes about ten minutes on 16 cores and 6 GiB of memory, rather than the bootstrap's four to six hours. Where the checkout, Cargo's home or the toolchain lies does not change the executables, so two builds of one commit match byte for byte. The `antt` matches the one that `bootstrap.sh` builds when it is given no compiler.
+To check someone else's proofs with the same checker that they used, build it from the same commit with [`../rattle/bootstrap/antt.sh`](../rattle/bootstrap/antt.sh). It needs x86-64 Linux, rustup and network access, but no C compiler. It builds `antt` and `antt-core` as static executables, with the toolchain, lock file and allocator that stage 0 of [Rattle's bootstrap](../rattle/README.md#bootstrapping) uses, and stops there, so it takes minutes rather than hours. It needs about 7 GiB of memory. Where the checkout, Cargo's home or the toolchain lies does not change the executables, so two people can compare their SHA-256 sums:
 
 ```sh
 ../rattle/bootstrap/antt.sh       # writes ../rattle/build/cargo/release/{antt,antt-core,SHA256SUMS}
@@ -76,23 +78,21 @@ export ANTT_CACHE_DIR=$(mktemp -d)
 ../rattle/build/cargo/release/antt-core --show std.Nat.add_comm $ANTT_CACHE_DIR
 ```
 
-To check that a checker came from a commit, run the script at that commit and compare its sums with the ones you were given.
-
 A matching sum says where the checker came from, not that it is right:
 
 - The [trusted base](#trusted-base) is unchanged. In particular, you still trust the Rust toolchain that rustup downloads and the crates that `Cargo.lock` names.
 - These executables are not what `cargo build --release` gives. They use musl, and Rattle's allocator (`../rattle/bootstrap/image`) instead of `mimalloc`, which you then trust in its place. Two LLVM passes are turned off (`../rattle/bazel/rust.bzl`).
 - Cargo still reads its configuration files, such as `~/.cargo/config.toml`. A setting there that changes the build, such as a profile, changes the sums.
-- A check repeats someone else's only with a fresh cache, since antt trusts its cache. Rattle's [threat model](../rattle/docs/THREAT_MODEL.md) lists the other known holes, and it does not defend against hostile build files or an attacker on the build machine, which includes the machine that built a release.
+- A check repeats someone else's only with a fresh cache, since antt trusts its cache.
 
 ## Trusted base
 
-This repository contains a fast AnTT kernel and a slow AnTT kernel, the latter of which was verified via [Aeneas](https://github.com/AeneasVerif/aeneas)[^5] (an interesting project would be to bootstrap, writing the fast AnTT kernel in Rattle). `antt check` trusts the fast kernel, the serializer and other code that pass terms to it, any cache from previous runs, any enabled native extensions, the third-party crates `libc`, `num-bigint`, and `mimalloc`, and the Rust toolchain. It also trusts that the elaborator and any plugins transform your source into the intended statement. As a final check for an important theorem, you can recheck it with a fresh cache and the slow kernel:
+This repository contains a fast AnTT kernel and a slow AnTT kernel, the latter of which was verified via [Aeneas](https://github.com/AeneasVerif/aeneas)[^5] (an interesting project would be to bootstrap, writing the fast AnTT kernel in Rattle). `antt check` trusts the fast kernel, the serializer and other code that pass terms to it, any cache from previous runs, any enabled native extensions, the third-party crates `libc`, `num-bigint`, and `mimalloc`, and the Rust toolchain. It also trusts that the elaborator and any plugins transform your source into the intended statement. As a final check for an important theorem, you can recheck it with a fresh cache and the slow kernel. After building, put the binaries on `PATH` from the AnTT checkout (`export PATH="$PWD/target/release:$PATH"`), or invoke them by their paths in the AnTT checkout, `target/release/antt` and `target/release/antt-core`. Then, from your project (whose sources are in `src`):
 
 ```sh
 export ANTT_CACHE_DIR=$(mktemp -d)
 antt check src
-antt-core --show NAME $ANTT_CACHE_DIR
+antt-core --show NAME "$ANTT_CACHE_DIR"
 ```
 
 Here `NAME` is the fully qualified name of a definition, such as `std.Nat.add_comm`. `antt-core` rechecks the core terms that `antt check` wrote, using the slow kernel by default, and prints the elaborated form of the transitive closure of `NAME`'s type, so that you can check it against the intended statement. Note that:

@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/library/std/src/os/unix/process.rt",
+]
+kind = "modified"
+reason = "A `Command` has what Unix adds in Rust: `arg0`, `process_group`, `uid`, `gid` and `exec`. No proof covers it, as none covers `Command`."
+
+[[divergence]]
+paths = [
+  "rattle/library/std/src/os/unix/process/command.rt",
+  "rattle/library/std/src/os/unix/process/command.windows.rt",
+  "rattle/library/std/tests/system/unix_commands/BUILD.bazel",
+  "rattle/library/std/tests/system/unix_commands/expected.txt",
+  "rattle/library/std/tests/system/unix_commands/src/main.rs",
+]
+kind = "added"
+reason = "A `Command` has what Unix adds in Rust: `arg0`, `process_group`, `uid`, `gid` and `exec`. No proof covers it, as none covers `Command`."

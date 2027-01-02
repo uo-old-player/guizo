@@ -1,0 +1,894 @@
+// SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: the reader checks cell pointers and payload lengths, refuses a page reached twice and cells larger than their page.
+
+//! `rattle-sqlite`: Pure-Rattle SQLite 3 binary file format (`"SQLite format 3\0"`)
+//! 100-byte header codec, 9-byte big-endian Huffman varint, Record serial-type encoder/decoder,
+//! and multi-page slotted Table B-Tree (`0x05` Interior / `0x0D` Leaf) `.sqlite` writer & reader.
+
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use std::collections::BTreeSet;
+use std::string::String;
+use std::vec::Vec;
+
+pub const SQLITE3_MAGIC: &[u8; 16] = b"SQLite format 3\0";
+pub const DEFAULT_SQLITE_PAGE_SIZE: usize = 4096;
+const PAGE_INTERIOR_TABLE: u8 = 0x05;
+const PAGE_LEAF_TABLE: u8 = 0x0D;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SqliteValue {
+    Null,
+    Integer(i64),
+    Real(f64),
+    Text(String),
+    Blob(Vec<u8>),
+}
+
+impl SqliteValue {
+    pub fn as_i64(&self) -> Option<i64> {
+        match self {
+            SqliteValue::Integer(v) => Some(*v),
+            _ => None,
+        }
+    }
+
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            SqliteValue::Real(v) => Some(*v),
+            SqliteValue::Integer(v) => Some(*v as f64),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            SqliteValue::Text(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
+    pub fn as_blob(&self) -> Option<&[u8]> {
+        match self {
+            SqliteValue::Blob(b) => Some(b.as_slice()),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SqliteError {
+    InvalidHeaderMagic,
+    InvalidPageSize,
+    UnexpectedEof,
+    CorruptVarint,
+    CorruptRecord,
+    UnsupportedBTreePageType(u8),
+    PageOutOfBounds(u32),
+    InvalidUtf8,
+    RowTooLargeForPage,
+    TableNotFound(String),
+    BTreeDepthExceeded,
+}
+
+// ---------------------------------------------------------------------------
+// 1. SQLite 9-Byte Big-Endian Huffman Varint Codec (fileformat2.html §1.5)
+// ---------------------------------------------------------------------------
+
+pub fn encode_sqlite_varint(val: i64, out: &mut Vec<u8>) {
+    let u = val as u64;
+    if u <= 0x7F {
+        out.push(u as u8);
+        return;
+    }
+    // Check if full 9-byte representation is required (>= 2^56)
+    if (u >> 56) != 0 {
+        for shift in (8..=57).rev().step_by(7) {
+            out.push((((u >> shift) & 0x7F) as u8) | 0x80);
+        }
+        out.push((u & 0xFF) as u8);
+        return;
+    }
+    let mut tmp = [0u8; 8];
+    let mut n = 0usize;
+    let mut cur = u;
+    tmp[0] = (cur & 0x7F) as u8;
+    n += 1;
+    cur >>= 7;
+    while cur > 0 {
+        tmp[n] = ((cur & 0x7F) as u8) | 0x80;
+        n += 1;
+        cur >>= 7;
+    }
+    for i in (0..n).rev() {
+        out.push(tmp[i]);
+    }
+}
+
+pub fn decode_sqlite_varint(buf: &[u8], pos: &mut usize) -> Result<i64, SqliteError> {
+    let mut acc = 0u64;
+    for i in 0..8 {
+        if *pos >= buf.len() {
+            return Err(SqliteError::UnexpectedEof);
+        }
+        let b = buf[*pos];
+        *pos += 1;
+        acc = (acc << 7) | ((b & 0x7F) as u64);
+        if (b & 0x80) == 0 {
+            let _ = i;
+            return Ok(acc as i64);
+        }
+    }
+    if *pos >= buf.len() {
+        return Err(SqliteError::UnexpectedEof);
+    }
+    let b9 = buf[*pos];
+    *pos += 1;
+    acc = (acc << 8) | (b9 as u64);
+    Ok(acc as i64)
+}
+
+// ---------------------------------------------------------------------------
+// 2. SQLite Record Format Serial-Type Encoder & Decoder (§2.1)
+// ---------------------------------------------------------------------------
+
+pub fn encode_sqlite_record(cols: &[SqliteValue]) -> Vec<u8> {
+    let mut serial_types = Vec::with_capacity(cols.len() * 2);
+    let mut body = Vec::new();
+
+    for col in cols {
+        match col {
+            SqliteValue::Null => encode_sqlite_varint(0, &mut serial_types),
+            SqliteValue::Integer(0) => encode_sqlite_varint(8, &mut serial_types),
+            SqliteValue::Integer(1) => encode_sqlite_varint(9, &mut serial_types),
+            SqliteValue::Integer(v) => {
+                let n = *v;
+                if (-128..=127).contains(&n) {
+                    encode_sqlite_varint(1, &mut serial_types);
+                    body.push(n as i8 as u8);
+                } else if (-32_768..=32_767).contains(&n) {
+                    encode_sqlite_varint(2, &mut serial_types);
+                    body.extend_from_slice(&(n as i16).to_be_bytes());
+                } else if (-8_388_608..=8_388_607).contains(&n) {
+                    encode_sqlite_varint(3, &mut serial_types);
+                    let b = n.to_be_bytes();
+                    body.extend_from_slice(&b[5..8]);
+                } else if (i32::MIN as i64..=i32::MAX as i64).contains(&n) {
+                    encode_sqlite_varint(4, &mut serial_types);
+                    body.extend_from_slice(&(n as i32).to_be_bytes());
+                } else if (-140_737_488_355_328..=140_737_488_355_327).contains(&n) {
+                    encode_sqlite_varint(5, &mut serial_types);
+                    let b = n.to_be_bytes();
+                    body.extend_from_slice(&b[2..8]);
+                } else {
+                    encode_sqlite_varint(6, &mut serial_types);
+                    body.extend_from_slice(&n.to_be_bytes());
+                }
+            }
+            SqliteValue::Real(f) => {
+                encode_sqlite_varint(7, &mut serial_types);
+                body.extend_from_slice(&f.to_bits().to_be_bytes());
+            }
+            SqliteValue::Blob(b) => {
+                let st = (b.len() as i64) * 2 + 12;
+                encode_sqlite_varint(st, &mut serial_types);
+                body.extend_from_slice(b);
+            }
+            SqliteValue::Text(s) => {
+                let raw = s.as_bytes();
+                let st = (raw.len() as i64) * 2 + 13;
+                encode_sqlite_varint(st, &mut serial_types);
+                body.extend_from_slice(raw);
+            }
+        }
+    }
+
+    // Compute total header length (varint(header_len) + serial_types.len())
+    let mut hdr_len_guess = 1 + serial_types.len();
+    loop {
+        let mut hdr_size_varint = Vec::with_capacity(4);
+        encode_sqlite_varint(hdr_len_guess as i64, &mut hdr_size_varint);
+        let actual = hdr_size_varint.len() + serial_types.len();
+        if actual == hdr_len_guess {
+            let mut record = Vec::with_capacity(actual + body.len());
+            record.extend_from_slice(&hdr_size_varint);
+            record.extend_from_slice(&serial_types);
+            record.extend_from_slice(&body);
+            return record;
+        }
+        hdr_len_guess = actual;
+    }
+}
+
+fn sign_extend_be(bytes: &[u8]) -> i64 {
+    let mut acc = if (bytes[0] & 0x80) != 0 { -1i64 } else { 0i64 };
+    for &b in bytes {
+        acc = (acc << 8) | (b as i64);
+    }
+    acc
+}
+
+pub fn decode_sqlite_record(record: &[u8]) -> Result<Vec<SqliteValue>, SqliteError> {
+    let mut pos = 0usize;
+    let hdr_size_i64 = decode_sqlite_varint(record, &mut pos)?;
+    if hdr_size_i64 < 1 || (hdr_size_i64 as usize) > record.len() {
+        return Err(SqliteError::CorruptRecord);
+    }
+    let hdr_end = hdr_size_i64 as usize;
+    let mut serials = Vec::new();
+    while pos < hdr_end {
+        serials.push(decode_sqlite_varint(&record[..hdr_end], &mut pos)?);
+    }
+    if pos != hdr_end {
+        return Err(SqliteError::CorruptRecord);
+    }
+
+    let mut values = Vec::with_capacity(serials.len());
+    for st in serials {
+        if st < 0 {
+            return Err(SqliteError::CorruptRecord);
+        }
+        let val = match st {
+            0 => SqliteValue::Null,
+            1..=6 => {
+                let width = match st {
+                    1 => 1usize,
+                    2 => 2,
+                    3 => 3,
+                    4 => 4,
+                    5 => 6,
+                    _ => 8,
+                };
+                if pos + width > record.len() {
+                    return Err(SqliteError::UnexpectedEof);
+                }
+                let n = sign_extend_be(&record[pos..pos + width]);
+                pos += width;
+                SqliteValue::Integer(n)
+            }
+            7 => {
+                if pos + 8 > record.len() {
+                    return Err(SqliteError::UnexpectedEof);
+                }
+                let mut b = [0u8; 8];
+                b.copy_from_slice(&record[pos..pos + 8]);
+                pos += 8;
+                SqliteValue::Real(f64::from_bits(u64::from_be_bytes(b)))
+            }
+            8 => SqliteValue::Integer(0),
+            9 => SqliteValue::Integer(1),
+            10 | 11 => return Err(SqliteError::CorruptRecord),
+            n if (n & 1) == 0 => {
+                let len = ((n - 12) / 2) as usize;
+                if pos + len > record.len() {
+                    return Err(SqliteError::UnexpectedEof);
+                }
+                let v = record[pos..pos + len].to_vec();
+                pos += len;
+                SqliteValue::Blob(v)
+            }
+            n => {
+                let len = ((n - 13) / 2) as usize;
+                if pos + len > record.len() {
+                    return Err(SqliteError::UnexpectedEof);
+                }
+                let s = core::str::from_utf8(&record[pos..pos + len])
+                    .map(String::from)
+                    .map_err(|_| SqliteError::InvalidUtf8)?;
+                pos += len;
+                SqliteValue::Text(s)
+            }
+        };
+        values.push(val);
+    }
+    Ok(values)
+}
+
+// ---------------------------------------------------------------------------
+// 3. Multi-Page Slotted Table B-Tree `.sqlite` Database Writer
+// ---------------------------------------------------------------------------
+
+struct PendingTable {
+    name: String,
+    create_sql: String,
+    rows: Vec<(i64, Vec<SqliteValue>)>,
+}
+
+pub struct SqliteDatabaseBuilder {
+    page_size: usize,
+    tables: Vec<PendingTable>,
+}
+
+impl Default for SqliteDatabaseBuilder {
+    fn default() -> SqliteDatabaseBuilder {
+        SqliteDatabaseBuilder::new()
+    }
+}
+
+impl SqliteDatabaseBuilder {
+    pub fn new() -> SqliteDatabaseBuilder {
+        SqliteDatabaseBuilder {
+            page_size: DEFAULT_SQLITE_PAGE_SIZE,
+            tables: Vec::new(),
+        }
+    }
+
+    pub fn add_table(
+        &mut self,
+        name: &str,
+        create_sql: &str,
+        mut rows: Vec<(i64, Vec<SqliteValue>)>,
+    ) {
+        rows.sort_by_key(|(rowid, _)| *rowid);
+        self.tables.push(PendingTable {
+            name: String::from(name),
+            create_sql: String::from(create_sql),
+            rows,
+        });
+    }
+
+    pub fn build(&self) -> Result<Vec<u8>, SqliteError> {
+        // Reserve Page 1 (1-based index 1) for 100-byte DB header + `sqlite_schema` Leaf Table B-Tree
+        let mut pages: Vec<Vec<u8>> = vec![vec![0u8; self.page_size]];
+        let mut schema_rows: Vec<(i64, Vec<SqliteValue>)> = Vec::with_capacity(self.tables.len());
+
+        for (idx, tbl) in self.tables.iter().enumerate() {
+            let root_page_no = self.emit_table_btree(&tbl.rows, &mut pages)?;
+            schema_rows.push((
+                (idx + 1) as i64,
+                vec![
+                    SqliteValue::Text(String::from("table")),
+                    SqliteValue::Text(tbl.name.clone()),
+                    SqliteValue::Text(tbl.name.clone()),
+                    SqliteValue::Integer(root_page_no as i64),
+                    SqliteValue::Text(tbl.create_sql.clone()),
+                ],
+            ));
+        }
+
+        // Write `sqlite_schema` on Page 1 starting at header offset 100
+        let schema_cells = encode_leaf_cells(&schema_rows);
+        write_slotted_leaf_page(&mut pages[0], 100, &schema_cells)?;
+        let total_pages = pages.len() as u32;
+        write_database_header_100(&mut pages[0], self.page_size as u16, total_pages);
+
+        let mut file = Vec::with_capacity(pages.len() * self.page_size);
+        for p in pages {
+            file.extend_from_slice(&p);
+        }
+        Ok(file)
+    }
+
+    fn emit_table_btree(
+        &self,
+        rows: &[(i64, Vec<SqliteValue>)],
+        pages: &mut Vec<Vec<u8>>,
+    ) -> Result<u32, SqliteError> {
+        let cells = encode_leaf_cells(rows);
+        // Partition cells into leaf pages (header_offset = 0, 8-byte leaf header)
+        let mut leaf_pages: Vec<(u32, i64)> = Vec::new();
+        let mut start = 0usize;
+
+        if cells.is_empty() {
+            let mut page = vec![0u8; self.page_size];
+            write_slotted_leaf_page(&mut page, 0, &[])?;
+            pages.push(page);
+            return Ok(pages.len() as u32);
+        }
+
+        while start < cells.len() {
+            let mut used_bytes = 8usize;
+            let mut end = start;
+            while end < cells.len() {
+                let cell_cost = 2 + cells[end].1.len();
+                if used_bytes + cell_cost > self.page_size {
+                    break;
+                }
+                used_bytes += cell_cost;
+                end += 1;
+            }
+            if end == start {
+                return Err(SqliteError::RowTooLargeForPage);
+            }
+            let max_rowid = cells[end - 1].0;
+            let slice: Vec<(i64, Vec<u8>)> = cells[start..end].to_vec();
+            let mut page = vec![0u8; self.page_size];
+            write_slotted_leaf_page(&mut page, 0, &slice)?;
+            pages.push(page);
+            let page_no = pages.len() as u32;
+            leaf_pages.push((page_no, max_rowid));
+            start = end;
+        }
+
+        if leaf_pages.len() == 1 {
+            return Ok(leaf_pages[0].0);
+        }
+
+        // Build Interior Table B-Tree root page (`0x05`) pointing to all leaf pages
+        let mut root = vec![0u8; self.page_size];
+        let right_most_page = leaf_pages.last().unwrap().0;
+        let interior_entries = &leaf_pages[..leaf_pages.len() - 1];
+        write_slotted_interior_page(&mut root, 0, interior_entries, right_most_page)?;
+        pages.push(root);
+        Ok(pages.len() as u32)
+    }
+}
+
+fn encode_leaf_cells(rows: &[(i64, Vec<SqliteValue>)]) -> Vec<(i64, Vec<u8>)> {
+    let mut out = Vec::with_capacity(rows.len());
+    for (rowid, cols) in rows {
+        let rec = encode_sqlite_record(cols);
+        let mut cell = Vec::with_capacity(10 + rec.len());
+        encode_sqlite_varint(rec.len() as i64, &mut cell);
+        encode_sqlite_varint(*rowid, &mut cell);
+        cell.extend_from_slice(&rec);
+        out.push((*rowid, cell));
+    }
+    out
+}
+
+fn write_slotted_leaf_page(
+    page: &mut [u8],
+    hdr_off: usize,
+    cells: &[(i64, Vec<u8>)],
+) -> Result<(), SqliteError> {
+    let ptr_area_end = hdr_off + 8 + cells.len() * 2;
+    let mut content_cursor = page.len();
+    let mut offsets = Vec::with_capacity(cells.len());
+
+    for (_, cell_bytes) in cells {
+        if content_cursor < ptr_area_end + cell_bytes.len() {
+            return Err(SqliteError::RowTooLargeForPage);
+        }
+        content_cursor -= cell_bytes.len();
+        page[content_cursor..content_cursor + cell_bytes.len()].copy_from_slice(cell_bytes);
+        offsets.push(content_cursor as u16);
+    }
+
+    page[hdr_off] = PAGE_LEAF_TABLE;
+    page[hdr_off + 1..hdr_off + 3].copy_from_slice(&0u16.to_be_bytes());
+    page[hdr_off + 3..hdr_off + 5].copy_from_slice(&(cells.len() as u16).to_be_bytes());
+    let content_start_u16 = if content_cursor == 65_536 {
+        0u16
+    } else {
+        content_cursor as u16
+    };
+    page[hdr_off + 5..hdr_off + 7].copy_from_slice(&content_start_u16.to_be_bytes());
+    page[hdr_off + 7] = 0;
+
+    for (i, off) in offsets.into_iter().enumerate() {
+        let p = hdr_off + 8 + i * 2;
+        page[p..p + 2].copy_from_slice(&off.to_be_bytes());
+    }
+    Ok(())
+}
+
+fn write_slotted_interior_page(
+    page: &mut [u8],
+    hdr_off: usize,
+    entries: &[(u32, i64)],
+    right_most_page: u32,
+) -> Result<(), SqliteError> {
+    let ptr_area_end = hdr_off + 12 + entries.len() * 2;
+    let mut content_cursor = page.len();
+    let mut offsets = Vec::with_capacity(entries.len());
+
+    for &(left_child_page, max_rowid) in entries {
+        let mut cell = Vec::with_capacity(13);
+        cell.extend_from_slice(&left_child_page.to_be_bytes());
+        encode_sqlite_varint(max_rowid, &mut cell);
+        if content_cursor < ptr_area_end + cell.len() {
+            return Err(SqliteError::RowTooLargeForPage);
+        }
+        content_cursor -= cell.len();
+        page[content_cursor..content_cursor + cell.len()].copy_from_slice(&cell);
+        offsets.push(content_cursor as u16);
+    }
+
+    page[hdr_off] = PAGE_INTERIOR_TABLE;
+    page[hdr_off + 1..hdr_off + 3].copy_from_slice(&0u16.to_be_bytes());
+    page[hdr_off + 3..hdr_off + 5].copy_from_slice(&(entries.len() as u16).to_be_bytes());
+    page[hdr_off + 5..hdr_off + 7].copy_from_slice(&(content_cursor as u16).to_be_bytes());
+    page[hdr_off + 7] = 0;
+    page[hdr_off + 8..hdr_off + 12].copy_from_slice(&right_most_page.to_be_bytes());
+
+    for (i, off) in offsets.into_iter().enumerate() {
+        let p = hdr_off + 12 + i * 2;
+        page[p..p + 2].copy_from_slice(&off.to_be_bytes());
+    }
+    Ok(())
+}
+
+fn write_database_header_100(page1: &mut [u8], page_size: u16, page_count: u32) {
+    page1[0..16].copy_from_slice(SQLITE3_MAGIC);
+    page1[16..18].copy_from_slice(&page_size.to_be_bytes());
+    page1[18] = 1; // write version
+    page1[19] = 1; // read version
+    page1[20] = 0; // reserved space
+    page1[21] = 64;
+    page1[22] = 32;
+    page1[23] = 32;
+    page1[24..28].copy_from_slice(&1u32.to_be_bytes()); // change counter
+    page1[28..32].copy_from_slice(&page_count.to_be_bytes()); // database size in pages
+    page1[40..44].copy_from_slice(&1u32.to_be_bytes()); // schema cookie
+    page1[44..48].copy_from_slice(&4u32.to_be_bytes()); // schema format 4
+    page1[56..60].copy_from_slice(&1u32.to_be_bytes()); // UTF-8 encoding
+    page1[92..96].copy_from_slice(&1u32.to_be_bytes()); // version-valid-for
+    page1[96..100].copy_from_slice(&3_045_000u32.to_be_bytes()); // SQLite 3.45.0
+}
+
+// ---------------------------------------------------------------------------
+// 4. Zero-C-Dependency SQLite 3 `.sqlite` Database Reader & B-Tree Search
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SqliteSchemaEntry {
+    pub kind: String,
+    pub name: String,
+    pub tbl_name: String,
+    pub root_page: u32,
+    pub sql: String,
+}
+
+/// The `len` bytes of a cell that start at `start`, if they are inside the page.
+fn payload_at(page: &[u8], start: usize, len: usize) -> Result<&[u8], SqliteError> {
+    let end = start
+        .checked_add(len)
+        .filter(|&end| end <= page.len())
+        .ok_or(SqliteError::UnexpectedEof)?;
+    Ok(&page[start..end])
+}
+
+pub struct SqliteDatabaseReader<'a> {
+    bytes: &'a [u8],
+    page_size: usize,
+    page_count: usize,
+    schema: Vec<SqliteSchemaEntry>,
+}
+
+impl<'a> SqliteDatabaseReader<'a> {
+    pub fn open(bytes: &'a [u8]) -> Result<SqliteDatabaseReader<'a>, SqliteError> {
+        if bytes.len() < 100 {
+            return Err(SqliteError::UnexpectedEof);
+        }
+        if &bytes[0..16] != SQLITE3_MAGIC {
+            return Err(SqliteError::InvalidHeaderMagic);
+        }
+        let raw_ps = u16::from_be_bytes([bytes[16], bytes[17]]);
+        let page_size = if raw_ps == 1 { 65_536 } else { raw_ps as usize };
+        if !page_size.is_power_of_two() || !(512..=65_536).contains(&page_size) {
+            return Err(SqliteError::InvalidPageSize);
+        }
+        if bytes.len() < page_size || !bytes.len().is_multiple_of(page_size) {
+            return Err(SqliteError::UnexpectedEof);
+        }
+        let page_count = bytes.len() / page_size;
+
+        let mut reader = SqliteDatabaseReader {
+            bytes,
+            page_size,
+            page_count,
+            schema: Vec::new(),
+        };
+        let schema_rows = reader.scan_btree_page(1, 0, &mut BTreeSet::new())?;
+        let mut schema = Vec::with_capacity(schema_rows.len());
+        for (_, cols) in schema_rows {
+            if cols.len() >= 5 {
+                schema.push(SqliteSchemaEntry {
+                    kind: String::from(cols[0].as_str().unwrap_or("")),
+                    name: String::from(cols[1].as_str().unwrap_or("")),
+                    tbl_name: String::from(cols[2].as_str().unwrap_or("")),
+                    root_page: cols[3].as_i64().unwrap_or(0) as u32,
+                    sql: String::from(cols[4].as_str().unwrap_or("")),
+                });
+            }
+        }
+        reader.schema = schema;
+        Ok(reader)
+    }
+
+    pub fn page_size(&self) -> usize {
+        self.page_size
+    }
+
+    pub fn page_count(&self) -> usize {
+        self.page_count
+    }
+
+    pub fn tables(&self) -> &[SqliteSchemaEntry] {
+        &self.schema
+    }
+
+    pub fn scan_table(&self, table_name: &str) -> Result<Vec<(i64, Vec<SqliteValue>)>, SqliteError> {
+        let entry = self
+            .schema
+            .iter()
+            .find(|e| e.kind == "table" && e.name == table_name)
+            .ok_or_else(|| SqliteError::TableNotFound(String::from(table_name)))?;
+        self.scan_btree_page(entry.root_page, 0, &mut BTreeSet::new())
+    }
+
+    pub fn lookup_by_rowid(
+        &self,
+        table_name: &str,
+        target_rowid: i64,
+    ) -> Result<Option<Vec<SqliteValue>>, SqliteError> {
+        let entry = self
+            .schema
+            .iter()
+            .find(|e| e.kind == "table" && e.name == table_name)
+            .ok_or_else(|| SqliteError::TableNotFound(String::from(table_name)))?;
+        self.lookup_in_page(entry.root_page, target_rowid, 0)
+    }
+
+    fn page_slice(&self, page_no: u32) -> Result<(&'a [u8], usize), SqliteError> {
+        if page_no == 0 || (page_no as usize) > self.page_count {
+            return Err(SqliteError::PageOutOfBounds(page_no));
+        }
+        let start = ((page_no as usize) - 1) * self.page_size;
+        let hdr_off = if page_no == 1 { 100 } else { 0 };
+        Ok((&self.bytes[start..start + self.page_size], hdr_off))
+    }
+
+    fn scan_btree_page(
+        &self,
+        page_no: u32,
+        depth: usize,
+        visited: &mut BTreeSet<u32>,
+    ) -> Result<Vec<(i64, Vec<SqliteValue>)>, SqliteError> {
+        if depth > 16 {
+            return Err(SqliteError::BTreeDepthExceeded);
+        }
+        // A page has one parent. Seeing it again means a cycle or a shared child.
+        if !visited.insert(page_no) {
+            return Err(SqliteError::CorruptRecord);
+        }
+        let (page, hdr_off) = self.page_slice(page_no)?;
+        let ptype = page[hdr_off];
+        let cell_cnt = u16::from_be_bytes([page[hdr_off + 3], page[hdr_off + 4]]) as usize;
+
+        match ptype {
+            PAGE_LEAF_TABLE => {
+                let mut rows = Vec::with_capacity(cell_cnt);
+                let mut used = 0usize;
+                for i in 0..cell_cnt {
+                    let ptr_pos = hdr_off + 8 + i * 2;
+                    if ptr_pos + 2 > page.len() {
+                        return Err(SqliteError::UnexpectedEof);
+                    }
+                    let mut cpos = u16::from_be_bytes([page[ptr_pos], page[ptr_pos + 1]]) as usize;
+                    let payload_len = decode_sqlite_varint(page, &mut cpos)? as usize;
+                    let rowid = decode_sqlite_varint(page, &mut cpos)?;
+                    let payload = payload_at(page, cpos, payload_len)?;
+                    // Cells do not share bytes, or one page could be copied thousands of times.
+                    used += payload.len();
+                    if used > page.len() {
+                        return Err(SqliteError::CorruptRecord);
+                    }
+                    let cols = decode_sqlite_record(payload)?;
+                    rows.push((rowid, cols));
+                }
+                Ok(rows)
+            }
+            PAGE_INTERIOR_TABLE => {
+                let right_most = u32::from_be_bytes([
+                    page[hdr_off + 8],
+                    page[hdr_off + 9],
+                    page[hdr_off + 10],
+                    page[hdr_off + 11],
+                ]);
+                let mut rows = Vec::new();
+                for i in 0..cell_cnt {
+                    let ptr_pos = hdr_off + 12 + i * 2;
+                    if ptr_pos + 2 > page.len() {
+                        return Err(SqliteError::UnexpectedEof);
+                    }
+                    let cpos = u16::from_be_bytes([page[ptr_pos], page[ptr_pos + 1]]) as usize;
+                    if cpos + 4 > page.len() {
+                        return Err(SqliteError::UnexpectedEof);
+                    }
+                    let child = u32::from_be_bytes([
+                        page[cpos],
+                        page[cpos + 1],
+                        page[cpos + 2],
+                        page[cpos + 3],
+                    ]);
+                    rows.extend(self.scan_btree_page(child, depth + 1, visited)?);
+                }
+                rows.extend(self.scan_btree_page(right_most, depth + 1, visited)?);
+                Ok(rows)
+            }
+            other => Err(SqliteError::UnsupportedBTreePageType(other)),
+        }
+    }
+
+    fn lookup_in_page(
+        &self,
+        page_no: u32,
+        target_rowid: i64,
+        depth: usize,
+    ) -> Result<Option<Vec<SqliteValue>>, SqliteError> {
+        if depth > 16 {
+            return Err(SqliteError::BTreeDepthExceeded);
+        }
+        let (page, hdr_off) = self.page_slice(page_no)?;
+        let ptype = page[hdr_off];
+        let cell_cnt = u16::from_be_bytes([page[hdr_off + 3], page[hdr_off + 4]]) as usize;
+
+        match ptype {
+            PAGE_LEAF_TABLE => {
+                for i in 0..cell_cnt {
+                    let ptr_pos = hdr_off + 8 + i * 2;
+                    if ptr_pos + 2 > page.len() {
+                        return Err(SqliteError::UnexpectedEof);
+                    }
+                    let mut cpos = u16::from_be_bytes([page[ptr_pos], page[ptr_pos + 1]]) as usize;
+                    let payload_len = decode_sqlite_varint(page, &mut cpos)? as usize;
+                    let rowid = decode_sqlite_varint(page, &mut cpos)?;
+                    if rowid == target_rowid {
+                        let payload = payload_at(page, cpos, payload_len)?;
+                        return Ok(Some(decode_sqlite_record(payload)?));
+                    }
+                }
+                Ok(None)
+            }
+            PAGE_INTERIOR_TABLE => {
+                let right_most = u32::from_be_bytes([
+                    page[hdr_off + 8],
+                    page[hdr_off + 9],
+                    page[hdr_off + 10],
+                    page[hdr_off + 11],
+                ]);
+                for i in 0..cell_cnt {
+                    let ptr_pos = hdr_off + 12 + i * 2;
+                    if ptr_pos + 2 > page.len() {
+                        return Err(SqliteError::UnexpectedEof);
+                    }
+                    let mut cpos = u16::from_be_bytes([page[ptr_pos], page[ptr_pos + 1]]) as usize;
+                    if cpos + 4 > page.len() {
+                        return Err(SqliteError::UnexpectedEof);
+                    }
+                    let child = u32::from_be_bytes([
+                        page[cpos],
+                        page[cpos + 1],
+                        page[cpos + 2],
+                        page[cpos + 3],
+                    ]);
+                    cpos += 4;
+                    let key_rowid = decode_sqlite_varint(page, &mut cpos)?;
+                    if target_rowid <= key_rowid {
+                        return self.lookup_in_page(child, target_rowid, depth + 1);
+                    }
+                }
+                self.lookup_in_page(right_most, target_rowid, depth + 1)
+            }
+            other => Err(SqliteError::UnsupportedBTreePageType(other)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sqlite3_multi_page_btree_varint_serial_types_and_rowid_lookup() {
+        for v in [0i64, 1, 127, 128, 16_384, -1, i64::MAX, i64::MIN] {
+            let mut b = Vec::new();
+            encode_sqlite_varint(v, &mut b);
+            let mut p = 0;
+            assert_eq!(decode_sqlite_varint(&b, &mut p).unwrap(), v);
+            assert_eq!(p, b.len());
+        }
+
+        // Insert 250 rows so the table splits across multiple 4096-byte leaf pages + an Interior 0x05 root page!
+        let mut rows = Vec::with_capacity(250);
+        for i in 1..=250i64 {
+            rows.push((
+                i,
+                vec![
+                    SqliteValue::Text(format!("SYM_{i:04}")),
+                    SqliteValue::Integer(i * 8_200),
+                    SqliteValue::Real(i as f64 * 1.25),
+                    SqliteValue::Blob(vec![0xAA, (i & 0xFF) as u8]),
+                    if i % 2 == 0 {
+                        SqliteValue::Integer(1)
+                    } else {
+                        SqliteValue::Null
+                    },
+                ],
+            ));
+        }
+
+        let mut builder = SqliteDatabaseBuilder::new();
+        builder.add_table(
+            "trades",
+            "CREATE TABLE trades (symbol TEXT, price INTEGER, ratio REAL, sig BLOB, settled INTEGER)",
+            rows,
+        );
+        let db_bytes = builder.build().unwrap();
+        assert_eq!(&db_bytes[0..16], b"SQLite format 3\0");
+
+        let reader = SqliteDatabaseReader::open(&db_bytes).unwrap();
+        assert!(reader.page_count() >= 3);
+        assert_eq!(reader.tables().len(), 1);
+        assert_eq!(reader.tables()[0].name, "trades");
+
+        let all = reader.scan_table("trades").unwrap();
+        assert_eq!(all.len(), 250);
+        assert_eq!(all[0].0, 1);
+        assert_eq!(all[249].0, 250);
+
+        let r199 = reader.lookup_by_rowid("trades", 199).unwrap().unwrap();
+        assert_eq!(r199[0].as_str(), Some("SYM_0199"));
+        assert_eq!(r199[1].as_i64(), Some(199 * 8_200));
+        assert_eq!(reader.lookup_by_rowid("trades", 999).unwrap(), None);
+    }
+
+    // A database of one 4096-byte page: the given b-tree header and cell pointers at
+    // offset 100, and `tail` at offset 2000.
+    fn one_page(header: &[u8], tail: &[u8]) -> Vec<u8> {
+        let mut db = vec![0u8; 4096];
+        db[0..16].copy_from_slice(SQLITE3_MAGIC);
+        db[16] = 0x10;
+        db[100..100 + header.len()].copy_from_slice(header);
+        db[2000..2000 + tail.len()].copy_from_slice(tail);
+        db
+    }
+
+    fn reader_of(bytes: &[u8]) -> SqliteDatabaseReader<'_> {
+        SqliteDatabaseReader {
+            bytes,
+            page_size: 4096,
+            page_count: 1,
+            schema: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn more_leaf_cells_than_the_page_holds_is_an_error() {
+        // 65535 cells, all pointing at the same empty record.
+        let mut db = one_page(&[0x0D, 0, 0, 0xFF, 0xFF], &[1, 1, 1]);
+        let mut i = 108;
+        while i < 2000 {
+            db[i] = 0x07;
+            db[i + 1] = 0xD0;
+            i += 2;
+        }
+        assert!(reader_of(&db).lookup_in_page(1, 7, 0).is_err());
+    }
+
+    #[test]
+    fn a_negative_payload_length_is_an_error() {
+        // One cell at 2000: payload length -1, rowid 1.
+        let mut tail = vec![0xFFu8; 9];
+        tail.push(1);
+        let db = one_page(&[0x0D, 0, 0, 0, 1, 0, 0, 0, 0x07, 0xD0], &tail);
+        assert!(SqliteDatabaseReader::open(&db).is_err());
+        assert!(reader_of(&db).lookup_in_page(1, 1, 0).is_err());
+    }
+
+    #[test]
+    fn more_interior_cells_than_the_page_holds_is_an_error() {
+        // Every pointer past the header is zero, and the page runs out.
+        let db = one_page(&[0x05, 0, 0, 0xFF, 0xFF], &[]);
+        assert!(reader_of(&db).lookup_in_page(1, i64::MAX, 0).is_err());
+    }
+
+    #[test]
+    fn a_page_that_is_its_own_child_is_an_error() {
+        // No cells, and the right-most child is page 1 again.
+        let db = one_page(&[0x05, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], &[]);
+        assert_eq!(SqliteDatabaseReader::open(&db).err(), Some(SqliteError::CorruptRecord));
+    }
+
+    #[test]
+    fn cells_that_share_bytes_are_an_error() {
+        // Two pointers to one record of 3000 bytes.
+        let mut db = one_page(&[0x0D, 0, 0, 0, 2, 0, 0, 0, 0x03, 0xE8, 0x03, 0xE8], &[]);
+        // At 1000: payload length 3000, rowid 1, header of 3 bytes, a blob of 2997.
+        db[1000..1006].copy_from_slice(&[0x97, 0x38, 1, 3, 0xAE, 0x76]);
+        assert_eq!(SqliteDatabaseReader::open(&db).err(), Some(SqliteError::CorruptRecord));
+    }
+}

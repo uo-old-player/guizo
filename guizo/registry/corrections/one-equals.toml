@@ -1,0 +1,19 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "one-equals"
+fault = "The commit that corrected it in the repository of Rishi Jindal (rattlelang/rattle a67419284197fe3fb75d7d78caac12999ecf5f64). No item of a tracker is known."
+title = "A word of the command line with two readings"
+anchor = "one-equals"
+part = "The compiler, where it reads its command line"
+base = "The compiler gets each file as a word NAME=PATH, and it split the word at the first equals sign. A second sign, in the name of a file, moved the place of the split. So the file that was read could be another one than the one that was named."
+here = "A word with a second equals sign is refused, by the compiler and by the rules for Bazel."
+credit = "The correction and its test are by Rishi Jindal, in the repository rattlelang/rattle."
+author = "Rishi Jindal"
+from = ["https://github.com/rattlelang/rattle/commit/a67419284197fe3fb75d7d78caac12999ecf5f64"]
+patch_ids = ["5e3a64f85395b6feeebfcdbe9ac8223729b7601a"]
+commit = "36e92edee32f245ee872ad63ec60a5fa1b84bf6f"
+asks = "bazel"
+tests = "//compiler/cli/tests/words:one_equals_test"
+fails = ["//compiler/cli/tests/words:one_equals_test it was accepted"]

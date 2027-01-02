@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project: report admitted declarations that disappear.
 
 """compare.py BEFORE.tsv AFTER.tsv   (two tables of table.py, over the same texts)
 
@@ -56,7 +57,11 @@ print(
     "| only after",
     len(b) - len(ks),
 )
-lost = [k for k in ks if stands(a[k]) and not stands(b[k])]
+lost = {
+    k: b[k][3] if k in b else "missing"
+    for k, row in a.items()
+    if stands(row) and (k not in b or not stands(b[k]))
+}
 lost_fin, lost_sk = (
     [k for k in lost if not sketch(k[0])],
     [k for k in lost if sketch(k[0])],
@@ -67,7 +72,7 @@ pa, pb = (
     {r[0] for r in b.values() if r[7] or r[1] == "-"},
 )
 print(
-    "LOST (finished texts)", len(lost_fin), [(short(k), b[k][3]) for k in lost_fin][:25]
+    "LOST (finished texts)", len(lost_fin), [(short(k), lost[k]) for k in lost_fin][:25]
 )
 print(
     "PANIC or no report, new",
@@ -80,7 +85,7 @@ print("gained", len(gained), Counter(a[k][3] for k in gained).most_common(8))
 print(
     "sketches that no longer stand",
     len(lost_sk),
-    Counter(b[k][3] for k in lost_sk).most_common(8),
+    Counter(lost[k] for k in lost_sk).most_common(8),
     [short(k) for k in lost_sk][:12],
 )
 kinds = [k for k in ks if not stands(a[k]) and not stands(b[k]) and a[k][3] != b[k][3]]

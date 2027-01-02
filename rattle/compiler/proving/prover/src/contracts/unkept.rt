@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see guizo/registry/policy/signed-for-natural.toml.
 
 //! Says what to write where a type, a claim or a `mod` line doesn't fit its place. Only antt can tell.
 
@@ -38,11 +39,28 @@ fn reworded(message: &str) -> Option<String> {
             name.replace("-", "::")
         ));
     }
+    // antt says that a numeral has no meaning at this type, and how to declare a type that gives it one.
+    if let Some(rest) = message.strip_prefix("the numeral `")
+        && let Some((numeral, _)) = rest.split_once("` is checked against `ℤ`")
+    {
+        return Some(format!(
+            "a numeral is a natural number; among signed integers, write `pos {numeral}` for {numeral} and `pos 0 -ℤ pos {numeral}` for -{numeral}"
+        ));
+    }
     Some(String::from(advice_for(message)?))
 }
 
 #[never_panics]
 fn advice_for(message: &str) -> Option<&'static str> {
+    // A local gets its type from its literal if nothing else gives it one, and source shows no `i32` then.
+    // antt words this in the second way where it first has to compute the type.
+    if message.starts_with("expected type `ℕ`, but this has type `ℤ`")
+        || message.starts_with("computed as far as they go, the two types are `ℕ` (expected) and `ℤ` (found)")
+    {
+        return Some(
+            "this is a signed integer, which is a `ℤ`, where a natural number is expected\nfor a signed integer, use the operators of `ℤ`, as in `x <ℤ pos 5` and `x +ℤ pos 1`\nfor a natural number, give its literal a type, as in `for i in 0..8u32` and `let mut i = 0u32`, since an untyped literal makes an `i32`",
+        );
+    }
     // It looks for an instance that the author can't give.
     if message.contains("of type `RattleGenerated.Logic.Members.Keeps ") {
         return Some(

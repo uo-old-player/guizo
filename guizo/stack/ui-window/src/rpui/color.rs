@@ -1,0 +1,77 @@
+// Copyright 2026 the RPUI authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// From RPUI (https://github.com/avias8/rpui), crates/rpui/src/color.rt, commit
+// ae40c408f9b067586773701397634d4dff2b9502, under Apache-2.0.
+// Modified by the Guizo project: the file is `.rs`, and it is a module of `rpui`.
+
+//! Colors, as straight (not premultiplied) RGBA with channels in 0..=1.
+
+use crate::rpui::geometry::clamp;
+use crate::rpui::num::{abs, floor, int_f32};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rgba {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+
+/// A color from a 24-bit hex value such as `0x1e293b`.
+pub fn rgb(hex: u32) -> Rgba {
+    rgba((hex << 8) | 0xff)
+}
+
+/// A color from a 32-bit hex value such as `0x1e293bff`.
+pub fn rgba(hex: u32) -> Rgba {
+    Rgba {
+        r: int_f32(((hex >> 24) & 0xff) as i64) / 255.0,
+        g: int_f32(((hex >> 16) & 0xff) as i64) / 255.0,
+        b: int_f32(((hex >> 8) & 0xff) as i64) / 255.0,
+        a: int_f32((hex & 0xff) as i64) / 255.0,
+    }
+}
+
+/// A color from hue (0..1), saturation, lightness and alpha.
+pub fn hsla(h: f32, s: f32, l: f32, a: f32) -> Rgba {
+    let c = (1.0 - abs(2.0 * l - 1.0)) * s;
+    let hp = (h - floor(h)) * 6.0;
+    let x = c * (1.0 - abs((hp - 2.0 * floor(hp / 2.0)) - 1.0));
+    let (r, g, b) = if hp < 1.0 {
+        (c, x, 0.0)
+    } else if hp < 2.0 {
+        (x, c, 0.0)
+    } else if hp < 3.0 {
+        (0.0, c, x)
+    } else if hp < 4.0 {
+        (0.0, x, c)
+    } else if hp < 5.0 {
+        (x, 0.0, c)
+    } else {
+        (c, 0.0, x)
+    };
+    let m = l - c / 2.0;
+    Rgba { r: r + m, g: g + m, b: b + m, a }
+}
+
+impl Rgba {
+    pub fn transparent() -> Rgba {
+        Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+    }
+
+    pub fn opacity(&self, factor: f32) -> Rgba {
+        Rgba { r: self.r, g: self.g, b: self.b, a: clamp(self.a * factor, 0.0, 1.0) }
+    }
+
+    /// Mixes toward `other` by `t` in 0..=1.
+    pub fn mix(&self, other: Rgba, t: f32) -> Rgba {
+        let u = 1.0 - t;
+        Rgba {
+            r: self.r * u + other.r * t,
+            g: self.g * u + other.g * t,
+            b: self.b * u + other.b * t,
+            a: self.a * u + other.a * t,
+        }
+    }
+}

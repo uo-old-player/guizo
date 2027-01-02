@@ -1,0 +1,16 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/backend/debug_info/src/lib.rt",
+  "rattle/compiler/backend/link/src/elf/lines.rt",
+  "rattle/compiler/body/src/function.rt",
+  "rattle/compiler/cli/emit_ptx/src/main.rt",
+  "rattle/compiler/driver/src/positions.rt",
+  "rattle/tests/debug_info/app.rt",
+  "rattle/tests/debug_info/lines.py",
+  "rattle/tests/debug_info/lines.sh",
+]
+kind = "modified"
+reason = "A debug build with `--baseline` gives the line of each call. The linker finds the calls in the code, so the code generator and the code stay as they were."

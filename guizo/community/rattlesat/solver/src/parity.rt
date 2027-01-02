@@ -1,0 +1,646 @@
+//! Solves the parity constraints among the clauses, by Gaussian elimination. The kernel checks and repeats the
+//! sums that lead to something: a contradiction, a variable with a fixed value, or two variables that are always
+//! equal or always different.
+//!
+//! Finding constraints among clauses is as in CryptoMiniSat (Soos, Nohl and Castelluccia). Of a constraint's
+//! clauses, some may have been replaced by shorter ones that imply them.
+
+use crate::hashes::hash_of;
+use engine::checked::{NONE, add_one, at, put, small};
+use engine::notes::is_original;
+use kernel::Kernel;
+use kernel::parity::{Parity, Source, Sum};
+use std::collections::BinaryHeap;
+
+/// Longer constraints aren't found. They need too many clauses.
+const LONGEST: usize = 6;
+/// How many counters there are for the clauses, by a hash of their variables.
+const COUNTERS: usize = 1 << 20;
+const MOST_WORK: u64 = 30_000_000;
+/// How many entries of a list count as one step, since reading them in order is quick.
+const PER_STEP: u64 = 8;
+/// So the lists take at most 128 MB, or twice that with the room that they keep for more. That is eight times what the
+/// largest of our practice instances needs.
+const MOST_ENTRIES: usize = 1 << 25;
+
+/// An odd or an even number of these variables is true.
+#[derive(Drop)]
+struct Row {
+    /// Sorted. Empty once they aren't needed any more.
+    variables: Vec<u32>,
+    /// How many variables it has or had.
+    len: usize,
+    is_odd: bool,
+    /// Its number among the sources and the sums.
+    number: u32,
+}
+
+/// The rows, and where the variables are. Sums can get long, and the limit on work alone would allow 2 GB of them. So
+/// all these lists together have at most `MOST_ENTRIES` entries.
+#[derive(Drop)]
+struct Rows {
+    rows: Vec<Row>,
+    /// By variable: the rows that have it, and maybe others.
+    uses: Vec<Vec<u32>>,
+    /// How many more entries fit.
+    room: usize,
+    ghost bounded: { specs.row_entries rows + specs.entries uses + room ≤ types.parity-MOST_ENTRIES },
+}
+
+impl Rows {
+    fn new(variables: u32) -> Rows {
+        let mut uses = Vec::new();
+        for _ in 0..variables {
+            uses.push(Vec::new());
+        }
+        Rows { rows: Vec::new(), uses, room: MOST_ENTRIES }
+    }
+
+    fn get(&self, index: u32) -> Option<&Row> {
+        let index = index as usize;
+        if index < self.rows.len() { Some(&self.rows[index]) } else { None }
+    }
+
+    fn uses_of(&self, variable: u32) -> Option<&[u32]> {
+        let index = variable as usize;
+        if index < self.uses.len() { Some(&self.uses[index]) } else { None }
+    }
+
+    /// `None` if there is no room, as in the next two.
+    fn add(&mut self, row: Row) -> Option<()> {
+        self.room = self.room.checked_sub(row.variables.len())?;
+        self.rows.push(row);
+        Some(())
+    }
+
+    fn replace(&mut self, index: u32, row: Row) -> Option<()> {
+        let index = index as usize;
+        if index >= self.rows.len() {
+            return None;
+        }
+        self.room = (self.room + self.rows[index].variables.len()).checked_sub(row.variables.len())?;
+        self.rows[index] = row;
+        Some(())
+    }
+
+    fn add_use(&mut self, variable: u32, row: u32) -> Option<()> {
+        let index = variable as usize;
+        if index >= self.uses.len() {
+            return None;
+        }
+        self.room = self.room.checked_sub(1)?;
+        self.uses[index].push(row);
+        Some(())
+    }
+
+    /// Leaves out the variables of a row that isn't needed any more, and gives back their room.
+    fn forget(&mut self, index: u32) -> Option<()> {
+        let row = self.get(index)?;
+        let row = Row { variables: Vec::new(), len: row.len, is_odd: row.is_odd, number: row.number };
+        self.replace(index, row)
+    }
+
+    /// Gives back the memory of the lists of uses, and their room.
+    fn forget_uses(&mut self) {
+        'forget: while let Some(list) = self.uses.pop() {
+            self.room += list.len();
+        }
+        self.uses = Vec::new();
+    }
+}
+
+#[derive(Drop)]
+struct Pivot {
+    variable: u32,
+    row: u32,
+}
+
+#[derive(Drop)]
+struct System {
+    sources: Vec<Source>,
+    sums: Vec<Sum>,
+    rows: Rows,
+    /// By row: whether it still takes part.
+    is_active: Vec<bool>,
+    /// By row: the last variable that it was looked at for. A list of uses may have a row twice.
+    seen_for: Vec<u32>,
+    /// By variable: how many active rows have it.
+    counts: Vec<u32>,
+    /// The numbers of the sums that lead to something.
+    short: Vec<u32>,
+    work: u64,
+}
+
+/// What it found, and how much work it did.
+#[derive(Clone, Copy)]
+pub struct Solved {
+    pub constraints: u64,
+    pub short: u64,
+    pub work: u64,
+}
+
+/// Adds what follows from the parity constraints and is short.
+pub fn solve_parities(kernel: &mut Kernel) -> Option<Solved>
+    ensures { kernel.new.problem ≡ kernel.old.problem }
+{
+    let mut system = find(kernel)?;
+    let constraints = system.sources.len() as u64;
+    let pivots = system.eliminate()?;
+    system.substitute(pivots)?;
+    let solved = Solved { constraints, short: system.short.len() as u64, work: system.work };
+    if system.short.len() > 0 {
+        system.keep_needed()?;
+        kernel.add_parities(&system.sources, &system.sums)?;
+    }
+    Some(solved)
+}
+
+fn hash_variables(clause: &[u32]) -> u64 {
+    let mut hash: u64 = 0;
+    for &literal in clause {
+        hash = hash.wrapping_add(hash_of(literal / 2));
+    }
+    hash
+}
+
+/// How many clauses of this length there have to be. The others may be implied.
+fn least(len: usize) -> u8 {
+    if len <= 3 {
+        2
+    } else if len == 4 {
+        4
+    } else if len == 5 {
+        8
+    } else {
+        16
+    }
+}
+
+/// Finds all constraints. `None` also if that is too much work. In a huge formula, most clauses share a counter with
+/// others, and the candidates alone would take a lot of memory.
+fn find(kernel: &Kernel) -> Option<System> {
+    let mut counters: Vec<u8> = vec![0; COUNTERS];
+    let mut work = 0u64;
+    let mut next = 0;
+    'count: while let Some(place) = kernel.next_clause(&mut next) {
+        if work >= MOST_WORK {
+            return None;
+        }
+        if is_original(kernel, place)? {
+            let clause = kernel.clause(place)?;
+            work = work.wrapping_add(1);
+            if clause.len() >= 2 && clause.len() <= LONGEST {
+                let index = hash_variables(clause) as usize % COUNTERS;
+                let count = at(&counters, index)?;
+                put(&mut counters, index, count.saturating_add(1))?;
+            }
+        }
+    }
+    let mut candidates = Vec::new();
+    let mut pairs = Vec::new();
+    let mut next = 0;
+    'collect: while let Some(place) = kernel.next_clause(&mut next) {
+        if work >= MOST_WORK {
+            return None;
+        }
+        if is_original(kernel, place)? {
+            let clause = kernel.clause(place)?;
+            if clause.len() == 2 {
+                work = work.wrapping_add(1);
+                pairs.push((key(clause[0], clause[1]), place));
+            }
+            if clause.len() >= 2 && clause.len() <= LONGEST {
+                let hash = hash_variables(clause);
+                if at(&counters, hash as usize % COUNTERS)? >= least(clause.len()) {
+                    work = work.wrapping_add(4);
+                    candidates.push((hash, place));
+                }
+            }
+        }
+    }
+    candidates.sort_unstable();
+    pairs.sort_unstable();
+    let mut system = System {
+        sources: Vec::new(),
+        sums: Vec::new(),
+        rows: Rows::new(kernel.variables()),
+        is_active: Vec::new(),
+        seen_for: Vec::new(),
+        counts: vec![0; kernel.literals() / 2],
+        short: Vec::new(),
+        work,
+    };
+    let mut group = Vec::new();
+    let mut last = 0;
+    for &(hash, place) in &candidates {
+        if hash != last {
+            system.add_group(kernel, &pairs, &group)?;
+            group.clear();
+            last = hash;
+        }
+        group.push(place);
+    }
+    system.add_group(kernel, &pairs, &group)?;
+    Some(system)
+}
+
+/// The same for both orders of the literals.
+fn key(one: u32, other: u32) -> u64 {
+    if one < other { (one as u64) << 32 | other as u64 } else { (other as u64) << 32 | one as u64 }
+}
+
+/// The place of the clause with these two literals, or `NONE`.
+fn place_of_pair(pairs: &[(u64, u32)], one: u32, other: u32) -> u32 {
+    match pairs.binary_search_by_key(&key(one, other), |&(found, _)| found) {
+        Ok(index) => pairs[index].1,
+        Err(_) => NONE,
+    }
+}
+
+/// The clause is false for these values. The first variable has the highest bit.
+fn values_against(variables: &[u32], clause: &[u32]) -> Option<usize> {
+    let mut values = 0usize;
+    'variables: for &variable in variables {
+        for &literal in clause {
+            if literal / 2 == variable {
+                values = values.wrapping_mul(2).wrapping_add((literal % 2) as usize);
+                continue 'variables;
+            }
+        }
+        return None;
+    }
+    Some(values)
+}
+
+/// A clause of two literals that is false for these values, or `NONE`.
+fn implied(pairs: &[(u64, u32)], variables: &[u32], values: usize) -> u32 {
+    let mut wrong = Vec::new();
+    let mut left = values;
+    let mut i = variables.len();
+    'values: while i > 0 {
+        i -= 1;
+        let Some(variable) = at(variables, i) else {
+            return NONE;
+        };
+        wrong.push(variable.wrapping_mul(2).wrapping_add((left % 2) as u32));
+        left /= 2;
+    }
+    for &one in &wrong {
+        for &other in &wrong {
+            if one < other {
+                let place = place_of_pair(pairs, one, other);
+                if place != NONE {
+                    return place;
+                }
+            }
+        }
+    }
+    NONE
+}
+
+/// The variables that are in exactly one of the two sorted lists.
+fn merge(one: &[u32], other: &[u32]) -> Vec<u32> {
+    let mut merged = Vec::new();
+    let mut i = 0;
+    let mut j = 0;
+    'merge: while i < one.len() && j < other.len() {
+        let x = one[i];
+        let y = other[j];
+        if x == y {
+            i += 1;
+            j += 1;
+        } else if x < y {
+            merged.push(x);
+            i += 1;
+        } else {
+            merged.push(y);
+            j += 1;
+        }
+    }
+    merged.extend_from_copies(&one[i..]);
+    merged.extend_from_copies(&other[j..]);
+    merged
+}
+
+/// Without this variable.
+fn hash_rest(variables: &[u32], variable: u32) -> u64 {
+    let mut hash: u64 = 0;
+    for &other in variables {
+        if other != variable {
+            hash = hash.wrapping_add(hash_of(other));
+        }
+    }
+    hash
+}
+
+/// The variables with the fewest uses come first.
+fn heap_key(count: u32, variable: u32) -> u64 {
+    ((NONE - count) as u64) << 32 | variable as u64
+}
+
+impl System {
+    /// Adds the constraints that these clauses say, which may have the same variables.
+    fn add_group(&mut self, kernel: &Kernel, pairs: &[(u64, u32)], group: &[u32]) -> Option<()> {
+        let Some(first) = at(group, 0) else {
+            return Some(());
+        };
+        let mut variables = Vec::new();
+        for &literal in kernel.clause(first)? {
+            variables.push(literal / 2);
+        }
+        variables.sort_unstable();
+        let mut size = 1usize;
+        let mut last = NONE;
+        for &variable in &variables {
+            if variable == last {
+                return Some(());
+            }
+            last = variable;
+            size = size.wrapping_mul(2);
+        }
+        let mut places: Vec<u32> = vec![NONE; size];
+        for &place in group {
+            let clause = kernel.clause(place)?;
+            if clause.len() != variables.len() {
+                continue;
+            }
+            if let Some(values) = values_against(&variables, clause) {
+                put(&mut places, values, place)?;
+            }
+        }
+        self.add_source(pairs, &variables, &places, false)?;
+        self.add_source(pairs, &variables, &places, true)
+    }
+
+    /// Adds the constraint if all values with the wrong parity are ruled out.
+    fn add_source(&mut self, pairs: &[(u64, u32)], variables: &[u32], places: &[u32], is_odd: bool) -> Option<()> {
+        let mut clauses = Vec::new();
+        let mut found = 0usize;
+        for values in 0..places.len() {
+            if (values.count_ones() % 2 == 1) == is_odd {
+                continue;
+            }
+            let mut place = at(places, values)?;
+            if place != NONE {
+                found = found.wrapping_add(1);
+            } else {
+                place = implied(pairs, variables, values);
+                if place == NONE {
+                    return Some(());
+                }
+            }
+            clauses.push(place);
+        }
+        if found < places.len() / 4 {
+            return Some(());
+        }
+        let number = small(self.sources.len())?;
+        let mut literals = Vec::new();
+        let mut names = Vec::new();
+        for &variable in variables {
+            literals.push(variable.checked_mul(2)?);
+            names.push(variable);
+            self.use_in(variable, number)?;
+        }
+        self.sources.push(Source { parity: Parity { literals, is_odd }, clauses });
+        self.rows.add(Row { len: names.len(), variables: names, is_odd, number })?;
+        self.is_active.push(true);
+        self.seen_for.push(NONE);
+        Some(())
+    }
+
+    fn use_in(&mut self, variable: u32, row: u32) -> Option<()> {
+        self.rows.add_use(variable, row)?;
+        add_one(&mut self.counts, variable as usize)?;
+        Some(())
+    }
+
+    fn unuse(&mut self, variables: &[u32]) -> Option<()> {
+        for &variable in variables {
+            let count = at(&self.counts, variable as usize)?;
+            put(&mut self.counts, variable as usize, count.checked_sub(1)?)?;
+        }
+        Some(())
+    }
+
+    /// Notes the sum of two rows, and gives its number.
+    fn sum_up(&mut self, one: u32, other: u32) -> Option<u32> {
+        let one = self.rows.get(one)?;
+        let other = self.rows.get(other)?;
+        let len = one.len.wrapping_add(other.len);
+        self.work = self.work.wrapping_add(4 + len as u64 / PER_STEP);
+        let number = small(self.sources.len().checked_add(self.sums.len())?)?;
+        self.sums.push(Sum { one: one.number, other: other.number });
+        Some(number)
+    }
+
+    /// The sum of two rows.
+    fn add(&mut self, one: u32, other: u32) -> Option<Row> {
+        let number = self.sum_up(one, other)?;
+        let one = self.rows.get(one)?;
+        let other = self.rows.get(other)?;
+        let variables = merge(&one.variables, &other.variables);
+        Some(Row { len: variables.len(), variables, is_odd: one.is_odd != other.is_odd, number })
+    }
+
+    /// Notes a sum with at most two variables, except for an even one without any.
+    fn note(&mut self, number: u32, len: usize, is_odd: bool) {
+        if number as usize >= self.sources.len() && len <= 2 && (len > 0 || is_odd) {
+            self.short.push(number);
+        }
+    }
+
+    /// Takes one variable after the other, sets one of its rows aside, and adds that to the others. The result is
+    /// in the order of elimination, and no row has the variable of an earlier one.
+    fn eliminate(&mut self) -> Option<Vec<Pivot>> {
+        let mut pivots = Vec::new();
+        let mut heap: BinaryHeap<u64> = BinaryHeap::new();
+        let mut variable = 0;
+        for &count in &self.counts {
+            if count > 0 {
+                heap.push(heap_key(count, variable));
+            }
+            variable = variable.wrapping_add(1);
+        }
+        let mut steps_left = u64::MAX;
+        'variables: while let Some(key) = heap.pop() {
+            steps_left = steps_left.checked_sub(1)?;
+            if self.work >= MOST_WORK {
+                break;
+            }
+            let variable = (key & 0xffff_ffff) as u32;
+            let count = at(&self.counts, variable as usize)?;
+            if count == 0 {
+                continue;
+            }
+            if heap_key(count, variable) != key {
+                heap.push(heap_key(count, variable));
+                continue;
+            }
+            let mut with = Vec::new();
+            let mut shortest = NONE;
+            let mut len = 0;
+            for &row in self.rows.uses_of(variable)? {
+                if !at(&self.is_active, row as usize)? {
+                    continue;
+                }
+                let its = &self.rows.get(row)?.variables;
+                self.work = self.work.wrapping_add(1 + its.len() as u64 / PER_STEP);
+                if !its.contains(&variable) || at(&self.seen_for, row as usize)? == variable {
+                    continue;
+                }
+                put(&mut self.seen_for, row as usize, variable)?;
+                with.push(row);
+                if shortest == NONE || its.len() < len {
+                    shortest = row;
+                    len = its.len();
+                }
+            }
+            if shortest == NONE {
+                return None;
+            }
+            for &row in &with {
+                if row != shortest {
+                    self.replace(row, shortest)?;
+                }
+            }
+            put(&mut self.is_active, shortest as usize, false)?;
+            pivots.push(Pivot { variable, row: shortest });
+            let mut names = Vec::new();
+            names.extend_from_copies(&self.rows.get(shortest)?.variables);
+            self.unuse(&names)?;
+            for &other in &names {
+                let count = at(&self.counts, other as usize)?;
+                if count > 0 {
+                    heap.push(heap_key(count, other));
+                }
+            }
+        }
+        Some(pivots)
+    }
+
+    /// Adds the second row to the first.
+    fn replace(&mut self, row: u32, other: u32) -> Option<()> {
+        let sum = self.add(row, other)?;
+        let mut names = Vec::new();
+        names.extend_from_copies(&self.rows.get(row)?.variables);
+        self.unuse(&names)?;
+        // Both lists are sorted.
+        let mut i = 0;
+        for &variable in &sum.variables {
+            'skip: while i < names.len() && names[i] < variable {
+                i += 1;
+            }
+            if i < names.len() && names[i] == variable {
+                add_one(&mut self.counts, variable as usize)?;
+            } else {
+                self.use_in(variable, row)?;
+            }
+        }
+        if sum.variables.len() == 0 {
+            put(&mut self.is_active, row as usize, false)?;
+            self.note(sum.number, 0, sum.is_odd);
+        }
+        self.rows.replace(row, sum)
+    }
+
+    /// Goes back through the eliminated variables, so that each row has only one of them. Then rows that differ
+    /// only in that one say that two variables are equal or different. Rows can get long here, so it keeps the
+    /// variables of a row only as long as others need them.
+    fn substitute(&mut self, mut pivots: Vec<Pivot>) -> Option<()> {
+        self.rows.forget_uses();
+        let variables = self.counts.len();
+        // By variable: its row, once that has no other eliminated variable.
+        let mut solved: Vec<u32> = vec![NONE; variables];
+        // By variable: how many rows still have it.
+        let mut waiting: Vec<u32> = vec![0; variables];
+        for pivot in &pivots {
+            for &name in &self.rows.get(pivot.row)?.variables {
+                add_one(&mut waiting, name as usize)?;
+            }
+        }
+        let mut rests = Vec::new();
+        'back: while let Some(pivot) = pivots.pop() {
+            if self.work >= 2 * MOST_WORK {
+                break;
+            }
+            let mut names = Vec::new();
+            names.extend_from_copies(&self.rows.get(pivot.row)?.variables);
+            for &name in &names {
+                let its_row = at(&solved, name as usize)?;
+                if its_row != NONE {
+                    let sum = self.add(pivot.row, its_row)?;
+                    self.rows.replace(pivot.row, sum)?;
+                }
+                let left = at(&waiting, name as usize)?.checked_sub(1)?;
+                put(&mut waiting, name as usize, left)?;
+                if left == 0 && its_row != NONE {
+                    self.rows.forget(its_row)?;
+                }
+            }
+            put(&mut solved, pivot.variable as usize, pivot.row)?;
+            let row = self.rows.get(pivot.row)?;
+            let len = row.variables.len();
+            let (number, is_odd) = (row.number, row.is_odd);
+            let rest = hash_rest(&row.variables, pivot.variable);
+            self.note(number, len, is_odd);
+            if len > 2 {
+                rests.push((rest, pivot.row));
+            }
+            if at(&waiting, pivot.variable as usize)? == 0 {
+                self.rows.forget(pivot.row)?;
+            }
+        }
+        rests.sort_unstable();
+        let mut last = (0, NONE);
+        for &(hash, row) in &rests {
+            if last.1 != NONE && last.0 == hash {
+                // Only their own variables are left, unless two hashes are equal by chance. The kernel would notice.
+                let number = self.sum_up(last.1, row)?;
+                let is_odd = self.rows.get(last.1)?.is_odd != self.rows.get(row)?.is_odd;
+                self.note(number, 2, is_odd);
+            }
+            last = (hash, row);
+        }
+        Some(())
+    }
+
+    /// Leaves out the sources and sums that lead to nothing short.
+    fn keep_needed(&mut self) -> Option<()> {
+        let first = self.sources.len();
+        let mut numbers: Vec<u32> = vec![NONE; first.checked_add(self.sums.len())?];
+        for &number in &self.short {
+            put(&mut numbers, number as usize, 0)?;
+        }
+        let mut i = numbers.len();
+        'mark: while i > first {
+            i -= 1;
+            if at(&numbers, i)? != NONE {
+                let sum = at(&self.sums, i - first)?;
+                put(&mut numbers, sum.one as usize, 0)?;
+                put(&mut numbers, sum.other as usize, 0)?;
+            }
+        }
+        let mut sources = Vec::new();
+        let mut i = first;
+        'sources: while let Some(source) = self.sources.pop() {
+            i = i.checked_sub(1)?;
+            if at(&numbers, i)? != NONE {
+                put(&mut numbers, i, small(sources.len())?)?;
+                sources.push(source);
+            }
+        }
+        let mut sums = Vec::new();
+        let mut i = first;
+        for &sum in &self.sums {
+            if at(&numbers, i)? != NONE {
+                put(&mut numbers, i, small(sources.len().checked_add(sums.len())?)?)?;
+                sums.push(Sum { one: at(&numbers, sum.one as usize)?, other: at(&numbers, sum.other as usize)? });
+            }
+            i = i.wrapping_add(1);
+        }
+        self.sources = sources;
+        self.sums = sums;
+        Some(())
+    }
+}

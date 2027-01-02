@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "The call-twins comparison passed when a finished text lost an admitted declaration. A regression test checks the missing declaration, an unchanged report, and the informational result for sketches."
+files = ["antt/tools/call-twins/compare.py"]

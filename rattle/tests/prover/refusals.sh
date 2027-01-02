@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Modified by the Guizo project: correction untyped-theorems of guizo/registry/corrections.toml.
+# Modified by the Guizo project: corrections untyped-theorems and pinned-copy-fields of guizo/registry/corrections.toml.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -279,6 +279,18 @@ told "fn g<'a>(_: fn() -> &'a u8, _: &'a u8) {} fn f(get: fn() -> &'static u8) {
 # A path ends at a `pin` field.
 told 'struct S<T>(pin T); fn g<T>(_: &pin mut T) {} fn f<T>(s: &pin mut S<S<T>>) { g(&pin mut s.0.0) }' \
   "to the field first"
+
+# Overwriting a pinned `Copy` field needs every `pin` field to be `Copy` or `Unpin`. Nothing else moves out of one.
+copy='#[lang = "prelude"] mod prelude {} #[lang = "copy"] trait Copy {}'
+told "$copy struct S<T, U>(pin T, pin U); fn f<T: Copy, U>(s: &pin mut S<T, U>, it: T) { s.0 = it }" \
+  "a use of a pinned place"
+told "$copy struct S<T> { pin a: T } fn f<T: Copy>(s: &pin mut S<T>, it: T) ensures { s.new.a ≡ s.old.a } { s.a = it }" \
+  "has goals that proofs/"
+for body in 's.0' '{ let S(it) = *s; it }'; do
+  echo "struct S<T>(pin T); fn f<T>(s: &pin mut S<T>) -> T { $body } fn main() {}" > "$work/main.rt"
+  fails step theorem
+  grep -qF "can't move out of a pinned place" "$work/errors"
+done
 
 # The arithmetic of a macro from the Rust dialect needs a proof where plain Rattle calls it.
 told 'mod m { #![dialect(Rust)] #[macro_export] macro_rules! next { ($a:expr) => { $a + 1 } } }
@@ -887,6 +899,46 @@ echo '// before' > "$work/named.in"
 step contracts
 echo '// after' > "$work/named.in"
 refused "named.in has changed"
+
+# A byte order mark is no part of the source, but it is a part of the file. Takes a root, a file of the crate, its text, and
+# then other texts of that file. The steps accept the first text, and refuse each other one until it is back.
+mark=$'\xef\xbb\xbf'
+current_until() {
+  local root=$work/$1 file=$2 text=$3 other said
+  printf '%s' "$text" > "$work/$file"
+  run contracts "$root"
+  run theorem --contracts "$work/contracts" "$root"
+  run typing "$work/theorem"
+  # A step removes its last output before it reads anything.
+  cp "$work/theorem" "$work/kept.theorem"
+  cp "$work/typing" "$work/kept.typing"
+  run verdict "$work/kept.typing"
+  for other in "${@:4}"; do
+    printf '%s' "$other" > "$work/$file"
+    said="contracts is out of date, since .*$file"
+    # This step reads the source first, and only one mark is removed.
+    [[ $other != "$mark$mark"* ]] || said="no token starts with this character"
+    refuses theorem "$said" --contracts "$work/contracts" "$root"
+    refuses typing "theorem is out of date, since .*$file" "$work/kept.theorem"
+    refuses verdict "typing is out of date, since .*$file" "$work/kept.typing"
+    printf '%s' "$text" > "$work/$file"
+    run verdict "$work/kept.typing"
+  done
+}
+
+plain='fn main() -> u8 { 7 }'
+for root in main.rt main.rs; do
+  current_until $root $root "$mark$plain" "$mark$plain " "$plain" "$mark$mark$plain" "$mark${plain/7/8}"
+  current_until $root $root "$plain" "$mark$plain"
+done
+shebang=$'#!/usr/bin/env run\n'
+current_until main.rs main.rs "$mark$shebang$plain" "$shebang$plain" "$mark$plain" "$mark$mark$shebang$plain"
+rm "$work/main.rs"
+
+# A module's file is read in the same way, even if a condition leaves out all of it.
+printf 'mod marked; %s' "$plain" > "$work/main.rt"
+current_until main.rt marked.rt "$mark#[test] fn is_erased() {}" '#[test] fn is_erased() {}' "$mark" "$mark$mark"
+rm "$work/marked.rt"
 
 cat > "$work/main.rt" << 'END'
 mod other;

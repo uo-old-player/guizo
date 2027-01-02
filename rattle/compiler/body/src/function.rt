@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: the line of each call in a debug build.
 
 //! Reading a function.
 
@@ -16,6 +17,7 @@ use crate::{
     Variable,
 };
 use base::checked::to_u32;
+use base::{ItemId, Span};
 use types::{Generics, LevelArguments, Lifetime, Table, Ty};
 
 /// Where a variable is stored.
@@ -212,6 +214,21 @@ impl Function {
     }
 
     // Statements
+
+    /// Each function that it calls by its own name, and where, in the order that they are written.
+    pub fn calls(&self) -> Vec<(ItemId, Span)> {
+        let mut calls = Vec::new();
+        for index in 0..self.tables.nodes.len() {
+            if let Some(node) = self.tables.nodes.get(index)
+                && let Statement::Call(_, callee, _) = node.statement
+                && let Some(Callee::Function(id, _)) = self.tables.callees.get(callee.index() as usize)
+                && let Some(site) = self.tables.sites.get(index)
+            {
+                calls.push((*id, site.span()));
+            }
+        }
+        calls
+    }
 
     // Variables and places
 

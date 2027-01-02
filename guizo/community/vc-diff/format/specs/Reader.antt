@@ -1,0 +1,36 @@
+from Prim.Native.Nat use ℕ
+from Rattle.format.types use DecodeError as Error
+from Rattle.integers.specs.Digits use number, overflow, read, truncated
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.Bool use ltb
+from native.List use drop, length, take
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub Parsed : Type 0 → Type 0
+Parsed A = Result (A × Bytes) Error
+
+abbrev pub leaving : {A : Type 0} → Result A Error → Bytes → Parsed A
+leaving (Ok x) rest = Ok (x, rest)
+leaving (Err e) _ = Err e
+
+abbrev pub byte : Bytes → Parsed ℕ
+byte [] = Err Error.Truncated
+byte (b ∷ rest) = Ok (b, rest)
+
+abbrev pub integer : Bytes → Parsed ℕ
+integer input = elim (read input 0) [
+    | truncated ↦ Err Error.TruncatedVarint
+    | overflow ↦ Err Error.IntegerOverflow
+    | number value n ↦ Ok (value, drop n input)
+  ]
+
+abbrev pub piece : ℕ → Bytes → Parsed Bytes
+piece n input = cond (ltb (length input) n) (Err Error.Truncated) (Ok (take n input, drop n input))
+
+abbrev pub bind : {A B : Type 0} → Parsed A → (A → Bytes → Result B Error) → Result B Error
+bind (Err e) _ = Err e
+bind (Ok (x, rest)) k = k x rest

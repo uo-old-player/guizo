@@ -1,0 +1,50 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.coilcsv.crate.given {𝓁} as given
+from Prim.Native.Nat use ℕ
+from Rattle.coilcsv.specs.Csv use doubled, fields_text, has_special, quoted, written
+from Rattle.coilcsv.specs.Machine use left_text, line, resume
+from native.List use take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub read-read : given.read-read-given
+read-read = record {
+  loop-byte = λ now.
+      resume now.separator line [] [] [] now.text.now
+      ≡ resume now.separator now.state now.records now.fields now.field now.byte-iterator;
+}
+
+abbrev pub read-fault : given.read-fault-given
+read-fault = record {
+  loop-index = λ now.
+      (rest : List ℕ)
+      → resume now.separator line [] [] [] (take now.index now.text.now ++ rest)
+        ≡ resume now.separator now.state now.records now.fields now.field rest;
+}
+
+abbrev pub write-write : given.write-write-given
+write-write = record {
+  loop-row = λ now.
+      now.text ++ written now.separator now.row-iterator ≡ written now.separator now.records.now;
+}
+
+abbrev pub write-write_record : given.write-write_record-given
+write-write_record = record {
+  loop-field = λ now.
+      now.text.old ++ left_text now.separator now.is_first now.field-iterator
+      ≡ now.args.text.old ++ fields_text now.separator now.row.now;
+}
+
+abbrev pub write-write_field : given.write-write_field-given
+write-write_field = record {
+  loop-byte = λ now.
+      now.text.old ++ (doubled now.byte-iterator ++ [ 34 ])
+      ≡ now.args.text.old ++ quoted now.field.now;
+}
+
+abbrev pub write-has_special : given.write-has_special-given
+write-has_special = record {
+  loop-byte =
+      λ now. has_special now.separator now.field.now ≡ has_special now.separator now.byte-iterator;
+}

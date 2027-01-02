@@ -1,0 +1,107 @@
+socket2 0.6.5, MIT OR Apache-2.0, https://github.com/rust-lang/socket2
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -406,7 +406,7 @@
+ 
+ impl<'a> fmt::Debug for MaybeUninitSlice<'a> {
+     fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
+-        fmt::Debug::fmt(self.0.as_slice(), fmt)
++        fmt.debug_list().entries(self.0.as_slice().iter().map(|_| format_args!("MaybeUninit<u8>"))).finish()
+     }
+ }
+ 
+--- a/src/socket.rs
++++ b/src/socket.rs
+@@ -2401,7 +2401,7 @@
+     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+         // Safety: the `recv` implementation promises not to write uninitialised
+         // bytes to the `buf`fer, so this casting is safe.
+-        let buf = unsafe { &mut *(buf as *mut [u8] as *mut [MaybeUninit<u8>]) };
++        let buf = unsafe { std::slice::from_raw_parts_mut(buf.as_mut_ptr().cast::<MaybeUninit<u8>>(), buf.len()) };
+         self.recv(buf)
+     }
+ 
+@@ -2411,7 +2411,7 @@
+         // same layout, that of `iovec`/`WSABUF`. Furthermore, `recv_vectored`
+         // promises to not write uninitialised bytes to the `bufs` and pass it
+         // directly to the `recvmsg` system call, so this is safe.
+-        let bufs = unsafe { &mut *(bufs as *mut [IoSliceMut<'_>] as *mut [MaybeUninitSlice<'_>]) };
++        let bufs = unsafe { std::slice::from_raw_parts_mut(bufs.as_mut_ptr().cast::<MaybeUninitSlice<'_>>(), bufs.len()) };
+         self.recv_vectored(bufs).map(|(n, _)| n)
+     }
+ }
+@@ -2419,14 +2419,14 @@
+ impl<'a> Read for &'a Socket {
+     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+         // Safety: see other `Read::read` impl.
+-        let buf = unsafe { &mut *(buf as *mut [u8] as *mut [MaybeUninit<u8>]) };
++        let buf = unsafe { std::slice::from_raw_parts_mut(buf.as_mut_ptr().cast::<MaybeUninit<u8>>(), buf.len()) };
+         self.recv(buf)
+     }
+ 
+     #[cfg(not(any(target_os = "redox", target_os = "wasi", target_os = "horizon")))]
+     fn read_vectored(&mut self, bufs: &mut [IoSliceMut<'_>]) -> io::Result<usize> {
+         // Safety: see other `Read::read` impl.
+-        let bufs = unsafe { &mut *(bufs as *mut [IoSliceMut<'_>] as *mut [MaybeUninitSlice<'_>]) };
++        let bufs = unsafe { std::slice::from_raw_parts_mut(bufs.as_mut_ptr().cast::<MaybeUninitSlice<'_>>(), bufs.len()) };
+         self.recv_vectored(bufs).map(|(n, _)| n)
+     }
+ }
+--- a/src/sys/unix.rs
++++ b/src/sys/unix.rs
+@@ -397,7 +397,7 @@
+     all(
+         target_os = "linux",
+         any(
+-            target_env = "gnu",
++            any(target_env = "gnu", target_env = ""),
+             all(target_env = "uclibc", target_pointer_width = "64")
+         )
+     ),
+@@ -912,7 +912,7 @@
+         self.as_sockaddr_un().and_then(|storage| {
+             (self.len() > offset_of_path(storage) as _ && storage.sun_path[0] != 0).then(|| {
+                 let path_slice = self.path_bytes(storage, false);
+-                Path::new::<OsStr>(OsStrExt::from_bytes(path_slice))
++                Path::new(OsStr::from_bytes(path_slice))
+             })
+         })
+     }
+@@ -1338,7 +1338,7 @@
+ /// Get the flags using `cmd`.
+ #[cfg(not(target_os = "vita"))]
+ fn fcntl_get(fd: RawSocket, cmd: c_int) -> io::Result<c_int> {
+-    syscall!(fcntl(fd, cmd))
++    syscall!(fcntl(fd, cmd, 0))
+ }
+ 
+ /// Add `flag` to the current set flags of `F_GETFD`.
+@@ -1347,7 +1347,7 @@
+     let previous = fcntl_get(fd, get_cmd)?;
+     let new = previous | flag;
+     if new != previous {
+-        syscall!(fcntl(fd, set_cmd, new)).map(|_| ())
++        syscall!(fcntl(fd, set_cmd, libc::word(new))).map(|_| ())
+     } else {
+         // Flag was already set.
+         Ok(())
+@@ -1360,7 +1360,7 @@
+     let previous = fcntl_get(fd, get_cmd)?;
+     let new = previous & !flag;
+     if new != previous {
+-        syscall!(fcntl(fd, set_cmd, new)).map(|_| ())
++        syscall!(fcntl(fd, set_cmd, libc::word(new))).map(|_| ())
+     } else {
+         // Flag was already set.
+         Ok(())
+@@ -1950,7 +1950,7 @@
+         } else {
+             let buf = &buf[..len as usize - 1];
+             // TODO: use `MaybeUninit::slice_assume_init_ref` once stable.
+-            Ok(Some(unsafe { &*(buf as *const [_] as *const [u8]) }.into()))
++            Ok(Some(unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), buf.len()) }.into()))
+         }
+     }
+ 

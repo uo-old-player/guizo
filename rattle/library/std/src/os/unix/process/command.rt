@@ -1,0 +1,66 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! What Unix adds to `Command`. It has no proof, for the reasons in `process/launch.rt`.
+//!
+//! Not here: `pre_exec`, `groups`, `chroot` and `setsid`.
+
+use crate::ffi::AsOsStr;
+use crate::io;
+use crate::process::Command;
+use crate::process::spawn;
+use crate::slice::ToVec;
+
+pub trait CommandExt {
+    /// The user that the program runs as. The program also leaves every group but its own, if it may.
+    fn uid(&mut self, id: u32) -> &mut Self;
+
+    /// The group that the program runs as.
+    fn gid(&mut self, id: u32) -> &mut Self;
+
+    /// What the program sees as its own name, in place of the one that `Command::new` got.
+    fn arg0<S: AsOsStr + Drop>(&mut self, name: S) -> &mut Self;
+
+    /// The process group that the program is in. For 0 that is a new one, with the number of the process.
+    fn process_group(&mut self, group: i32) -> &mut Self;
+
+    /// Puts the program in the place of this one, which then runs no more code and drops nothing. So this gives only an
+    /// error, and by then some of what the program was to have may have changed here, such as the streams.
+    #[unconfined]
+    fn exec(&mut self) -> io::Error;
+}
+
+impl CommandExt for Command {
+    #[partial]
+    fn uid(&mut self, id: u32) -> &mut Command {
+        self.unix.user = Some(id);
+        self
+    }
+
+    #[partial]
+    fn gid(&mut self, id: u32) -> &mut Command {
+        self.unix.group = Some(id);
+        self
+    }
+
+    #[partial]
+    fn arg0<S: AsOsStr + Drop>(&mut self, name: S) -> &mut Command {
+        self.unix.name = Some(name.as_ref().bytes.to_vec());
+        self
+    }
+
+    #[partial]
+    fn process_group(&mut self, group: i32) -> &mut Command {
+        self.unix.process_group = Some(group);
+        self
+    }
+
+    #[partial]
+    #[unconfined]
+    fn exec(&mut self) -> io::Error {
+        match self.check() {
+            Ok(()) => spawn::replace(self),
+            Err(error) => error,
+        }
+    }
+}

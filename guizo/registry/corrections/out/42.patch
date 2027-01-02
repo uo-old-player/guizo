@@ -1,0 +1,23 @@
+diff --git a/antt/tools/agda2antt/src/emit/mod.rs b/antt/tools/agda2antt/src/emit/mod.rs
+index 6a883345c..38820f5df 100644
+--- a/antt/tools/agda2antt/src/emit/mod.rs
++++ b/antt/tools/agda2antt/src/emit/mod.rs
+@@ -2879,17 +2879,7 @@ fn alpha_normal(line: &str) -> String {
+ /// `%` and two hex digits, so that `pushout_iso*` lives in `pushout_iso%2A.antt` and the tree can
+ /// be checked out on Windows (#33). [`override_local`] reads the name back.
+ pub fn override_file(local: &str) -> String {
+-    let mut out = String::with_capacity(local.len() + 5);
+-    for c in local.chars() {
+-        match c {
+-            '<' | '>' | ':' | '"' | '\\' | '|' | '?' | '*' | '%' => {
+-                out.push_str(&format!("%{:02X}", c as u32))
+-            }
+-            _ => out.push(c),
+-        }
+-    }
+-    out.push_str(".antt");
+-    out
++    format!("{local}.antt")
+ }
+ 
+ /// The declaration whose override file has the stem `stem`: the inverse of [`override_file`]. A

@@ -1,0 +1,5 @@
+from RattleGenerated.Prelude use Bool, leb, ℕ
+
+-- Semaphore permit conservation invariant: available_permits <= max_permits.
+abbrev pub valid_permit_count : ℕ → ℕ → Bool
+valid_permit_count available max_permits = leb available max_permits

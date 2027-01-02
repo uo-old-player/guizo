@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "antt/tools/call-twins/compare.py"
+kind = "modified"
+reason = "Port of bhavaygrg/rattle commit 3236c97a637e87dbdc625bca924e26c52520acbf. The comparison reports declarations missing from the later report, and a loss in a finished text fails the check."

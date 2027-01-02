@@ -1,0 +1,51 @@
+// Copyright 2026 Guizo project
+// SPDX-License-Identifier: Apache-2.0
+
+//! Functions of three DLLs that the closed list of imports doesn't name: with floating-point numbers, with a function of the
+//! program as an argument, and with more arguments than go in registers. Then what a missing one answers.
+
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+use std::mem::transmute;
+use windows::{Library, last_error, text, wide};
+
+extern "win64" fn order(a: *const u32, b: *const u32) -> i32 {
+    // SAFETY: `qsort` gives the addresses of two elements.
+    let (a, b) = unsafe { (*a, *b) };
+    if a < b {
+        -1
+    } else if a > b {
+        1
+    } else {
+        0
+    }
+}
+
+fn main() {
+    let c = Library::load("msvcrt.dll").expect("msvcrt.dll");
+    let pow: extern "win64" fn(f64, f64) -> f64 = unsafe { transmute(c.get("pow").address()) };
+    println!("pow {} {}", pow(2.0, 0.5) == 2.0f64.sqrt(), pow(3.0, 4.0));
+
+    let mut numbers: Vec<u32> = (0..1000u32).map(|i| i * 7919 % 1000).collect();
+    let order: extern "win64" fn(*const u32, *const u32) -> i32 = order;
+    unsafe { c.get("qsort").call(&[numbers.as_mut_ptr() as usize, numbers.len(), 4, transmute(order)]) };
+    println!("sorted {}", numbers.iter().enumerate().all(|(i, n)| i == *n as usize));
+
+    let mut buffer = [0u8; 100];
+    let form = windows::c_string("%d %d %d %d %d %d %d %d %d %d %d %d %d %d");
+    let mut arguments = vec![buffer.as_mut_ptr() as usize, form.as_ptr() as usize];
+    arguments.extend((0..14isize).map(|i| (i - 7) as usize));
+    let length = unsafe { c.get("sprintf").call(&arguments) } as u32 as usize;
+    println!("{}", String::from_utf8_lossy(&buffer[..length]));
+
+    let words = "Fișă 𝄞";
+    let mut units = wide(words);
+    let user = Library::load("user32.dll").expect("user32.dll");
+    unsafe { user.get("CharUpperW").call(&[units.as_mut_ptr() as usize]) };
+    println!("{} {}", text(&wide(words)) == words, text(&units));
+
+    println!("no library {} {}", Library::load("no-such-library.dll").is_none(), last_error());
+    println!("no function {} {}", user.function("NoSuchFunction").is_none(), last_error());
+    println!("a zero in a name {}", Library::load("user32.dll\0x").is_none());
+}

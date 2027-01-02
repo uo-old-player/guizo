@@ -1,0 +1,40 @@
+use sha256::sha256;
+
+pub fn answer(digest: bool, formula: &[u8], hash: &[u8; 32], line: Vec<u8>) -> Vec<u8>
+    ensures { result ≡ specs.with_hash digest formula.now hash.now line }
+{
+    if !digest {
+        return line;
+    }
+
+    // A short write can leave a prefix. Put the verdict last.
+    let mut output = comment(&sha256(formula), b"  formula\n");
+    output.extend_from_slice(&comment(hash, b"  certificate\n"));
+    output.extend_from_slice(&line);
+    output
+}
+
+fn comment(hash: &[u8; 32], label: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.hashed_comment hash.now label.now }
+{
+    let mut line = b"c ".to_vec();
+    append_hex(&mut line, hash);
+    line.extend_from_slice(label);
+    line
+}
+
+fn append_hex(line: &mut Vec<u8>, bytes: &[u8])
+    ensures { line.new ≡ line.old ++ specs.hex bytes.now }
+{
+    for &byte in bytes {
+        line.push(digit(byte / 16));
+        line.push(digit(byte % 16));
+    }
+}
+
+fn digit(n: u8) -> u8
+    requires { n < 16 }
+    ensures { result ≡ specs.digit n }
+{
+    if n < 10 { b'0' + n } else { 87 + n }
+}

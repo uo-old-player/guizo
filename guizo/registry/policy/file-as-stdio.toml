@@ -1,0 +1,11 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/library/std/tests/system/redirects/BUILD.bazel",
+  "rattle/library/std/tests/system/redirects/expected.txt",
+  "rattle/library/std/tests/system/redirects/src/main.rs",
+]
+kind = "added"
+reason = "Correction file-as-stdio of guizo/registry/corrections.toml: its test."

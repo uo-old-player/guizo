@@ -1,0 +1,165 @@
+-- Examples that the definitions below compute as meant
+pub mod Examples
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.rattle_mark.types use writer-Address, writer-Element, writer-Fixed, writer-Plain
+
+-- What `render` promises of the HTML that it writes: it is a list of pieces, and each piece is one of the fixed
+-- strings below, escaped text, or a tag `<a`, `<img` or `<code` with attributes from a list, whose values are
+-- escaped and whose URLs a browser reads as relative, or with the scheme http, https or mailto.
+
+-- ---- Text
+
+-- What is written for one byte of text. The characters that could start a tag, end an attribute's value or
+-- start a character reference are written as references, and a NUL as U+FFFD.
+abbrev pub escape_byte : ℕ → List ℕ
+escape_byte c =
+  cond (eqb c b'&') [ b'&', b'a', b'm', b'p', b';' ]
+    (cond (eqb c b'<') [ b'&', b'l', b't', b';' ]
+      (cond (eqb c b'>') [ b'&', b'g', b't', b';' ]
+        (cond (eqb c b'"') [ b'&', b'#', b'3', b'4', b';' ]
+          (cond (eqb c b'\'') [ b'&', b'#', b'3', b'9', b';' ]
+            (cond (eqb c 0) [ 239, 191, 189 ] [ c ])))))
+
+abbrev pub escaped : List ℕ → List ℕ
+escaped [] = []
+escaped (c ∷ rest) = escape_byte c ++ escaped rest
+
+-- ---- The fixed strings
+
+abbrev pub fixed_bytes : writer-Fixed → List ℕ
+fixed_bytes writer-Fixed.Paragraph = [ b'<', b'p', b'>' ]
+fixed_bytes writer-Fixed.ParagraphEnd = [ b'<', b'/', b'p', b'>', b'\n' ]
+fixed_bytes writer-Fixed.H1 = [ b'<', b'h', b'1', b'>' ]
+fixed_bytes writer-Fixed.H2 = [ b'<', b'h', b'2', b'>' ]
+fixed_bytes writer-Fixed.H3 = [ b'<', b'h', b'3', b'>' ]
+fixed_bytes writer-Fixed.H4 = [ b'<', b'h', b'4', b'>' ]
+fixed_bytes writer-Fixed.H5 = [ b'<', b'h', b'5', b'>' ]
+fixed_bytes writer-Fixed.H6 = [ b'<', b'h', b'6', b'>' ]
+fixed_bytes writer-Fixed.H1End = [ b'<', b'/', b'h', b'1', b'>', b'\n' ]
+fixed_bytes writer-Fixed.H2End = [ b'<', b'/', b'h', b'2', b'>', b'\n' ]
+fixed_bytes writer-Fixed.H3End = [ b'<', b'/', b'h', b'3', b'>', b'\n' ]
+fixed_bytes writer-Fixed.H4End = [ b'<', b'/', b'h', b'4', b'>', b'\n' ]
+fixed_bytes writer-Fixed.H5End = [ b'<', b'/', b'h', b'5', b'>', b'\n' ]
+fixed_bytes writer-Fixed.H6End = [ b'<', b'/', b'h', b'6', b'>', b'\n' ]
+fixed_bytes writer-Fixed.Quote = [ b'<', b'b', b'l', b'o', b'c', b'k', b'q', b'u', b'o', b't', b'e', b'>', b'\n' ]
+fixed_bytes writer-Fixed.QuoteEnd = [ b'<', b'/', b'b', b'l', b'o', b'c', b'k', b'q', b'u', b'o', b't', b'e', b'>', b'\n' ]
+fixed_bytes writer-Fixed.Ordered = [ b'<', b'o', b'l', b'>', b'\n' ]
+fixed_bytes writer-Fixed.OrderedEnd = [ b'<', b'/', b'o', b'l', b'>', b'\n' ]
+fixed_bytes writer-Fixed.Bullets = [ b'<', b'u', b'l', b'>', b'\n' ]
+fixed_bytes writer-Fixed.BulletsEnd = [ b'<', b'/', b'u', b'l', b'>', b'\n' ]
+fixed_bytes writer-Fixed.Item = [ b'<', b'l', b'i', b'>' ]
+fixed_bytes writer-Fixed.ItemEnd = [ b'<', b'/', b'l', b'i', b'>', b'\n' ]
+fixed_bytes writer-Fixed.Newline = [ b'\n' ]
+fixed_bytes writer-Fixed.Pre = [ b'<', b'p', b'r', b'e', b'>' ]
+fixed_bytes writer-Fixed.PreEnd = [ b'<', b'/', b'p', b'r', b'e', b'>', b'\n' ]
+fixed_bytes writer-Fixed.PreCode = [ b'<', b'p', b'r', b'e', b'>', b'<', b'c', b'o', b'd', b'e', b'>' ]
+fixed_bytes writer-Fixed.PreCodeEnd = [ b'<', b'/', b'c', b'o', b'd', b'e', b'>', b'<', b'/', b'p', b'r', b'e', b'>', b'\n' ]
+fixed_bytes writer-Fixed.Rule = [ b'<', b'h', b'r', b'>', b'\n' ]
+fixed_bytes writer-Fixed.Table = [ b'<', b't', b'a', b'b', b'l', b'e', b'>', b'\n' ]
+fixed_bytes writer-Fixed.TableEnd = [ b'<', b'/', b't', b'a', b'b', b'l', b'e', b'>', b'\n' ]
+fixed_bytes writer-Fixed.Head = [ b'<', b't', b'h', b'e', b'a', b'd', b'>', b'\n', b'<', b't', b'r', b'>', b'\n' ]
+fixed_bytes writer-Fixed.HeadEnd = [ b'<', b'/', b't', b'r', b'>', b'\n', b'<', b'/', b't', b'h', b'e', b'a', b'd', b'>', b'\n' ]
+fixed_bytes writer-Fixed.Body = [ b'<', b't', b'b', b'o', b'd', b'y', b'>', b'\n' ]
+fixed_bytes writer-Fixed.BodyEnd = [ b'<', b'/', b't', b'b', b'o', b'd', b'y', b'>', b'\n' ]
+fixed_bytes writer-Fixed.Row = [ b'<', b't', b'r', b'>', b'\n' ]
+fixed_bytes writer-Fixed.RowEnd = [ b'<', b'/', b't', b'r', b'>', b'\n' ]
+fixed_bytes writer-Fixed.HeadCell = [ b'<', b't', b'h', b'>' ]
+fixed_bytes writer-Fixed.HeadCellEnd = [ b'<', b'/', b't', b'h', b'>', b'\n' ]
+fixed_bytes writer-Fixed.Cell = [ b'<', b't', b'd', b'>' ]
+fixed_bytes writer-Fixed.CellEnd = [ b'<', b'/', b't', b'd', b'>', b'\n' ]
+fixed_bytes writer-Fixed.Break = [ b'<', b'b', b'r', b'>', b'\n' ]
+fixed_bytes writer-Fixed.Code = [ b'<', b'c', b'o', b'd', b'e', b'>' ]
+fixed_bytes writer-Fixed.CodeEnd = [ b'<', b'/', b'c', b'o', b'd', b'e', b'>' ]
+fixed_bytes writer-Fixed.Strong = [ b'<', b's', b't', b'r', b'o', b'n', b'g', b'>' ]
+fixed_bytes writer-Fixed.StrongEnd = [ b'<', b'/', b's', b't', b'r', b'o', b'n', b'g', b'>' ]
+fixed_bytes writer-Fixed.Em = [ b'<', b'e', b'm', b'>' ]
+fixed_bytes writer-Fixed.EmEnd = [ b'<', b'/', b'e', b'm', b'>' ]
+fixed_bytes writer-Fixed.Del = [ b'<', b'd', b'e', b'l', b'>' ]
+fixed_bytes writer-Fixed.DelEnd = [ b'<', b'/', b'd', b'e', b'l', b'>' ]
+fixed_bytes writer-Fixed.LinkEnd = [ b'<', b'/', b'a', b'>' ]
+fixed_bytes writer-Fixed.Checked = [ b'<', b'i', b'n', b'p', b'u', b't', b' ', b'c', b'h', b'e', b'c', b'k', b'e', b'd', b'=', b'"', b'"', b' ', b'd', b'i', b's', b'a', b'b', b'l', b'e', b'd', b'=', b'"', b'"', b' ', b't', b'y', b'p', b'e', b'=', b'"', b'c', b'h', b'e', b'c', b'k', b'b', b'o', b'x', b'"', b'>', b' ' ]
+fixed_bytes writer-Fixed.Unchecked = [ b'<', b'i', b'n', b'p', b'u', b't', b' ', b'd', b'i', b's', b'a', b'b', b'l', b'e', b'd', b'=', b'"', b'"', b' ', b't', b'y', b'p', b'e', b'=', b'"', b'c', b'h', b'e', b'c', b'k', b'b', b'o', b'x', b'"', b'>', b' ' ]
+
+-- ---- Tags with attributes
+
+abbrev pub element_bytes : writer-Element → List ℕ
+element_bytes writer-Element.Link = [ b'<', b'a' ]
+element_bytes writer-Element.Image = [ b'<', b'i', b'm', b'g' ]
+element_bytes writer-Element.Code = [ b'<', b'c', b'o', b'd', b'e' ]
+
+abbrev pub plain_bytes : writer-Plain → List ℕ
+plain_bytes writer-Plain.Title = [ b't', b'i', b't', b'l', b'e' ]
+plain_bytes writer-Plain.Alt = [ b'a', b'l', b't' ]
+plain_bytes writer-Plain.Class = [ b'c', b'l', b'a', b's', b's' ]
+
+abbrev pub address_bytes : writer-Address → List ℕ
+address_bytes writer-Address.Href = [ b'h', b'r', b'e', b'f' ]
+address_bytes writer-Address.Src = [ b's', b'r', b'c' ]
+
+-- ` name="value"`, with the value escaped, so that it can't end the attribute.
+abbrev pub attribute : List ℕ → List ℕ → List ℕ
+attribute name value = [ b' ' ] ++ name ++ [ b'=', b'"' ] ++ escaped value ++ [ b'"' ]
+
+abbrev pub nofollow : List ℕ
+nofollow = [ b' ', b'r', b'e', b'l', b'=', b'"', b'n', b'o', b'f', b'o', b'l', b'l', b'o', b'w', b'"' ]
+
+-- ---- URLs
+
+-- No white space and no control character. A browser takes those out of a URL before it looks for a scheme,
+-- so with none of them it reads the scheme from these very bytes.
+abbrev pub visible : List ℕ → Bool
+visible [] = true
+visible (c ∷ rest) = cond (leb c b' ' || eqb c 127) false (visible rest)
+
+-- Whether the second list starts with the first.
+abbrev pub starts : List ℕ → List ℕ → Bool
+starts [] _ = true
+starts (_ ∷ _) [] = false
+starts (p ∷ more) (c ∷ rest) = cond (eqb c p) (starts more rest) false
+
+-- No ":" before the first "/", "?" or "#", so the URL names no scheme, and is relative.
+abbrev pub relative : List ℕ → Bool
+relative [] = true
+relative (c ∷ rest) =
+  cond (eqb c b':') false (cond (eqb c b'/' || eqb c b'?' || eqb c b'#') true (relative rest))
+
+-- A URL that a browser reads as relative, or with the scheme http, https or mailto.
+abbrev pub safe_url : List ℕ → Bool
+safe_url url =
+  cond (visible url)
+    (starts [ b'h', b't', b't', b'p', b':' ] url
+      || starts [ b'h', b't', b't', b'p', b's', b':' ] url
+      || starts [ b'm', b'a', b'i', b'l', b't', b'o', b':' ] url
+      || relative url)
+    false
+
+-- An opening tag so far, without its ">": an element's name, and then attributes from the lists above.
+pub data Tag : List ℕ → Type 0 where
+  begin : (element : writer-Element) → Tag (element_bytes element)
+  plain : {tag : List ℕ} → Tag tag → (name : writer-Plain) → (value : List ℕ)
+    → Tag (tag ++ attribute (plain_bytes name) value)
+  address : {tag : List ℕ} → Tag tag → (name : writer-Address) → (url : List ℕ) → safe_url url ≡ true
+    → Tag (tag ++ attribute (address_bytes name) url)
+  unfollowed : {tag : List ℕ} → Tag tag → Tag (tag ++ nofollow)
+
+-- ---- The promise
+
+-- A page so far: nothing, or a page and then one more piece.
+pub data Safe : List ℕ → Type 0 where
+  nothing : Safe []
+  fixed : {page : List ℕ} → Safe page → (piece : writer-Fixed) → Safe (page ++ fixed_bytes piece)
+  text : {page : List ℕ} → Safe page → (bytes : List ℕ) → Safe (page ++ escaped bytes)
+  element : {page tag : List ℕ} → Safe page → Tag tag → Safe (page ++ (tag ++ [ b'>' ]))

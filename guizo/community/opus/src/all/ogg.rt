@@ -1,0 +1,861 @@
+use crate::crc::{ogg_crc_table, ogg_crc_update};
+use std::vec::Vec;
+
+pub const OGG_FLAG_CONTINUED: u8 = 0x01;
+pub const OGG_FLAG_FIRST: u8 = 0x02;
+pub const OGG_FLAG_LAST: u8 = 0x04;
+pub const OGG_HEADER_BYTES: usize = 27;
+pub const OGG_MAX_PAGE_BYTES: usize = 27 + 255 + 255 * 255;
+pub const OGG_NO_GRANULE: u64 = 0xffffffffffffffff;
+pub const OGG_DEFAULT_MAX_PACKET_BYTES: usize = 16 * 1024 * 1024;
+
+const CAPTURE: &[u8] = b"OggS";
+const ZERO_CHECKSUM: &[u8] = &[0, 0, 0, 0];
+
+fn read_u32_le(data: &[u8], at: usize) -> u32 {
+    (data[at] as u32)
+        | ((data[at + 1] as u32) << 8)
+        | ((data[at + 2] as u32) << 16)
+        | ((data[at + 3] as u32) << 24)
+}
+
+fn read_u64_le(data: &[u8], at: usize) -> u64 {
+    (read_u32_le(data, at) as u64) | ((read_u32_le(data, at + 4) as u64) << 32)
+}
+
+fn push_u32_le(out: &mut Vec<u8>, value: u32) {
+    out.push((value & 0xff) as u8);
+    out.push(((value >> 8) & 0xff) as u8);
+    out.push(((value >> 16) & 0xff) as u8);
+    out.push(((value >> 24) & 0xff) as u8);
+}
+
+fn append(out: &mut Vec<u8>, data: &[u8]) {
+    let mut index: usize = 0;
+    while index < data.len() {
+        out.push(data[index]);
+        index += 1;
+    }
+}
+
+pub fn ogg_lacing(length: usize) -> Vec<u8> {
+    let mut lacing: Vec<u8> = Vec::new();
+    let mut left = length;
+    while left >= 255 {
+        lacing.push(255);
+        left -= 255;
+    }
+    lacing.push(left as u8);
+    lacing
+}
+
+pub fn encode_ogg_page(
+    flags: u8,
+    granule: u64,
+    serial: u32,
+    sequence: u32,
+    lacing: &[u8],
+    body: &[u8],
+) -> Vec<u8> {
+    let mut page: Vec<u8> = Vec::new();
+    append(&mut page, CAPTURE);
+    page.push(0);
+    page.push(flags);
+    push_u32_le(&mut page, (granule & 0xffffffff) as u32);
+    push_u32_le(&mut page, (granule >> 32) as u32);
+    push_u32_le(&mut page, serial);
+    push_u32_le(&mut page, sequence);
+    push_u32_le(&mut page, 0);
+    page.push(lacing.len() as u8);
+    append(&mut page, lacing);
+    append(&mut page, body);
+    let table = ogg_crc_table();
+    let checksum = ogg_crc_update(table.as_slice(), 0, page.as_slice());
+    page[22] = (checksum & 0xff) as u8;
+    page[23] = ((checksum >> 8) & 0xff) as u8;
+    page[24] = ((checksum >> 16) & 0xff) as u8;
+    page[25] = ((checksum >> 24) & 0xff) as u8;
+    page
+}
+
+#[derive(Drop, Clone, Debug)]
+pub struct OggPage {
+    flags: u8,
+    granule: u64,
+    serial: u32,
+    sequence: u32,
+    lacing: Vec<u8>,
+    body: Vec<u8>,
+}
+
+impl OggPage {
+    pub fn flags(&self) -> u8 {
+        self.flags
+    }
+
+    pub fn is_continued(&self) -> bool {
+        (self.flags & OGG_FLAG_CONTINUED) != 0
+    }
+
+    pub fn is_first(&self) -> bool {
+        (self.flags & OGG_FLAG_FIRST) != 0
+    }
+
+    pub fn is_last(&self) -> bool {
+        (self.flags & OGG_FLAG_LAST) != 0
+    }
+
+    pub fn granule(&self) -> Option<u64> {
+        if self.granule == OGG_NO_GRANULE {
+            return None;
+        }
+        Some(self.granule)
+    }
+
+    pub fn serial(&self) -> u32 {
+        self.serial
+    }
+
+    pub fn sequence(&self) -> u32 {
+        self.sequence
+    }
+
+    pub fn lacing(&self) -> &[u8] {
+        self.lacing.as_slice()
+    }
+
+    pub fn body(&self) -> &[u8] {
+        self.body.as_slice()
+    }
+}
+
+#[derive(Drop, Clone, Debug)]
+pub enum OggPageStep {
+    Page(OggPage),
+    NeedData,
+    End,
+}
+
+#[derive(Drop)]
+pub struct OggPageReader {
+    table: Vec<u32>,
+    buffer: Vec<u8>,
+    cursor: usize,
+    finished: bool,
+    skipped: u64,
+}
+
+impl OggPageReader {
+    pub fn new() -> OggPageReader {
+        OggPageReader {
+            table: ogg_crc_table(),
+            buffer: Vec::new(),
+            cursor: 0,
+            finished: false,
+            skipped: 0,
+        }
+    }
+
+    pub fn feed(&mut self, bytes: &[u8]) {
+        if self.cursor > 0 {
+            let mut kept: Vec<u8> = Vec::new();
+            let mut index = self.cursor;
+            while index < self.buffer.len() {
+                kept.push(self.buffer[index]);
+                index += 1;
+            }
+            self.buffer = kept;
+            self.cursor = 0;
+        }
+        append(&mut self.buffer, bytes);
+    }
+
+    pub fn finish(&mut self) {
+        self.finished = true;
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.finished
+    }
+
+    pub fn skipped_bytes(&self) -> u64 {
+        self.skipped
+    }
+
+    fn capture_at(&self, at: usize) -> bool {
+        self.buffer[at] == CAPTURE[0]
+            && self.buffer[at + 1] == CAPTURE[1]
+            && self.buffer[at + 2] == CAPTURE[2]
+            && self.buffer[at + 3] == CAPTURE[3]
+    }
+
+    fn skip_one(&mut self) {
+        self.cursor += 1;
+        self.skipped += 1;
+    }
+
+    pub fn next_page(&mut self) -> OggPageStep {
+        loop {
+            let start = self.cursor;
+            let available = self.buffer.len() - start;
+            if available < 4 {
+                if !self.finished {
+                    return OggPageStep::NeedData;
+                }
+                self.skipped += available as u64;
+                self.cursor = self.buffer.len();
+                return OggPageStep::End;
+            }
+            if !self.capture_at(start) {
+                self.skip_one();
+                continue;
+            }
+            if available < OGG_HEADER_BYTES {
+                if !self.finished {
+                    return OggPageStep::NeedData;
+                }
+                self.skip_one();
+                continue;
+            }
+            if self.buffer[start + 4] != 0 {
+                self.skip_one();
+                continue;
+            }
+            let segments = self.buffer[start + 26] as usize;
+            let header_len = OGG_HEADER_BYTES + segments;
+            if available < header_len {
+                if !self.finished {
+                    return OggPageStep::NeedData;
+                }
+                self.skip_one();
+                continue;
+            }
+            let mut body_len: usize = 0;
+            let mut index: usize = 0;
+            while index < segments {
+                body_len += self.buffer[start + OGG_HEADER_BYTES + index] as usize;
+                index += 1;
+            }
+            let total = header_len + body_len;
+            if available < total {
+                if !self.finished {
+                    return OggPageStep::NeedData;
+                }
+                self.skip_one();
+                continue;
+            }
+            let checksum_at = start + 22;
+            let after_checksum = start + 26;
+            let end = start + total;
+            let stored = read_u32_le(self.buffer.as_slice(), checksum_at);
+            let mut checksum =
+                ogg_crc_update(self.table.as_slice(), 0, &self.buffer[start..checksum_at]);
+            checksum = ogg_crc_update(self.table.as_slice(), checksum, ZERO_CHECKSUM);
+            checksum =
+                ogg_crc_update(self.table.as_slice(), checksum, &self.buffer[after_checksum..end]);
+            if checksum != stored {
+                self.skip_one();
+                continue;
+            }
+            let lacing_start = start + OGG_HEADER_BYTES;
+            let body_start = start + header_len;
+            let mut lacing: Vec<u8> = Vec::new();
+            append(&mut lacing, &self.buffer[lacing_start..body_start]);
+            let mut body: Vec<u8> = Vec::new();
+            append(&mut body, &self.buffer[body_start..end]);
+            let page = OggPage {
+                flags: self.buffer[start + 5],
+                granule: read_u64_le(self.buffer.as_slice(), start + 6),
+                serial: read_u32_le(self.buffer.as_slice(), start + 14),
+                sequence: read_u32_le(self.buffer.as_slice(), start + 18),
+                lacing: lacing,
+                body: body,
+            };
+            self.cursor = end;
+            return OggPageStep::Page(page);
+        }
+    }
+}
+
+#[derive(Drop, Clone, Debug)]
+pub struct OggPacket {
+    data: Vec<u8>,
+    granule: Option<u64>,
+    serial: u32,
+    first: bool,
+    last: bool,
+}
+
+impl OggPacket {
+    pub fn data(&self) -> &[u8] {
+        self.data.as_slice()
+    }
+
+    pub fn granule(&self) -> Option<u64> {
+        self.granule
+    }
+
+    pub fn serial(&self) -> u32 {
+        self.serial
+    }
+
+    pub fn is_first(&self) -> bool {
+        self.first
+    }
+
+    pub fn is_last(&self) -> bool {
+        self.last
+    }
+}
+
+#[derive(Drop, Clone, Debug)]
+pub enum OggPacketStep {
+    Packet(OggPacket),
+    NeedData,
+    End,
+}
+
+#[derive(Drop)]
+pub struct OggPacketReader {
+    pages: OggPageReader,
+    serial: Option<u32>,
+    ignored: Vec<u32>,
+    pending: Vec<u8>,
+    has_pending: bool,
+    expected_sequence: Option<u32>,
+    ready: Vec<OggPacket>,
+    ready_at: usize,
+    max_packet_bytes: usize,
+    dropped: u64,
+}
+
+impl OggPacketReader {
+    pub fn new() -> OggPacketReader {
+        OggPacketReader {
+            pages: OggPageReader::new(),
+            serial: None,
+            ignored: Vec::new(),
+            pending: Vec::new(),
+            has_pending: false,
+            expected_sequence: None,
+            ready: Vec::new(),
+            ready_at: 0,
+            max_packet_bytes: OGG_DEFAULT_MAX_PACKET_BYTES,
+            dropped: 0,
+        }
+    }
+
+    pub fn set_max_packet_bytes(&mut self, value: usize) {
+        self.max_packet_bytes = value;
+    }
+
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.pages.feed(bytes);
+    }
+
+    pub fn finish(&mut self) {
+        self.pages.finish();
+    }
+
+    pub fn serial(&self) -> Option<u32> {
+        self.serial
+    }
+
+    pub fn skipped_bytes(&self) -> u64 {
+        self.pages.skipped_bytes()
+    }
+
+    pub fn dropped_packets(&self) -> u64 {
+        self.dropped
+    }
+
+    pub fn reject_stream(&mut self) {
+        match self.serial {
+            Some(serial) => self.ignored.push(serial),
+            None => {}
+        }
+        self.serial = None;
+        self.pending = Vec::new();
+        self.has_pending = false;
+        self.expected_sequence = None;
+        self.ready = Vec::new();
+        self.ready_at = 0;
+    }
+
+    fn is_ignored(&self, serial: u32) -> bool {
+        let mut index: usize = 0;
+        while index < self.ignored.len() {
+            if self.ignored[index] == serial {
+                return true;
+            }
+            index += 1;
+        }
+        false
+    }
+
+    fn drop_pending(&mut self) {
+        if self.has_pending {
+            self.dropped += 1;
+        }
+        self.pending = Vec::new();
+        self.has_pending = false;
+    }
+
+    fn accept(&mut self, page: OggPage) {
+        if self.is_ignored(page.serial) {
+            return;
+        }
+        match self.serial {
+            Some(serial) => {
+                if serial != page.serial {
+                    return;
+                }
+            }
+            None => {
+                if !page.is_first() {
+                    return;
+                }
+                self.serial = Some(page.serial);
+                self.expected_sequence = None;
+                self.pending = Vec::new();
+                self.has_pending = false;
+            }
+        }
+        match self.expected_sequence {
+            Some(expected) => {
+                if expected != page.sequence {
+                    self.drop_pending();
+                }
+            }
+            None => {}
+        }
+        self.expected_sequence = Some(page.sequence.wrapping_add(1));
+        let mut skipping = false;
+        if page.is_continued() {
+            if !self.has_pending {
+                skipping = true;
+            }
+        } else {
+            self.drop_pending();
+        }
+        let count = page.lacing.len();
+        let mut last_complete: usize = count;
+        let mut scan: usize = 0;
+        while scan < count {
+            if page.lacing[scan] < 255 {
+                last_complete = scan;
+            }
+            scan += 1;
+        }
+        let mut offset: usize = 0;
+        let mut index: usize = 0;
+        while index < count {
+            let length = page.lacing[index] as usize;
+            let end = offset + length;
+            if skipping {
+                if length < 255 {
+                    skipping = false;
+                }
+                offset = end;
+                index += 1;
+                continue;
+            }
+            if self.pending.len() + length > self.max_packet_bytes {
+                self.pending = Vec::new();
+                self.has_pending = false;
+                self.dropped += 1;
+                if length == 255 {
+                    skipping = true;
+                }
+                offset = end;
+                index += 1;
+                continue;
+            }
+            append(&mut self.pending, &page.body[offset..end]);
+            self.has_pending = true;
+            offset = end;
+            if length < 255 {
+                let is_final = index == last_complete;
+                let granule = if is_final { page.granule() } else { None };
+                let mut data: Vec<u8> = Vec::new();
+                append(&mut data, self.pending.as_slice());
+                self.ready.push(OggPacket {
+                    data: data,
+                    granule: granule,
+                    serial: page.serial,
+                    first: page.is_first(),
+                    last: page.is_last() && is_final,
+                });
+                self.pending = Vec::new();
+                self.has_pending = false;
+            }
+            index += 1;
+        }
+        if page.is_last() {
+            self.pending = Vec::new();
+            self.has_pending = false;
+            self.serial = None;
+            self.expected_sequence = None;
+        }
+    }
+
+    pub fn next_packet(&mut self) -> OggPacketStep {
+        loop {
+            if self.ready_at < self.ready.len() {
+                let packet = self.ready[self.ready_at].clone();
+                self.ready_at += 1;
+                if self.ready_at == self.ready.len() {
+                    self.ready = Vec::new();
+                    self.ready_at = 0;
+                }
+                return OggPacketStep::Packet(packet);
+            }
+            match self.pages.next_page() {
+                OggPageStep::Page(page) => self.accept(page),
+                OggPageStep::NeedData => return OggPacketStep::NeedData,
+                OggPageStep::End => return OggPacketStep::End,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        encode_ogg_page, ogg_lacing, OggPacketReader, OggPacketStep, OggPageReader, OggPageStep,
+        OGG_FLAG_CONTINUED, OGG_FLAG_FIRST, OGG_FLAG_LAST, OGG_NO_GRANULE,
+    };
+    use std::vec::Vec;
+
+    fn filled(length: usize, seed: u8) -> Vec<u8> {
+        let mut out: Vec<u8> = Vec::new();
+        let mut index: usize = 0;
+        while index < length {
+            out.push(seed.wrapping_add((index % 251) as u8));
+            index += 1;
+        }
+        out
+    }
+
+    fn copy(data: &[u8]) -> Vec<u8> {
+        let mut out: Vec<u8> = Vec::new();
+        let mut index: usize = 0;
+        while index < data.len() {
+            out.push(data[index]);
+            index += 1;
+        }
+        out
+    }
+
+    fn same(left: &[u8], right: &[u8]) -> bool {
+        if left.len() != right.len() {
+            return false;
+        }
+        let mut index: usize = 0;
+        while index < left.len() {
+            if left[index] != right[index] {
+                return false;
+            }
+            index += 1;
+        }
+        true
+    }
+
+    fn join(parts: &[&[u8]]) -> Vec<u8> {
+        let mut out: Vec<u8> = Vec::new();
+        let mut part: usize = 0;
+        while part < parts.len() {
+            let mut index: usize = 0;
+            while index < parts[part].len() {
+                out.push(parts[part][index]);
+                index += 1;
+            }
+            part += 1;
+        }
+        out
+    }
+
+    fn collect(reader: &mut OggPacketReader) -> Vec<Vec<u8>> {
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        loop {
+            match reader.next_packet() {
+                OggPacketStep::Packet(packet) => out.push(copy(packet.data())),
+                OggPacketStep::NeedData => return out,
+                OggPacketStep::End => return out,
+            }
+        }
+    }
+
+    #[test]
+    fn lacing_marks_the_end_of_a_packet() {
+        assert!(same(ogg_lacing(0).as_slice(), &[0u8]));
+        assert!(same(ogg_lacing(10).as_slice(), &[10u8]));
+        assert!(same(ogg_lacing(254).as_slice(), &[254u8]));
+        assert!(same(ogg_lacing(255).as_slice(), &[255u8, 0u8]));
+        assert!(same(ogg_lacing(600).as_slice(), &[255u8, 255u8, 90u8]));
+    }
+
+    #[test]
+    fn page_round_trips_its_fields() {
+        let body = filled(30, 7);
+        let bytes = encode_ogg_page(OGG_FLAG_FIRST, 4660, 77, 3, &[10, 20], body.as_slice());
+        let mut reader = OggPageReader::new();
+        reader.feed(bytes.as_slice());
+        reader.finish();
+        match reader.next_page() {
+            OggPageStep::Page(page) => {
+                assert!(page.is_first());
+                assert!(!page.is_last());
+                assert!(!page.is_continued());
+                assert_eq!(page.granule(), Some(4660));
+                assert_eq!(page.serial(), 77);
+                assert_eq!(page.sequence(), 3);
+                assert!(same(page.lacing(), &[10u8, 20u8]));
+                assert_eq!(page.body(), body.as_slice());
+            }
+            _ => assert!(false),
+        }
+        match reader.next_page() {
+            OggPageStep::End => {}
+            _ => assert!(false),
+        }
+        assert_eq!(reader.skipped_bytes(), 0);
+    }
+
+    #[test]
+    fn page_without_a_granule_reports_none() {
+        let bytes = encode_ogg_page(0, OGG_NO_GRANULE, 1, 0, &[255], filled(255, 1).as_slice());
+        let mut reader = OggPageReader::new();
+        reader.feed(bytes.as_slice());
+        reader.finish();
+        match reader.next_page() {
+            OggPageStep::Page(page) => assert_eq!(page.granule(), None),
+            _ => assert!(false),
+        }
+    }
+
+    #[test]
+    fn two_packets_in_one_page() {
+        let first = filled(10, 1);
+        let second = filled(20, 2);
+        let body = join(&[first.as_slice(), second.as_slice()]);
+        let bytes = encode_ogg_page(OGG_FLAG_FIRST | OGG_FLAG_LAST, 960, 5, 0, &[10, 20], body.as_slice());
+        let mut reader = OggPacketReader::new();
+        reader.feed(bytes.as_slice());
+        reader.finish();
+        match reader.next_packet() {
+            OggPacketStep::Packet(packet) => {
+                assert_eq!(packet.data(), first.as_slice());
+                assert_eq!(packet.granule(), None);
+                assert!(packet.is_first());
+                assert!(!packet.is_last());
+                assert_eq!(packet.serial(), 5);
+            }
+            _ => assert!(false),
+        }
+        match reader.next_packet() {
+            OggPacketStep::Packet(packet) => {
+                assert_eq!(packet.data(), second.as_slice());
+                assert_eq!(packet.granule(), Some(960));
+                assert!(packet.is_last());
+            }
+            _ => assert!(false),
+        }
+        match reader.next_packet() {
+            OggPacketStep::End => {}
+            _ => assert!(false),
+        }
+    }
+
+    #[test]
+    fn packet_of_255_bytes_ends_with_an_empty_segment() {
+        let data = filled(255, 9);
+        let lacing = ogg_lacing(255);
+        let bytes = encode_ogg_page(OGG_FLAG_FIRST, 0, 1, 0, lacing.as_slice(), data.as_slice());
+        let mut reader = OggPacketReader::new();
+        reader.feed(bytes.as_slice());
+        reader.finish();
+        let packets = collect(&mut reader);
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].as_slice(), data.as_slice());
+    }
+
+    #[test]
+    fn packet_continues_across_pages() {
+        let data = filled(700, 3);
+        let head = encode_ogg_page(OGG_FLAG_FIRST, OGG_NO_GRANULE, 9, 0, &[255, 255], &data[0..510]);
+        let tail_body = join(&[&data[510..700], filled(5, 40).as_slice()]);
+        let tail = encode_ogg_page(OGG_FLAG_CONTINUED, 1920, 9, 1, &[190, 5], tail_body.as_slice());
+        let mut reader = OggPacketReader::new();
+        reader.feed(head.as_slice());
+        match reader.next_packet() {
+            OggPacketStep::NeedData => {}
+            _ => assert!(false),
+        }
+        reader.feed(tail.as_slice());
+        reader.finish();
+        let packets = collect(&mut reader);
+        assert_eq!(packets.len(), 2);
+        assert_eq!(packets[0].as_slice(), data.as_slice());
+        assert_eq!(packets[1].len(), 5);
+        assert_eq!(reader.dropped_packets(), 0);
+    }
+
+    #[test]
+    fn one_byte_at_a_time_gives_the_same_packets() {
+        let first = filled(300, 1);
+        let second = filled(40, 2);
+        let lacing = join(&[ogg_lacing(300).as_slice(), ogg_lacing(40).as_slice()]);
+        let body = join(&[first.as_slice(), second.as_slice()]);
+        let bytes = encode_ogg_page(OGG_FLAG_FIRST, 100, 2, 0, lacing.as_slice(), body.as_slice());
+        let mut reader = OggPacketReader::new();
+        let mut packets: Vec<Vec<u8>> = Vec::new();
+        let mut index: usize = 0;
+        while index < bytes.len() {
+            let end = index + 1;
+            reader.feed(&bytes[index..end]);
+            let found = collect(&mut reader);
+            let mut at: usize = 0;
+            while at < found.len() {
+                packets.push(copy(found[at].as_slice()));
+                at += 1;
+            }
+            index += 1;
+        }
+        reader.finish();
+        assert_eq!(packets.len(), 2);
+        assert_eq!(packets[0].as_slice(), first.as_slice());
+        assert_eq!(packets[1].as_slice(), second.as_slice());
+    }
+
+    #[test]
+    fn garbage_before_a_page_is_skipped() {
+        let page = encode_ogg_page(OGG_FLAG_FIRST, 0, 1, 0, &[4], b"data");
+        let bytes = join(&[b"junkOggjunk", page.as_slice()]);
+        let mut reader = OggPacketReader::new();
+        reader.feed(bytes.as_slice());
+        reader.finish();
+        let packets = collect(&mut reader);
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].as_slice(), b"data");
+        assert_eq!(reader.skipped_bytes(), 11);
+    }
+
+    #[test]
+    fn page_with_a_bad_checksum_is_dropped() {
+        let first = encode_ogg_page(OGG_FLAG_FIRST, 0, 1, 0, &[4], b"head");
+        let mut broken = encode_ogg_page(0, 0, 1, 1, &[255, 255], filled(510, 6).as_slice());
+        let hit = broken.len() - 1;
+        broken[hit] = broken[hit] ^ 0x55;
+        let third = encode_ogg_page(OGG_FLAG_CONTINUED, 960, 1, 2, &[3, 4], b"endnext");
+        let bytes = join(&[first.as_slice(), broken.as_slice(), third.as_slice()]);
+        let mut reader = OggPacketReader::new();
+        reader.feed(bytes.as_slice());
+        reader.finish();
+        let packets = collect(&mut reader);
+        assert_eq!(packets.len(), 2);
+        assert_eq!(packets[0].as_slice(), b"head");
+        assert_eq!(packets[1].as_slice(), b"next");
+        assert!(reader.skipped_bytes() > 0);
+    }
+
+    #[test]
+    fn missing_page_drops_the_packet_it_cut() {
+        let first = encode_ogg_page(OGG_FLAG_FIRST, OGG_NO_GRANULE, 1, 0, &[255], filled(255, 1).as_slice());
+        let third = encode_ogg_page(OGG_FLAG_CONTINUED, 960, 1, 2, &[2, 3], b"xxyes");
+        let bytes = join(&[first.as_slice(), third.as_slice()]);
+        let mut reader = OggPacketReader::new();
+        reader.feed(bytes.as_slice());
+        reader.finish();
+        let packets = collect(&mut reader);
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].as_slice(), b"yes");
+        assert_eq!(reader.dropped_packets(), 1);
+    }
+
+    #[test]
+    fn pages_of_another_stream_are_ignored() {
+        let ours = encode_ogg_page(OGG_FLAG_FIRST, 0, 10, 0, &[4], b"ours");
+        let other = encode_ogg_page(OGG_FLAG_FIRST, 0, 20, 0, &[5], b"other");
+        let more = encode_ogg_page(0, 0, 20, 1, &[5], b"other");
+        let next = encode_ogg_page(OGG_FLAG_LAST, 960, 10, 1, &[4], b"more");
+        let bytes = join(&[ours.as_slice(), other.as_slice(), more.as_slice(), next.as_slice()]);
+        let mut reader = OggPacketReader::new();
+        reader.feed(bytes.as_slice());
+        reader.finish();
+        let packets = collect(&mut reader);
+        assert_eq!(packets.len(), 2);
+        assert_eq!(packets[0].as_slice(), b"ours");
+        assert_eq!(packets[1].as_slice(), b"more");
+    }
+
+    #[test]
+    fn rejected_stream_gives_way_to_the_next_one() {
+        let other = encode_ogg_page(OGG_FLAG_FIRST, 0, 20, 0, &[5], b"video");
+        let ours = encode_ogg_page(OGG_FLAG_FIRST, 0, 10, 0, &[4], b"ours");
+        let mixed = encode_ogg_page(0, 0, 20, 1, &[5], b"video");
+        let next = encode_ogg_page(0, 960, 10, 1, &[4], b"more");
+        let bytes = join(&[other.as_slice(), ours.as_slice(), mixed.as_slice(), next.as_slice()]);
+        let mut reader = OggPacketReader::new();
+        reader.feed(bytes.as_slice());
+        reader.finish();
+        match reader.next_packet() {
+            OggPacketStep::Packet(packet) => assert_eq!(packet.data(), b"video"),
+            _ => assert!(false),
+        }
+        reader.reject_stream();
+        let packets = collect(&mut reader);
+        assert_eq!(packets.len(), 2);
+        assert_eq!(packets[0].as_slice(), b"ours");
+        assert_eq!(packets[1].as_slice(), b"more");
+        assert_eq!(reader.serial(), Some(10));
+    }
+
+    #[test]
+    fn chained_stream_starts_after_the_last_page() {
+        let first = encode_ogg_page(OGG_FLAG_FIRST | OGG_FLAG_LAST, 960, 1, 0, &[3], b"one");
+        let second = encode_ogg_page(OGG_FLAG_FIRST, 960, 2, 0, &[3], b"two");
+        let bytes = join(&[first.as_slice(), second.as_slice()]);
+        let mut reader = OggPacketReader::new();
+        reader.feed(bytes.as_slice());
+        reader.finish();
+        let packets = collect(&mut reader);
+        assert_eq!(packets.len(), 2);
+        assert_eq!(packets[1].as_slice(), b"two");
+        assert_eq!(reader.serial(), Some(2));
+    }
+
+    #[test]
+    fn packet_over_the_limit_is_dropped() {
+        let big = filled(600, 4);
+        let lacing = join(&[ogg_lacing(600).as_slice(), ogg_lacing(3).as_slice()]);
+        let body = join(&[big.as_slice(), b"end"]);
+        let bytes = encode_ogg_page(OGG_FLAG_FIRST, 0, 1, 0, lacing.as_slice(), body.as_slice());
+        let mut reader = OggPacketReader::new();
+        reader.set_max_packet_bytes(400);
+        reader.feed(bytes.as_slice());
+        reader.finish();
+        let packets = collect(&mut reader);
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].as_slice(), b"end");
+        assert_eq!(reader.dropped_packets(), 1);
+    }
+
+    #[test]
+    fn truncated_page_at_the_end_is_not_a_page() {
+        let page = encode_ogg_page(OGG_FLAG_FIRST, 0, 1, 0, &[4], b"data");
+        let cut = page.len() - 2;
+        let mut reader = OggPacketReader::new();
+        reader.feed(&page[0..cut]);
+        match reader.next_packet() {
+            OggPacketStep::NeedData => {}
+            _ => assert!(false),
+        }
+        reader.finish();
+        match reader.next_packet() {
+            OggPacketStep::End => {}
+            _ => assert!(false),
+        }
+        assert_eq!(reader.skipped_bytes(), cut as u64);
+    }
+}

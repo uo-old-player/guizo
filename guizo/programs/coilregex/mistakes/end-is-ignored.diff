@@ -1,0 +1,14 @@
+A mistake: a match of a pattern with $ may end anywhere.
+Refused with: `regex-impl-Regex-find` has goals that its tactic doesn't prove
+
+--- a/src/regex.rt
++++ b/src/regex.rt
+@@ -74,7 +74,7 @@
+             return self.find_at_start(text);
+         }
+         if self.at_end {
+-            return self.find_at_end(text);
++            return self.find_anywhere(text);
+         }
+         self.find_anywhere(text)
+     }

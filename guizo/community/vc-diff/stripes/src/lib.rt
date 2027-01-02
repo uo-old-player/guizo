@@ -1,0 +1,244 @@
+//! Interpret a single operation for deferred reads. The caller can group
+//! independent source reads but must replay backward copies in patch order.
+#![targets("x86_64-linux")]
+#![total]
+
+use addresses::Cache;
+use format::code::Op;
+use format::DecodeError;
+use format::reader::{byte, number, piece};
+use plan::Part;
+ghost { use Rattle.format.specs.Instructions as inst };
+ghost { from Rattle.format.specs.Reader use Bytes };
+ghost { from Rattle.plan.specs use emit, Legal };
+ghost { from Rattle.addresses.specs use view };
+
+#[inline]
+pub fn step<'a>(op: Op, dictionary: usize, size: usize, end: usize,
+        data: &mut &'a [u8], codes: &mut &[u8], addrs: &mut &[u8], cache: &mut Cache)
+    -> Result<(usize, Part<'a>), DecodeError>
+    requires bounded { dictionary ≤ 4294967295 × size ≤ 4294967295 × end ≤ size }
+    ensures size { (next : ℕ) (p : _) → result ≡ Ok (next, p) → next ≡ end + specs.size p }
+    ensures safe {
+        (n : ℕ) (p : _) → result ≡ Ok (n, p) → (end ≤ n) × (n ≤ size) × Legal dictionary end p
+    }
+    ensures exact {
+        (dict prior : Bytes) → length dict ≡ dictionary → length prior ≡ end →
+        (elim result [
+            Ok pair ↦ Ok (inst.state data.new.now codes.new.now addrs.new.now (view cache.new)
+                                     (emit dict prior pair.1))
+            | Err e ↦ Err e ])
+        ≡ inst.apply op dict size
+             (inst.state data.old.now codes.old.now addrs.old.now (view cache.old) prior)
+    }
+{
+    let fixed = match op {
+        Op::Nop => return Ok((end, Part::Literal(b""))),
+        Op::Run => 0,
+        Op::Add(n) => n,
+        Op::Copy(n, _) => n,
+    };
+    let n = if fixed == 0 { number(codes)? } else { fixed };
+    if n > size - end { return Err(DecodeError::SizeMismatch); }
+    let next = end + n;
+    match op {
+        Op::Nop => Ok((end, Part::Literal(b""))),
+        Op::Add(_) => Ok((next, Part::Literal(piece(data, n)?))),
+        Op::Run => Ok((next, Part::Fill(byte(data)?, n))),
+        Op::Copy(_, mode) => {
+            let a = addresses::read(cache, mode, dictionary + end, addrs)?;
+            if a < dictionary {
+                if n > dictionary - a { return Err(DecodeError::CrossSegmentCopy); }
+                Ok((next, Part::Read(a, n)))
+            } else {
+                Ok((next, Part::Back(dictionary + end - a, n)))
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Chunk {
+    pub slot: usize,
+    pub start: usize,
+    pub dest: usize,
+    pub count: usize,
+    pub next_src: usize,
+    pub next_dest: usize,
+    pub left: usize,
+}
+
+/// Split at the next bucket boundary. The queue stores start, dest and count as u32.
+#[inline]
+pub fn chunk(a: usize, dest: usize, n: usize, span: usize, buckets: usize, limit: usize) -> Option<Chunk>
+    ensures split {
+        (c : _) → result ≡ Some c →
+        (0 < span) × (c.slot ≡ a / span) × (c.slot < buckets)
+        × (c.start ≡ a % span) × (c.slot * span + c.start ≡ a) × (c.dest ≡ dest)
+        × (c.count ≡ min n (span - c.start)) × (0 < c.count)
+        × (c.start + c.count ≤ span) × (span ≤ 4294967295) × (c.dest ≤ 4294967295)
+        × (c.next_src ≡ a + c.count) × (c.next_dest ≡ dest + c.count)
+        × (c.count + c.left ≡ n) × (c.left < n) × (c.next_dest + c.left ≤ limit)
+        × (0 < c.left → c.next_src ≡ (c.slot + 1) * span)
+        × ((j : ℕ) → j < c.count → (c.slot * span + (c.start + j) ≡ a + j)
+            × (c.dest + j ≡ dest + j) × (c.start + j < span) × (c.dest + j < limit)) }
+    ensures available {
+        0 < n → 0 < span → span ≤ 4294967295 → a / span < buckets →
+        dest ≤ 4294967295 → dest + n ≤ limit → a + n < 2 ^ 64 → result ≡ None → ⊥ }
+{
+    if n == 0 || span == 0 || span > 4294967295 || dest > 4294967295
+        || dest > limit || n > limit - dest {
+        return None;
+    }
+    let slot = a / span;
+    if slot >= buckets { return None; }
+    let start = a % span;
+    let count = n.min(span - start);
+    Some(Chunk { slot, start, dest, count, next_src: a.checked_add(count)?,
+                 next_dest: dest + count, left: n - count })
+}
+
+/// Extend a bucket's bounds by one positive read. Every earlier read stays covered.
+#[inline]
+pub fn cover(lo: u32, hi: u32, start: u32, count: u32) -> Option<(u32, u32)>
+    ensures exact {
+        (a b : ℕ) → result ≡ Some (a, b) →
+        (0 < count) × (a ≡ min lo start) × (b ≡ max hi (start + count))
+        × specs.Covers a b start count
+        × ((s n : ℕ) → specs.Covers lo hi s n → specs.Covers a b s n)
+        × ((l h : ℕ) → l ≤ lo → hi ≤ h → specs.Covers l h start count → l ≤ a × b ≤ h) }
+    ensures history {
+        (a b span : ℕ) (rs : specs.Reads) → result ≡ Some (a, b) →
+        specs.Envelope span lo hi rs → specs.Envelope span a b ((start, count) ∷ rs) }
+    ensures available { 0 < count → start + count < 2 ^ 32 → result ≡ None → ⊥ }
+{
+    if count == 0 { return None; }
+    Some((lo.min(start), hi.max(start.checked_add(count)?)))
+}
+
+/// Read [low, high) into the same positions in the bucket scratch buffer.
+#[inline]
+pub fn read_at(slot: usize, span: usize, offset: usize, length: usize,
+               low: usize, high: usize, capacity: usize) -> Option<u64>
+    ensures exact {
+        (a : ℕ) → result ≡ Some a →
+        (low < high) × (high ≤ span) × (high ≤ capacity)
+        × (slot * span + high ≤ length) × (a ≡ offset + slot * span + low)
+        × (a + (high - low) ≤ offset + length) × (a + (high - low) ≤ 2 ^ 64)
+        × ((s n : ℕ) → specs.Covers low high s n →
+            (a + (s - low) ≡ offset + slot * span + s) × (s + n ≤ capacity)
+            × (slot * span + s + n ≤ length)) }
+    ensures queued {
+        (a : ℕ) (rs : specs.Reads) → result ≡ Some a →
+        specs.Envelope span low high rs → specs.Contains low high rs }
+    ensures available {
+        low < high → high ≤ span → high ≤ capacity → slot * span + high ≤ length →
+        offset + slot * span + high ≤ 2 ^ 64 → result ≡ None → ⊥ }
+{
+    if low >= high || high > span || high > capacity { return None; }
+    let base = slot.checked_mul(span)?;
+    if base > length || high > length - base { return None; }
+    let address = offset.checked_add(base + low)?;
+    if high - low - 1 > usize::MAX - address { return None; }
+    Some(address as u64)
+}
+
+/// Return exclusive slice ends for a queued copy, rejecting empty or out-of-range entries.
+#[inline]
+pub fn copy_bounds(low: usize, high: usize, start: usize, dest: usize, n: usize,
+                   capacity: usize) -> Option<(usize, usize)>
+    ensures exact {
+        (a b : ℕ) → result ≡ Some (a, b) →
+        (0 < n) × specs.Covers low high start n × (a ≡ start + n)
+        × (b ≡ dest + n) × (b ≤ capacity) }
+    ensures available {
+        0 < n → specs.Covers low high start n → dest + n ≤ capacity →
+        result ≡ Some (start + n, dest + n) }
+{
+    if n == 0 || start < low || start > high || n > high - start
+        || dest > capacity || n > capacity - dest {
+        return None;
+    }
+    Some((start + n, dest + n))
+}
+
+#[test]
+fn bucket_boundaries() -> u8 {
+    // Exercise a non-power-of-two span and two consecutive bucket crossings.
+    let Some(one) = chunk(19, 7, 14, 10, 4, 21) else { return 1 };
+    if one.slot != 1 || one.start != 9 || one.count != 1 || one.left != 13 { return 2; }
+    let Some(two) = chunk(one.next_src, one.next_dest, one.left, 10, 4, 21) else { return 3 };
+    if two.slot != 2 || two.start != 0 || two.dest != 8 || two.count != 10 { return 4; }
+    let Some(last) = chunk(two.next_src, two.next_dest, two.left, 10, 4, 21) else { return 5 };
+    if last.count != 3 || last.next_src != 33 || last.next_dest != 21 || last.left != 0 { return 6; }
+    let None = chunk(40, 0, 1, 10, 4, 1) else { return 7 };
+    let None = chunk(0, 0, 1, 0, 4, 1) else { return 8 };
+    let None = chunk(0, 20, 2, 10, 4, 21) else { return 9 };
+    0
+}
+
+#[test]
+fn read_ranges() -> u8 {
+    let Some((lo, hi)) = cover(10, 0, 6, 3) else { return 1 };
+    let Some((2, 9)) = cover(lo, hi, 2, 1) else { return 2 };
+    let Some(1032) = read_at(3, 10, 1000, 39, 2, 9, 10) else { return 3 };
+    let None = read_at(3, 10, 1000, 38, 2, 9, 10) else { return 4 };
+    let None = read_at(3, 10, 1000, 39, 2, 9, 8) else { return 5 };
+    let None = read_at(usize::MAX, 10, 0, 39, 2, 9, 10) else { return 6 };
+    let Some((9, 13)) = copy_bounds(2, 9, 6, 10, 3, 13) else { return 7 };
+    let None = copy_bounds(2, 9, 6, 10, 3, 12) else { return 8 };
+    let None = copy_bounds(2, 9, 1, 10, 3, 13) else { return 9 };
+    0
+}
+
+/// Store the bucket offset in the high half and the copy length in the low half.
+#[inline]
+pub fn pack(start: u32, count: u32) -> Option<u32>
+    ensures exact {
+        (word : ℕ) → result ≡ Some word →
+        (start ≤ 65535) × (count ≤ 65535)
+        × (word / 65536 ≡ start) × (word % 65536 ≡ count) }
+    ensures fits { start ≤ 65535 → count ≤ 65535 → result ≡ Some (start * 65536 + count) }
+{
+    if start > 65535 || count > 65535 { return None; }
+    Some(start * 65536 + count)
+}
+
+#[test]
+fn packed_limits() -> u8 {
+    if pack(0, 0) != Some(0) || pack(65535, 65535) != Some(u32::MAX) { return 1; }
+    if pack(0x1234, 0x5678) != Some(0x12345678) { return 2; }
+    if pack(65536, 1).is_some() || pack(1, 65536).is_some() { return 3; }
+    0
+}
+
+/// Split a target copy at the start of the live buffer. A prefix may refer
+/// to bytes already written from this window. After that prefix the same
+/// distance addresses the buffer, including when the copy overlaps itself.
+#[inline]
+pub fn history_span(end: usize, live: usize, distance: usize, count: usize) -> Option<(usize, usize)>
+    ensures exact {
+        (start old : ℕ) → result ≡ Some (start, old) →
+        (0 < distance) × (live ≤ end) × (start + distance ≡ end)
+        × (old ≡ min count (distance - live)) × (old ≤ count)
+        × (0 < old → start + old ≤ end - live)
+        × (old < count → distance ≤ live + old)
+        × (old < count → end - live + (live + old - distance) ≡ start + old) }
+    ensures available {
+        live ≤ end → 0 < distance → distance ≤ end → result ≡ None → ⊥ }
+{
+    if live > end || distance == 0 || distance > end { return None; }
+    Some((end - distance, distance.saturating_sub(live).min(count)))
+}
+
+#[test]
+fn history_boundary() -> u8 {
+    let Some((2, 5)) = history_span(10, 3, 8, 8) else { return 1 };
+    let Some((2, 2)) = history_span(10, 3, 8, 2) else { return 2 };
+    let Some((7, 0)) = history_span(10, 3, 3, 20) else { return 3 };
+    let Some((9, 0)) = history_span(10, 3, 1, 20) else { return 4 };
+    if history_span(10, 11, 1, 3).is_some() { return 5; }
+    if history_span(10, 3, 11, 3).is_some() { return 6; }
+    if history_span(10, 3, 0, 3).is_some() { return 7; }
+    0
+}

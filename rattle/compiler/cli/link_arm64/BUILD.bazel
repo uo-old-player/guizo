@@ -1,0 +1,21 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_binary")
+
+# The one step `link --unproved --target aarch64-linux`. It has no proofs and no verdict, and the programs that
+# have a verdict (`rattle`, `bootstrap`, `verified`) don't reach `//compiler/backend/linux_arm64`.
+rattle_binary(
+    name = "link_arm64",
+    cc_deps = [],
+    proved = False,
+    deps = [
+        "//compiler/backend/link/versions:link_versions",
+        "//compiler/backend/linux_arm64",
+        "//compiler/base",
+        "//compiler/cli",
+        "//compiler/pool",
+        "//compiler/pool/parallel",
+        "//library/std",
+    ],
+)

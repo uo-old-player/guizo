@@ -1,0 +1,51 @@
+#![dialect(Rust)]
+
+//! Compile each source once. Both schema keywords share the same search
+//! policy and the current validation's allowance, including failed branches.
+
+use super::limits::Budget;
+use super::{Check, Error, Validator};
+use rattle_regex::bounded::{self, RegexBuilder};
+use std::collections::btree_map::Entry;
+
+impl<'a> Validator<'a> {
+    pub(super) fn register_pattern(&mut self, source: &'a str) -> Check<()> {
+        let full = self.patterns.len() >= 256;
+        let Entry::Vacant(slot) = self.patterns.entry(source) else {
+            return Ok(());
+        };
+        if full {
+            return Err(Error::Limit);
+        }
+        let pattern = RegexBuilder::default()
+            .ecmascript(true)
+            .pattern_limit(4096)
+            .nest_limit(64)
+            .size_limit(64 * 1024)
+            .match_limit(100_000)
+            .depth_limit(512)
+            .heap_limit(1024 * 1024)
+            .build_pattern(source)
+            .map_err(|error| match error {
+                bounded::Error::PatternTooBig(_) => Error::Limit,
+                // Avoid including schema contents or parser diagnostics.
+                _ => Error::Schema("invalid or unsupported regular expression"),
+            })?;
+        slot.insert(pattern);
+        Ok(())
+    }
+
+    pub(super) fn matches_pattern(
+        &self,
+        source: &str,
+        text: &str,
+        budget: &mut Budget,
+    ) -> Check<bool> {
+        budget.read(source)?;
+        budget.work(1)?;
+        budget.read(text)?;
+        self.patterns[source]
+            .is_match_with(text, &mut budget.regex)
+            .map_err(|_| Error::Limit)
+    }
+}

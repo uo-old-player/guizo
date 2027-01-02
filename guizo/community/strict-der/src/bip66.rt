@@ -1,0 +1,220 @@
+//! Exact Bitcoin BIP-66 strict DER signature validator and codec (`DER || [sighash]`).
+//!
+//! Matches Bitcoin Core's consensus-critical `IsValidSignatureEncoding` byte-for-byte
+//! (`9..=73`-byte total length, single-byte short-form lengths, non-negative `r`/`s`
+//! allowing `02 01 00`, and the trailing 1-byte `sighash`). `check_bip66_signature_encoding`
+//! adds Bitcoin Core's `CheckSignatureEncoding` empty-signature `&[]` exemption.
+
+use core::marker::Model;
+
+use crate::ecdsa::EcdsaSig;
+use crate::primitives::{
+    is_canonical_nonneg_int, normalize_pos_int, parse_nonneg_int_content, strip_sign_zero,
+};
+use crate::tlv::{TAG_INTEGER, TAG_SEQUENCE, copy_bytes, encode_tlv, parse_tlv, push_tlv};
+
+ghost { use Rattle.strict_der.specs.Bip66 as twin };
+ghost { use Rattle.strict_der.specs.Ecdsa as ecdsa_spec };
+ghost { use Rattle.strict_der.specs.Primitives as prim };
+ghost { from Rattle.strict_der.specs.Parser use option_map, ◌leaving◌, ◌≤?◌ };
+
+pub const BIP66_MIN_LEN: usize = 9;
+pub const BIP66_MAX_LEN: usize = 73;
+
+/// Canonical Bitcoin BIP-66 signature (`DER || [sighash]`), enforced by its `ghost valid` invariant.
+#[derive(Drop)]
+pub struct Bip66Sig {
+    r: Vec<u8>,
+    s: Vec<u8>,
+    sighash: u8,
+    ghost valid: { twin.ValidBip66Sig (record { r = r; s = s; sighash = sighash }) },
+}
+
+impl Model for Bip66Sig {
+    ghost Value = { twin.Bip66Sig };
+    ghost Bip66Sig = { λ r s sighash. record { r = r; s = s; sighash = sighash } };
+}
+
+fn fits_bip66(r_len: usize, s_len: usize) -> bool
+    ensures { result ≡ (r_len + s_len + 7 ≤? twin.BIP66_MAX_LEN) }
+{
+    r_len <= BIP66_MAX_LEN && s_len <= BIP66_MAX_LEN && r_len + s_len + 7 <= BIP66_MAX_LEN
+}
+
+impl Bip66Sig {
+    /// Constructs a canonical `Bip66Sig` from canonical DER non-negative `(r, s)` bytes
+    /// (allowing `&[0x00]` per BIP-66) and a 1-byte `sighash` flag.
+    pub fn new(r: &[u8], s: &[u8], sighash: u8) -> Option<Bip66Sig>
+        ensures { result ≡ twin.make_bip66 r.now s.now sighash }
+        ensures valid { elim result [ None ↦ ⊤ | Some sig ↦ twin.ValidBip66Sig sig ] }
+    {
+        if !is_canonical_nonneg_int(r) || !is_canonical_nonneg_int(s) || !fits_bip66(r.len(), s.len()) {
+            return None;
+        }
+        Some(Bip66Sig { r: copy_bytes(r), s: copy_bytes(s), sighash })
+    }
+
+    /// Constructs a canonical `Bip66Sig` from raw unsigned big-endian positive `(r, s)`
+    /// scalars (e.g., 32-byte secp256k1 outputs) and a 1-byte `sighash` flag.
+    pub fn from_unsigned_be(r_be: &[u8], s_be: &[u8], sighash: u8) -> Option<Bip66Sig>
+        ensures { result ≡ twin.make_bip66_unsigned r_be.now s_be.now sighash }
+        ensures valid { elim result [ None ↦ ⊤ | Some sig ↦ twin.ValidBip66Sig sig ] }
+        ensures numeric {
+            elim result [
+              | None ↦ ⊤
+              | Some sig ↦
+                  (prim.be_nat sig.r ≡ prim.be_nat r_be.now)
+                  × (prim.be_nat sig.s ≡ prim.be_nat s_be.now)
+                  × (sig.sighash ≡ sighash)
+            ]
+        }
+    {
+        let r = normalize_pos_int(r_be)?;
+        let s = normalize_pos_int(s_be)?;
+        if !fits_bip66(r.len(), s.len()) { return None; }
+        Some(Bip66Sig { r, s, sighash })
+    }
+
+    /// Wraps an RFC 3279 `EcdsaSig` with a `sighash` byte if it fits within BIP-66's 73-byte cap.
+    pub fn from_ecdsa(sig: &EcdsaSig, sighash: u8) -> Option<Bip66Sig>
+        ensures { result ≡ twin.bip66_from_ecdsa sig.now sighash }
+        ensures valid {
+            ecdsa_spec.ValidEcdsaSig sig.now
+            × elim result [ None ↦ ⊤ | Some b ↦ twin.ValidBip66Sig b ]
+        }
+    {
+        let (r, s) = (sig.r(), sig.s());
+        if !fits_bip66(r.len(), s.len()) { return None; }
+        Some(Bip66Sig { r: copy_bytes(r), s: copy_bytes(s), sighash })
+    }
+
+    /// Converts this `Bip66Sig` to an RFC 3279 / ANSI X9.62 `EcdsaSig` (`None` if `r == 0` or `s == 0`).
+    pub fn to_ecdsa(&self) -> Option<EcdsaSig>
+        ensures { result ≡ twin.bip66_to_ecdsa self.now }
+        ensures valid {
+            twin.ValidBip66Sig self.now
+            × elim result [ None ↦ ⊤ | Some e ↦ ecdsa_spec.ValidEcdsaSig e ]
+        }
+    {
+        EcdsaSig::new(&self.r, &self.s)
+    }
+
+    /// Canonical DER non-negative bytes for `r` (may start with `0x00` sign byte).
+    pub fn r(&self) -> &[u8]
+        ensures { result.now ≡ self.now.r }
+        ensures valid { twin.ValidBip66Sig self.now }
+    {
+        &self.r
+    }
+
+    /// Canonical DER non-negative bytes for `s` (may start with `0x00` sign byte).
+    pub fn s(&self) -> &[u8]
+        ensures { result.now ≡ self.now.s }
+        ensures valid { twin.ValidBip66Sig self.now }
+    {
+        &self.s
+    }
+
+    /// Minimal unsigned big-endian magnitude bytes for `r` (preserves `&[0x00]` when `r == 0`).
+    pub fn r_unsigned_be(&self) -> &[u8]
+        ensures { result.now ≡ prim.strip_sign_zero self.now.r }
+        ensures valid { twin.ValidBip66Sig self.now }
+        ensures numeric { prim.be_nat result.now ≡ prim.be_nat self.now.r }
+    {
+        strip_sign_zero(&self.r)
+    }
+
+    /// Minimal unsigned big-endian magnitude bytes for `s` (preserves `&[0x00]` when `s == 0`).
+    pub fn s_unsigned_be(&self) -> &[u8]
+        ensures { result.now ≡ prim.strip_sign_zero self.now.s }
+        ensures valid { twin.ValidBip66Sig self.now }
+        ensures numeric { prim.be_nat result.now ≡ prim.be_nat self.now.s }
+    {
+        strip_sign_zero(&self.s)
+    }
+
+    pub fn sighash(&self) -> u8
+        ensures { result ≡ self.now.sighash }
+        ensures valid { twin.ValidBip66Sig self.now }
+    {
+        self.sighash
+    }
+
+    pub fn encode(&self) -> Vec<u8>
+        ensures { result ≡ twin.encode_bip66 self.now }
+        ensures valid { twin.ValidBip66Sig self.now }
+    {
+        let mut body = Vec::new();
+        push_tlv(TAG_INTEGER, &self.r, &mut body);
+        push_tlv(TAG_INTEGER, &self.s, &mut body);
+        let mut wire = encode_tlv(TAG_SEQUENCE, &body);
+        wire.push(self.sighash);
+        wire
+    }
+}
+
+/// Verbatim Bitcoin Core BIP-66 `IsValidSignatureEncoding` over `DER || [sighash]`.
+/// Proved in `specs/Bip66.antt` to return `true` iff `decode_bip66(sig)` returns `Some(_)`.
+pub fn is_valid_bip66_encoding(sig: &[u8]) -> bool
+    ensures { result ≡ twin.is_valid_bip66_encoding sig.now }
+{
+    let n = sig.len();
+    if n < BIP66_MIN_LEN || n > BIP66_MAX_LEN { return false; }
+    if sig[0] != TAG_SEQUENCE || (sig[1] as usize) != n - 3 { return false; }
+    let len_r = sig[3] as usize;
+    if 5 + len_r >= n { return false; }
+    let len_s = sig[5 + len_r] as usize;
+    if len_r + len_s + 7 != n { return false; }
+    if sig[2] != TAG_INTEGER || len_r == 0 || sig[4] >= 0x80 { return false; }
+    if len_r > 1 && sig[4] == 0x00 && sig[5] < 0x80 { return false; }
+    if sig[len_r + 4] != TAG_INTEGER || len_s == 0 || sig[len_r + 6] >= 0x80 { return false; }
+    if len_s > 1 && sig[len_r + 6] == 0x00 && sig[len_r + 7] < 0x80 { return false; }
+    true
+}
+
+/// Bitcoin Core `CheckSignatureEncoding` wrapper: accepts empty `&[]` and delegates
+/// all non-empty slices to `is_valid_bip66_encoding`.
+pub fn check_bip66_signature_encoding(sig: &[u8]) -> bool
+    ensures { result ≡ twin.check_bip66_signature_encoding sig.now }
+{
+    sig.len() == 0 || is_valid_bip66_encoding(sig)
+}
+
+/// Decodes a canonical Bitcoin BIP-66 signature (`DER || [sighash]`).
+pub fn decode_bip66(bytes: &[u8]) -> Option<Bip66Sig>
+    ensures { result ≡ twin.decode_bip66 bytes.now }
+    ensures valid { elim result [ None ↦ ⊤ | Some sig ↦ twin.ValidBip66Sig sig ] }
+{
+    let n = bytes.len();
+    if n < BIP66_MIN_LEN || n > BIP66_MAX_LEN { return None; }
+    let mut outer = bytes;
+    let (tag, body_bytes) = parse_tlv(&mut outer)?;
+    if tag != TAG_SEQUENCE { return None; }
+    let &[sighash] = outer else { return None };
+
+    let mut body = body_bytes;
+    let r_slice = parse_nonneg_int_tlv(&mut body)?;
+    let s_slice = parse_nonneg_int_tlv(&mut body)?;
+    if body.len() != 0 { return None; }
+    Some(Bip66Sig { r: copy_bytes(r_slice), s: copy_bytes(s_slice), sighash })
+}
+
+fn parse_nonneg_int_tlv<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]>
+    ensures { option_map (λ s. s.now) result leaving input.new.now ≡ twin.parse_nonneg_int_tlv input.old.now }
+    ensures unchanged { result ≡ None → input.new.now ≡ input.old.now }
+{
+    let mut rest = *input;
+    let (tag, content) = parse_tlv(&mut rest)?;
+    if tag != TAG_INTEGER { return None; }
+    let bytes = parse_nonneg_int_content(content)?;
+    *input = rest;
+    Some(bytes)
+}
+
+/// Verified round-trip witness: `decode_bip66(&sig.encode()) == Some(sig)`.
+#[cfg(test)]
+fn round_trip_bip66(sig: &Bip66Sig) -> Option<Bip66Sig>
+    ensures { result ≡ Some sig.now }
+{
+    decode_bip66(&sig.encode())
+}

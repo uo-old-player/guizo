@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+load("//:processor.bzl", "PROCESSOR")
+
+rattle_library(
+    name = "plan",
+    deps = [
+        "//addresses",
+        "//bulk",
+        "//format",
+        "//instructions",
+        "@rattle//library/std",
+    ],
+    processor = PROCESSOR,
+    visibility = ["//visibility:public"],
+)

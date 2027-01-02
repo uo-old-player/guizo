@@ -1,0 +1,31 @@
+one
+two
+three
+---
+one
+2
+three
+four
+===
+same
+lines
+---
+same
+lines
+===
+---
+from nothing
+===
+to nothing
+---
+===
+a
+b
+c
+d
+---
+b
+d
+a
+===
+no second text

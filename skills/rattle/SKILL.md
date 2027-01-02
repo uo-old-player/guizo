@@ -196,6 +196,9 @@ below-append limit (x ∷ xs) ys = grind (append_assoc, below-append limit xs ys
 | `get_or`, push and pop, `==` on slices | `with_elements`, `with_lists` | `Rattle.core.specs.Lemmas.Auto` |
 | `1 << k` | `with_powers` | The same |
 | `get_or` of `++`, `take`, `drop`, `set` | `elements`, `lengths` | `native.List` |
+| The `sum` of a list, `sum_by f` of its elements, or `count_by test`, by `ghost { from native.List use sum };` | `sums`; in an index loop, `sum-take-suc xs i 0 bound` | The same |
+| Whether `all test` or `any test` of a list holds | `all-append`, `any-append`; at an index, `get_or_of_all`, `all_of_get_or`, `any_of_get_or`, `all-take-suc` | The same |
+| The largest element, `max_of` | `max_of-append`; `max_of-take-suc xs i 0 bound`, `get_or-le-max_of`, `max_of-le` | The same |
 | `get_elem?` of those, loops over indices, swaps | `at_front`, `at_back`, `at_take`, `at_set_same`, `at_set_other`, `take_next`, `drop_next`, `swap_permutes` | The imports above |
 | One bit of a word (`test_bit`), masks | `digit_laws`, `bit_laws` | `native.Bits` |
 | Iterator adapters and `collect` | `with_iterators` | `Rattle.alloc.specs.Lemmas.Collecting` |
@@ -215,6 +218,7 @@ A library function's contract is in its source, as in `grep -Rn -A6 'fn swap' ra
 
 - A struct, an enum, a type parameter, a closure parameter or a `dyn` can't go out of scope unless it is `Drop` or `Copy`. Write `#[derive(Drop)]`, `T: Drop`, `impl Fn(u8) + Drop` and `Box<dyn S + Drop>`.
 - `+`, `[i]`, `as` and float operators are goals, and nothing checks them at run time.
+- A local with no type but an untyped literal's is an `i32`, which clauses see as a `ℤ`. For a counter that an invariant uses, write `for i in 0..8u32` or `let mut i = 0u32`.
 - Iterator chains, closures that capture `&mut`, `dyn`, `Cell` and match guards are hard to prove things about. Use `for` loops, generics, `&mut` and plain arms.
 - Raw pointers need a proof by hand, which is much more work. Where you can choose, use indices, `split_at_mut`, `Simd`, `std::slot` (`Slot`, and `Slots` on the heap) or the library's collections. Where you can't, label one block and give `f-LABEL` in `Invariants.antt`, since a label alone does nothing.
 - An impl can't add clauses. Put them on the trait, over a `ghost` member.

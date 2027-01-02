@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The system calls that start and watch another program: `fork`, `execve`, `wait4`, `kill`, `rt_sigaction` and
-//! `rt_sigprocmask`, and `exit_group_at_once`, by which a child ends that couldn't start one. `std::process` is their
-//! only user in `std`.
+//! `rt_sigprocmask`, and `exit_group_at_once`, by which a child ends that couldn't start one, and `setpgid`, `setuid`,
+//! `setgid` and `setgroups`, by which a child gets another group or user. `std::process` is their only user in `std`.
 //!
 //! No proof covers any of this. The compiler's theorem is about one process that runs one program, and the model of
 //! x86 and Linux does not say what these calls do to it, so `logic/linux/calls` leaves them out on purpose
@@ -46,6 +46,18 @@ unsafe fn raw_rt_sigprocmask(how: u32, set: *const u8, old: *mut u8, size: usize
 
 #[system_call = "exit_group_at_once"]
 unsafe fn raw_exit_group_at_once(status: u8) -> isize;
+
+#[system_call = "setpgid"]
+unsafe fn raw_setpgid(pid: i32, group: i32) -> isize;
+
+#[system_call = "setuid"]
+unsafe fn raw_setuid(user: u32) -> isize;
+
+#[system_call = "setgid"]
+unsafe fn raw_setgid(group: u32) -> isize;
+
+#[system_call = "setgroups"]
+unsafe fn raw_setgroups(count: usize, groups: *const u8) -> isize;
 
 /// Makes a copy of this process. The answer is the child's number in the parent and 0 in the child. Of the
 /// child's threads only the caller's exists, so it may take no lock that another thread of the parent could hold,
@@ -122,4 +134,41 @@ pub fn exit_group_at_once(status: u8) -> isize
     panics_only_if { ⊥ }
 {
     unsafe { raw_exit_group_at_once(status) }
+}
+
+/// Puts this process in the process group `group`, or in a new one with its own number for 0.
+#[partial]
+#[unconfined]
+pub fn set_process_group(group: i32) -> isize
+    panics_only_if { ⊥ }
+{
+    unsafe { raw_setpgid(0, group) }
+}
+
+/// Changes the user of the calling thread. Linux changes that of no other thread, so only a process with one thread,
+/// or one that calls `execve` next, may ask.
+#[partial]
+#[unconfined]
+pub fn set_user(user: u32) -> isize
+    panics_only_if { ⊥ }
+{
+    unsafe { raw_setuid(user) }
+}
+
+/// Changes the group of the calling thread, as `set_user` does the user.
+#[partial]
+#[unconfined]
+pub fn set_group(group: u32) -> isize
+    panics_only_if { ⊥ }
+{
+    unsafe { raw_setgid(group) }
+}
+
+/// Takes the calling thread out of every group but its own.
+#[partial]
+#[unconfined]
+pub fn leave_groups() -> isize
+    panics_only_if { ⊥ }
+{
+    unsafe { raw_setgroups(0, 0 as *const u8) }
 }

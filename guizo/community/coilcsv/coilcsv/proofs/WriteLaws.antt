@@ -1,0 +1,41 @@
+-- What is written is CSV for the same records.
+
+from Prim.Native.Nat use ℕ
+from Rattle.coilcsv.specs.Csv use
+    Field, HaveFields, IsCsv, IsField, IsRecord, Record, field_text, fields_text, has_special,
+    quoted, record_text, written
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌
+
+mod _ (separator : ℕ) where
+  field-right : (field : Field) → IsField separator (field_text separator field) field
+  field-right field = go (has_special separator field) refl
+    where
+      go : (test : Bool)
+          → has_special separator field ≡ test
+          → IsField separator (cond test (quoted field) field) field
+      go true _ = inr refl
+      go false is = inl (is, refl)
+
+  fields-right : (field : Field) (fields : List Field)
+      → IsRecord separator (fields_text separator (field ∷ fields)) (field ∷ fields)
+  fields-right field [] = field-right field
+  fields-right field (next ∷ fields) = (field_text separator field,
+      fields_text separator (next ∷ fields), refl, field-right field, fields-right next fields)
+
+  record-right : (field : Field) (fields : List Field)
+      → IsRecord separator (record_text separator (field ∷ fields)) (field ∷ fields)
+  record-right [] [] = inr refl
+  record-right [] (next ∷ fields) = fields-right [] (next ∷ fields)
+  record-right (byte ∷ field) fields = fields-right (byte ∷ field) fields
+
+  pub written-right : (records : List Record)
+      → HaveFields records
+      → IsCsv separator (written separator records) records
+  written-right [] _ = refl
+  written-right ([] ∷ records) have = absurd (have.0 refl)
+  written-right ((field ∷ fields) ∷ records) have = (record_text separator (field ∷ fields),
+      written separator records, record-right field fields,
+      inl (inl refl, written-right records have.1))

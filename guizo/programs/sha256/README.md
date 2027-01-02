@@ -4,15 +4,15 @@ This library was written and proved in Rattle by another project. It is here as 
 
 **It is EXPERIMENTAL. Do not use it for secrets.** Nobody has shown that it takes the same time for every message of one length, and it leaves in memory what it read.
 
-| | |
-|---|---|
-| Origin | [martinshane/rattle-sha256](https://github.com/martinshane/rattle-sha256) |
-| Commit | `bd319e6cc852d661daab32e78f1e088259e488a0` |
-| Licence | Apache-2.0, with the origin's own [LICENSE](LICENSE). The origin has no NOTICE file, and no file taken here names a copyright holder. |
-| What was taken | `src`, `specs`, `proofs`, `lemmas` and `BUILD.bazel` |
-| What was changed | Each file starts with a note that says where it came from. Without the note, each one has the bytes of the origin. |
-| What was added | This page and the folder `mistakes` |
-| Level | VALIDATED, in [ports.toml](../../registry/ports.toml) |
+<!-- A list, because a table of these cells is wider than the page. -->
+
+- **Origin**<br>[martinshane/rattle-sha256](https://github.com/martinshane/rattle-sha256)
+- **Commit**<br>`bd319e6cc852d661daab32e78f1e088259e488a0`
+- **Licence**<br>Apache-2.0, with the origin's own [LICENSE](LICENSE). The origin has no NOTICE file, and no file taken here names a copyright holder.
+- **What was taken**<br>`src`, `specs`, `proofs`, `lemmas` and `BUILD.bazel`
+- **What was changed**<br>Each file starts with a note that says where it came from. Without the note, each one has the bytes of the origin.
+- **What was added**<br>This page and the folder `mistakes`
+- **Level**<br>VALIDATED, in [ports.toml](../../registry/ports.toml)
 
 ## What is proved
 

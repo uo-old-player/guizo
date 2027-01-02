@@ -1,0 +1,21 @@
+-- RFC 3284 section 5.6, indexed by the instruction byte.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌
+from Rattle.format.types use code-Op as Op
+from native.Bool use eqb, ltb
+from std.Bool use cond
+
+abbrev pub lookup : ℕ → Op × Op
+lookup n =
+    cond (eqb n 0) (Op.Run, Op.Nop)
+    (cond (ltb n 19) (Op.Add (n - 1), Op.Nop)
+    (cond (ltb n 163)
+        (let i = n - 19 in
+         let slot = i % 16 in
+         (Op.Copy (cond (eqb slot 0) 0 (slot + 3)) (i / 16), Op.Nop))
+    (cond (ltb n 235)
+        (let i = n - 163 in
+         (Op.Add ((i % 12) / 3 + 1), Op.Copy (i % 3 + 4) (i / 12)))
+    (cond (ltb n 247)
+        (let i = n - 235 in
+         (Op.Add (i % 4 + 1), Op.Copy 4 (i / 4 + 6)))
+        (Op.Copy 4 (n - 247), Op.Add 1)))))

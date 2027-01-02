@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: issue 113, an underscore is dropped only after a prefix.
 
 //! The contracts that a macro writes. `docs/MACROS.md` has the rules.
 //!
@@ -97,18 +98,25 @@ impl Constant {
     }
 }
 
-/// In decimal or hexadecimal, with no suffix.
+/// In binary, octal, decimal or hexadecimal, with no suffix.
+/// An underscore may come straight after a prefix, as in `0x_ff`. Without one, `_1` is a name.
 fn number(spelling: &str) -> Option<u128> {
     let (digits, radix) = match spelling.strip_prefix("0x") {
-        Some(digits) => (digits, 16u128),
-        None => (spelling, 10u128),
+        Some(digits) => (digits.trim_start_matches('_'), 16u128),
+        None => match spelling.strip_prefix("0b") {
+            Some(digits) => (digits.trim_start_matches('_'), 2u128),
+            None => match spelling.strip_prefix("0o") {
+                Some(digits) => (digits.trim_start_matches('_'), 8u128),
+                None => (spelling, 10u128),
+            },
+        },
     };
 
     let mut value = None;
     for &byte in digits.as_bytes() {
         let digit = match byte {
             b'_' if value.is_some() => continue,
-            b'0'..=b'9' => byte.wrapping_sub(b'0'),
+            b'0'..=b'9' if (byte.wrapping_sub(b'0') as u128) < radix => byte.wrapping_sub(b'0'),
             b'a'..=b'f' if radix == 16 => byte.wrapping_sub(b'a').wrapping_add(10),
             b'A'..=b'F' if radix == 16 => byte.wrapping_sub(b'A').wrapping_add(10),
             _ => return None,

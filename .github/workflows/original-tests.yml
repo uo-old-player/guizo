@@ -28,7 +28,7 @@ concurrency:
 jobs:
   parts:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       parts: ${{ steps.parts.outputs.parts }}
       compiler_run: ${{ steps.compiler.outputs.run }}

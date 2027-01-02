@@ -1,0 +1,4 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! Nothing: Windows has no users or groups with numbers, and no call that puts a program in the place of another.

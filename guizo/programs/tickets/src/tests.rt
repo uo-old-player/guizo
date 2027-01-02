@@ -1,0 +1,86 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::{Key, two_numbers};
+
+#[test]
+#[partial]
+fn counts_from_zero() {
+    let mut key = Key::new();
+    for wanted in 0..1000u64 {
+        let ticket = key.next().unwrap();
+        assert!(ticket.spend() == wanted);
+    }
+    assert!(two_numbers(&mut key) == Some((1000, 1001)));
+}
+
+#[test]
+#[partial]
+fn ends_when_the_numbers_are_used_up() {
+    let mut key = Key { next: u64::MAX - 1 };
+    assert!(key.next().unwrap().spend() == u64::MAX - 1);
+    for _ in 0..2u64 {
+        assert!(key.next().map(|ticket| ticket.spend()).is_none());
+    }
+    assert!(key.next == u64::MAX);
+}
+
+#[test]
+#[partial]
+fn takes_the_last_two_numbers() {
+    let mut key = Key { next: u64::MAX - 2 };
+    assert!(two_numbers(&mut key) == Some((u64::MAX - 2, u64::MAX - 1)));
+    assert!(key.next == u64::MAX);
+}
+
+#[test]
+#[partial]
+fn one_number_is_not_lost_when_two_are_wanted() {
+    let mut key = Key { next: u64::MAX - 1 };
+    assert!(two_numbers(&mut key).is_none() && two_numbers(&mut key).is_none());
+    assert!(key.next().unwrap().spend() == u64::MAX - 1);
+}
+
+#[test]
+#[partial]
+fn takes_nothing_when_no_number_is_left() {
+    let mut key = Key { next: u64::MAX };
+    assert!(two_numbers(&mut key).is_none());
+    assert!(key.next == u64::MAX);
+}
+
+/// The shape that does not work: the second stage is linear, but the caller chooses the number.
+mod chosen {
+    #[derive(Drop)]
+    pub struct Key {}
+
+    pub struct Stage {
+        nonce: u64,
+    }
+
+    impl Key {
+        pub fn new() -> Key {
+            Key {}
+        }
+
+        pub fn for_nonce(&self, nonce: u64) -> Stage {
+            Stage { nonce }
+        }
+    }
+
+    impl Stage {
+        pub fn finish(self) -> u64 {
+            let Stage { nonce } = self;
+            nonce
+        }
+    }
+}
+
+#[test]
+#[partial]
+fn a_number_that_the_caller_chooses_can_repeat() {
+    let key = chosen::Key::new();
+    let first = key.for_nonce(7);
+    let second = key.for_nonce(7);
+    assert!(first.finish() == second.finish());
+}

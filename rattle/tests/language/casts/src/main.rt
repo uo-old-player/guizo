@@ -1,5 +1,6 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see where the program says so.
 
 //! Gives the number of the first cast whose value isn't Rust's, and 0 if there is none. Both sides of each
 //! comparison are hidden, so that the compiler can't compare fewer bits than the program has. The constant is

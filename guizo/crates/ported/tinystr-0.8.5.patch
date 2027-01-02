@@ -1,0 +1,18 @@
+tinystr 0.8.5, Unicode-3.0, https://github.com/unicode-org/icu4x
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/ascii.rs
++++ b/src/ascii.rs
+@@ -870,12 +870,6 @@
+     }
+ }
+ 
+-impl<const N: usize> PartialEq<str> for TinyAsciiStr<N> {
+-    fn eq(&self, other: &str) -> bool {
+-        self.deref() == other
+-    }
+-}
+-
+ impl<const N: usize> PartialEq<&str> for TinyAsciiStr<N> {
+     fn eq(&self, other: &&str) -> bool {
+         self.deref() == *other

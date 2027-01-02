@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see guizo/registry/policy/passed-over-traits.toml.
 
 //! Every function here type checks.
 
@@ -208,3 +209,12 @@ impl<T: Copy> Wrapper<T> { fn which() -> u8 { 1 } }
 trait Which { fn which() -> bool; }
 impl<T> Which for Wrapper<T> { fn which() -> bool { true } }
 fn past_a_failed_impl() -> (u8, bool) { (Wrapper::<u8>::which(), Wrapper::<Uncopied>::which()) }
+
+// A receiver passes over a trait with an argument, if each impl's own bound fails for it.
+trait Inhabited {}
+impl Inhabited for u8 {}
+trait With<T> { fn with(self, by: fn(T) -> T) -> T; }
+impl<T: Inhabited> With<T> for T { fn with(self, by: fn(T) -> T) -> T { by(self) } }
+fn past_a_reference<P: Copy + With<u8>>(primitive: &P) -> u8 { primitive.with(|it| it) }
+trait Before { fn le(&self, other: &u8) -> u8; }
+fn past_an_operator<M: Before>(one: &mut M, other: &u8) -> u8 { one.le(other) }

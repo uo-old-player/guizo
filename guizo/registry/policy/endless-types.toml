@@ -1,0 +1,25 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/driver/src/checked.rt",
+  "rattle/compiler/driver/src/error.rt",
+  "rattle/compiler/driver/src/lib.rt",
+]
+kind = "modified"
+reason = "A function in a `.rs` file that calls itself with a larger type each time is refused while the crate builds."
+
+[[divergence]]
+paths = [
+  "rattle/compiler/driver/src/endless.rt",
+  "rattle/tests/dialect/finite_types/BUILD.bazel",
+  "rattle/tests/dialect/finite_types/expected.txt",
+  "rattle/tests/dialect/finite_types/src/main.rs",
+  "rattle/tests/errors/dialect/endless_exports.rs",
+  "rattle/tests/errors/dialect/endless_exports.stderr",
+  "rattle/tests/errors/dialect/endless_types.rs",
+  "rattle/tests/errors/dialect/endless_types.stderr",
+]
+kind = "added"
+reason = "A function in a `.rs` file that calls itself with a larger type each time is refused while the crate builds."

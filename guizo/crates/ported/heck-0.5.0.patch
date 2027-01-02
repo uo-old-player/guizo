@@ -1,0 +1,47 @@
+heck 0.5.0, MIT OR Apache-2.0, https://github.com/withoutboats/heck
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/kebab.rs
++++ b/src/kebab.rs
+@@ -22,7 +22,7 @@
+ }
+ 
+ impl ToKebabCase for str {
+-    fn to_kebab_case(&self) -> Self::Owned {
++    fn to_kebab_case(&self) -> String {
+         AsKebabCase(self).to_string()
+     }
+ }
+--- a/src/shouty_kebab.rs
++++ b/src/shouty_kebab.rs
+@@ -23,7 +23,7 @@
+ }
+ 
+ impl ToShoutyKebabCase for str {
+-    fn to_shouty_kebab_case(&self) -> Self::Owned {
++    fn to_shouty_kebab_case(&self) -> String {
+         AsShoutyKebabCase(self).to_string()
+     }
+ }
+--- a/src/shouty_snake.rs
++++ b/src/shouty_snake.rs
+@@ -37,7 +37,7 @@
+ }
+ 
+ impl ToShoutySnakeCase for str {
+-    fn to_shouty_snake_case(&self) -> Self::Owned {
++    fn to_shouty_snake_case(&self) -> String {
+         AsShoutySnakeCase(self).to_string()
+     }
+ }
+--- a/src/train.rs
++++ b/src/train.rs
+@@ -23,7 +23,7 @@
+ }
+ 
+ impl ToTrainCase for str {
+-    fn to_train_case(&self) -> Self::Owned {
++    fn to_train_case(&self) -> String {
+         AsTrainCase(self).to_string()
+     }
+ }

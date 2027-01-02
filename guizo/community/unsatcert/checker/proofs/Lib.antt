@@ -1,0 +1,436 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, is_nil
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.unsatcert.crate.needs use
+  check-returns-goal,
+  add_marks-fill-preserved-goal, dimacs-read_dimacs-loop-index-preserved-goal, dimacs-read_dimacs-returns-goal,
+  dimacs-read_header-returns-goal, dimacs-without_return-returns-goal, dimacs-without_return-returns-then-word-eq13-goal,
+  follows-loop-hint-preserved-2-goal, follows-loop-literal-preserved-goal,
+  follows-returns-in-Conflict-clause-derived-goal, follows-returns-then-is_false-clause-derived-goal,
+  impl-Checker-add-invariant_of-self-2-goal, impl-Checker-add_rat-invariant_of-self-2-goal,
+  impl-Checker-new-fill-preserved-goal, impl-Checker-new-invariant_of-result-goal, impl-Checker-new-loop-clause-init-goal,
+  impl-Checker-new-loop-clause-preserved-goal, impl-Checker-remove-invariant_of-self-goal, mark-at-returns-clause-older,
+  mark-returns-clause-older-goal, mark-returns-clause-written-goal, reserve-reserve-preserved-goal,
+  resolvent-loop-literal-preserved-goal, resolvent-returns-goal, resolvents_follow-returns-clause-joins-goal, widened-loop-hint-preserved-2-goal
+from Rattle.unsatcert.crate.proofs.Chain use
+  candidate_head, derive_conflict, derive_unit, entails_empty, formula_head, refuted, store_empty, store_gap, store_push
+from Rattle.unsatcert.crate.proofs.Describing use read_describes
+from Rattle.unsatcert.crate.proofs.Kept use
+  below_length, empty_refutes, every_set, follows_joins, keeps_formula, keeps_joined, keeps_within, within_clear, within_gap,
+  within_refl
+from Rattle.unsatcert.crate.proofs.Rat use ResolventsFollow, joins_on_first, tautology, widens_followed, widens_push
+from Rattle.unsatcert.crate.proofs.Scanning use
+  at_end, at_newline, at_space, at_tab, header_is, in_word, nothing_between, one_more_between, return_dropped, return_kept
+from Rattle.unsatcert.crate.proofs.Stamps use forced_records, older_push, older_write, records_write, values_push
+from Rattle.unsatcert.specs use
+  AllEntailed, AllFalse, AllFalseBut, CanJoin, Entails, Followed, Forced, Older, Within, clause_holds, formula_holds, values_of,
+  without
+from Rattle.unsatcert.specs.Dimacs use cnf_word, number, p_word
+from Rattle.unsatcert.specs.Reading use header, on_word, read, start, without_return
+from Rattle.unsatcert.types use dimacs-Reader
+from Rattle.unsatcert.types.dimacs-Phase use Reading
+from RattleGenerated.Prelude use
+  None, Ok, Err, Some, [], false, inl, inr, length, not, refl, drop, take, true, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌<◌, ◌≤◌
+from native.List use drop_of_length-le, get_elem?, lengths, set
+from std.Bool use false≢true
+from std.List use append-nil, append_assoc
+from native.Nat use le_refl
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub mod Stamps
+pub mod Chain
+pub mod Kept
+pub mod Rat
+pub mod Examples
+pub mod Headline
+pub mod Bytes
+pub mod Scanning
+pub mod Describing
+pub mod Claim
+pub mod DimacsExamples
+
+pub ruleset default_tactic = (auto, refuted)
+
+pub impl-Checker-new-loop-clause-init {𝓁} : impl-Checker-new-loop-clause-init-goal {𝓁}
+impl-Checker-new-loop-clause-init known =
+  let formula = known.of-seen.result.1 in
+  let reserved : known.borrow-push.new ≡ [] ++ [ None ] = grind_qf only (known.push.ensures.value, known.new-slots.ensures.value) in
+  let whole : formula ≡ known.into_iter.result = known.of-seen.ensures.value ∙ sym known.into_iter.ensures.value in
+  (grind (reserved),
+   rw reserved (store_gap formula [] (store_empty formula)),
+   λ claim. absurd (false≢true claim),
+   λ a sat. subst (λ left. formula_holds a left ≡ true) whole sat)
+
+pub impl-Checker-new-loop-clause-preserved {𝓁} : impl-Checker-new-loop-clause-preserved-goal {𝓁}
+impl-Checker-new-loop-clause-preserved known =
+  let formula = known.of-seen.result.1 in
+  let clause = known.in-Some.field-0 in
+  let before = known.loop-clause.invariant in
+  let left : known.loop-clause.clause-iterator ≡ clause ∷ known.borrow-next.new =
+    grind_qf only (known.next.ensures.value, known.in-Some.is) in
+  let head = formula_head formula clause known.borrow-next.new
+    (λ a sat. subst (λ clauses. formula_holds a clauses ≡ true) left (before.3 a sat)) in
+  (grind (lengths, known.push-2.ensures.value),
+   rw known.push-2.ensures.value (store_push formula _ clause before.1 head.0),
+   λ now_refuted. elim known.after-if-refuted.branch [
+       inl way ↦ elim way.after-if-refuted-2.branch [
+           inl earlier ↦ before.2 earlier.if-refuted.is
+         | inr empty ↦ entails_empty formula clause
+             (grind_qf only (empty.is_empty.ensures.value, empty.if-is_empty.is)) head.0 ]
+     | inr way ↦ absurd (false≢true (sym way.value-is ∙ now_refuted)) ],
+   head.1)
+
+pub impl-Checker-new-fill-preserved {𝓁} : impl-Checker-new-fill-preserved-goal {𝓁}
+impl-Checker-new-fill-preserved known =
+  rw known.push-3.ensures.value (older_push known.fill.marks 1 (0, false) omega known.fill.invariant)
+
+pub follows-returns-in-Conflict-clause-derived {𝓁} : follows-returns-in-Conflict-clause-derived-goal {𝓁}
+follows-returns-in-Conflict-clause-derived known _ formula entailed =
+  let clause = known.in-Some-get-2.field-0 in
+  let stored : get_elem? known.args.slots.now known.in-Some-next.field-0.now ≡ Some (Some clause) =
+    grind_qf only (known.get.ensures.value, known.in-Some-get.is, known.in-Some-get-2.is) in
+  let all_false : AllFalse (values_of known.loop-hint.marks known.args.stamp.old) clause =
+    grind_qf only (known.scan.ensures.conflict known.in-Conflict.is, known.deref-2.ensures.value, known.deref-3.ensures.value) in
+  derive_conflict formula known.args.candidate.now clause (values_of known.loop-hint.marks known.args.stamp.old)
+    (entailed _ clause stored) (known.loop-hint.invariant.1 formula entailed) all_false
+
+pub follows-loop-literal-preserved {𝓁} : follows-loop-literal-preserved-goal {𝓁}
+follows-loop-literal-preserved known =
+  let literal = known.in-Some.field-0.now in
+  let candidate = known.args.candidate.now in
+  let marks = known.loop-literal.marks in
+  let step = known.args.stamp.old in
+  let left : known.loop-literal.literal-iterator ≡ literal ∷ known.borrow-next.new =
+    grind_qf only (known.next.ensures.value, known.in-Some.is) in
+  let written = known.mark.ensures.written in
+  (known.mark.ensures.older,
+   λ formula.
+     let before = known.loop-literal.invariant.1 formula in
+     let after = candidate_head formula candidate (values_of marks step) literal known.borrow-next.new
+       (λ a falsified. subst (λ literals. clause_holds a literals ≡ false) left (before.1 a falsified)) before.0 in
+     (forced_records known.borrow-mark.new marks step literal.variable literal.negated formula candidate written after.0,
+      after.1))
+
+pub follows-loop-hint-preserved-2 {𝓁} : follows-loop-hint-preserved-2-goal {𝓁}
+follows-loop-hint-preserved-2 known =
+  let clause = known.in-Some-get-2.field-0 in
+  let candidate = known.args.candidate.now in
+  let marks = known.loop-hint.marks in
+  let step = known.args.stamp.old in
+  let unit = known.in-Unit.field-0 in
+  let stored : get_elem? known.args.slots.now known.in-Some-next.field-0.now ≡ Some (Some clause) =
+    grind_qf only (known.get.ensures.value, known.in-Some-get.is, known.in-Some-get-2.is) in
+  let all_but_unit : AllFalseBut (values_of marks step) unit clause =
+    grind_qf only (known.scan.ensures.unit unit known.in-Unit.is, known.deref-2.ensures.value, known.deref-3.ensures.value) in
+  let written = known.mark-in-Unit.ensures.written in
+  (known.mark-in-Unit.ensures.older,
+   λ formula entailed.
+     forced_records known.borrow-mark-in-Unit.new marks step unit.variable (not unit.negated) formula candidate written
+       (derive_unit formula candidate clause (values_of marks step) unit (entailed _ clause stored)
+         (known.loop-hint.invariant.1 formula entailed) all_but_unit))
+
+pub follows-returns-then-is_false-clause-derived {𝓁} : follows-returns-then-is_false-clause-derived-goal {𝓁}
+follows-returns-then-is_false-clause-derived known _ formula _ =
+  let literal = known.in-Some.field-0.now in
+  let candidate = known.args.candidate.now in
+  let left : known.loop-literal.literal-iterator ≡ literal ∷ known.borrow-next.new =
+    grind_qf only (known.next.ensures.value, known.in-Some.is) in
+  let before = known.loop-literal.invariant.1 formula in
+  let recorded : values_of known.loop-literal.marks known.args.stamp.old literal.variable ≡ Some (not literal.negated) =
+    subst (λ table. values_of table known.args.stamp.old literal.variable ≡ Some (not literal.negated)) known.deref.ensures.value
+      (known.is_false.ensures.value known.if-is_false.is) in
+  tautology formula candidate (values_of known.loop-literal.marks known.args.stamp.old) literal known.borrow-next.new before.0
+    (λ a falsified. subst (λ literals. clause_holds a literals ≡ false) left (before.1 a falsified)) recorded
+
+-- The table.
+
+pub add_marks-fill-preserved {𝓁} : add_marks-fill-preserved-goal {𝓁}
+add_marks-fill-preserved known =
+  let marks = known.fill.marks in
+  let before = known.fill.invariant in
+  rw known.push.ensures.value
+    ((λ step started older. older_push marks step (0, false) started (before.0 step started older)),
+     (λ step v started. values_push marks step v started ∙ before.1 step v started))
+
+-- What `mark` writes to: the table as it was, or with marks for new variables.
+mark_facts {𝓁} : (known : mark-at-returns-clause-older {𝓁}) →
+  (known.args.marks.new ≡ set known.if-index-len.marks known.args.variable (known.args.step, known.args.value))
+  × (known.args.variable < length known.if-index-len.marks)
+  × Older known.if-index-len.marks (known.args.step + 1)
+  × ((w : ℕ) → values_of known.if-index-len.marks known.args.step w ≡ values_of known.args.marks.old known.args.step w)
+mark_facts known =
+  (grind_qf only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value, known.index.is),
+   elim known.if-index-len.branch [
+       inl way ↦ grind_qf only (way.add_marks.ensures.reaches, way.marks-is, known.index.is)
+     | inr way ↦ grind_qf only (way.if-index-len.is, way.marks-is, known.len.ensures.value, known.index.is) ],
+   elim known.if-index-len.branch [
+       inl way ↦ rw way.marks-is (way.add_marks.ensures.older (known.args.step + 1) omega known.requires.older)
+     | inr way ↦ rw way.marks-is known.requires.older ],
+   elim known.if-index-len.branch [
+       inl way ↦ rw way.marks-is (λ w. way.add_marks.ensures.same known.args.step w known.requires.started)
+     | inr way ↦ rw way.marks-is (λ w. refl) ])
+
+pub mark-returns-clause-older {𝓁} : mark-returns-clause-older-goal {𝓁}
+mark-returns-clause-older known =
+  let facts = mark_facts known in
+  rw facts.0 (older_write known.if-index-len.marks known.args.step known.args.variable known.args.value facts.2)
+
+pub mark-returns-clause-written {𝓁} : mark-returns-clause-written-goal {𝓁}
+mark-returns-clause-written known =
+  let facts = mark_facts known in
+  rw facts.0 (records_write known.args.marks.old known.if-index-len.marks known.args.step known.args.variable known.args.value
+    facts.1 facts.3)
+
+-- The store.
+
+pub reserve-reserve-preserved {𝓁} : reserve-reserve-preserved-goal {𝓁}
+reserve-reserve-preserved known = rw known.push.ensures.value (within_gap known.reserve.slots known.args.slots.old known.reserve.invariant)
+
+pub impl-Checker-remove-invariant_of-self {𝓁} : impl-Checker-remove-invariant_of-self-goal {𝓁}
+impl-Checker-remove-invariant_of-self known =
+  let old = known.invariant_of-self in
+  let slots = known.fields_of-self.slots in
+  let within : Within known.if-id-len.self-slots slots = elim known.if-id-len.branch [
+      inl way ↦
+        let cleared : known.if-id-len.self-slots ≡ set slots known.args.id None =
+          grind_qf only (way.self-slots-is, way.deref_mut.ensures.before, way.deref_mut.ensures.after, way.end-value) in
+        rw cleared (within_clear slots known.args.id)
+    | inr way ↦ rw way.self-slots-is (within_refl slots) ] in
+  record {
+    kept = keeps_within known.fields_of-self.formula.1 known.if-id-len.self-slots slots within old.kept;
+    entailed = λ implied i c at. old.entailed implied i c (within i c at);
+    older = old.older;
+    started = old.started;
+    verdict = old.verdict;
+  }
+
+pub impl-Checker-new-invariant_of-result {𝓁} : impl-Checker-new-invariant_of-result-goal {𝓁}
+impl-Checker-new-invariant_of-result known = record {
+  kept = keeps_formula known.of-seen.result.1 known.loop-clause.slots known.loop-clause.invariant.1;
+  entailed = λ _. known.loop-clause.invariant.1;
+  older = known.fill.invariant;
+  started = omega;
+  verdict = λ now_refuted. refuted known.of-seen.result.1 (known.loop-clause.invariant.2 now_refuted);
+}
+
+pub impl-Checker-add-invariant_of-self-2 {𝓁} : impl-Checker-add-invariant_of-self-2-goal {𝓁}
+impl-Checker-add-invariant_of-self-2 known =
+  let old = known.invariant_of-self in
+  let formula = known.fields_of-self.formula.1 in
+  let slots = known.fields_of-self.slots in
+  let clause = known.args.clause in
+  let followed : Followed slots clause =
+    subst (λ store. Followed store clause) known.deref-2.ensures.value
+      (subst (Followed known.deref-2.result.now) known.deref-3.ensures.value (known.follows.ensures.derived known.in_ok-follows.is)) in
+  let joins = follows_joins slots clause followed in
+  let stored : known.borrow-deref_mut.new ≡ set known.borrow-reserve.new known.args.id (Some clause) =
+    grind_qf only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  record {
+    kept = rw stored (keeps_joined formula known.borrow-reserve.new slots known.args.id clause known.reserve.ensures.within old.kept joins);
+    entailed = λ implied. rw stored (every_set (Entails formula) known.borrow-reserve.new known.args.id clause
+      (λ i c at. old.entailed implied i c (known.reserve.ensures.within i c at)) (followed formula (old.entailed implied)));
+    older = known.follows.ensures.older;
+    started = known.follows.ensures.started;
+    verdict = λ now_refuted. elim known.after-if-refuted.branch [
+        inl way ↦ elim way.after-if-refuted-2.branch [
+            inl before ↦ old.verdict before.if-refuted.is
+          | inr empty ↦ empty_refutes formula slots clause
+              (grind_qf only (empty.is_empty.ensures.value, empty.if-is_empty.is)) old.kept joins ]
+      | inr way ↦ absurd (false≢true (sym way.value-is ∙ now_refuted)) ];
+  }
+
+pub impl-Checker-add_rat-invariant_of-self-2 {𝓁} : impl-Checker-add_rat-invariant_of-self-2-goal {𝓁}
+impl-Checker-add_rat-invariant_of-self-2 known =
+  let old = known.invariant_of-self in
+  let formula = known.fields_of-self.formula.1 in
+  let slots = known.fields_of-self.slots in
+  let clause = known.args.clause in
+  let follows_from : known.follows.result ≡ Ok tt → Followed slots clause =
+    λ accepted. subst (λ store. Followed store clause) known.deref-2.ensures.value
+      (subst (Followed known.deref-2.result.now) known.deref-3.ensures.value (known.follows.ensures.derived accepted)) in
+  let joins : CanJoin slots clause = elim known.match-follows.branch [
+      inl way ↦ follows_joins slots clause (follows_from way.in-Ok.is)
+    | inr way ↦ subst (λ store. CanJoin store clause) way.deref-in-NoConflict.ensures.value
+        (subst (CanJoin way.deref-in-NoConflict.result.now) way.deref-in-NoConflict-2.ensures.value
+          (way.resolvents_follow.ensures.joins way.in_ok-resolvents_follow.is).1) ] in
+  let stored : known.borrow-deref_mut.new ≡ set known.borrow-reserve.new known.args.id (Some clause) =
+    grind_qf only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  record {
+    kept = rw stored (keeps_joined formula known.borrow-reserve.new slots known.args.id clause known.reserve.ensures.within old.kept joins);
+    entailed = λ implied. elim known.match-follows.branch [
+        inl way ↦
+          let before = old.entailed (sym way.self-implied-is ∙ implied) in
+          rw stored (every_set (Entails formula) known.borrow-reserve.new known.args.id clause
+            (λ i c at. before i c (known.reserve.ensures.within i c at)) (follows_from way.in-Ok.is formula before))
+      | inr way ↦ absurd (false≢true (sym way.self-implied-is ∙ implied)) ];
+    older = elim known.match-follows.branch [
+        inl way ↦ rw (way.self-marks-is, way.self-stamp-is) known.follows.ensures.older
+      | inr way ↦ rw (way.self-marks-is, way.self-stamp-is) way.resolvents_follow.ensures.older ];
+    started = elim known.match-follows.branch [
+        inl way ↦ rw way.self-stamp-is known.follows.ensures.started
+      | inr way ↦ rw way.self-stamp-is way.resolvents_follow.ensures.started ];
+    verdict = λ now_refuted. elim known.after-if-refuted.branch [
+        inl way ↦ elim way.after-if-refuted-2.branch [
+            inl before ↦ old.verdict before.if-refuted.is
+          | inr empty ↦ empty_refutes formula slots clause
+              (grind_qf only (empty.is_empty.ensures.value, empty.if-is_empty.is)) old.kept joins ]
+      | inr way ↦ absurd (false≢true (sym way.value-is ∙ now_refuted)) ];
+  }
+
+-- The RAT rule.
+
+pub resolvents_follow-returns-clause-joins {𝓁} : resolvents_follow-returns-clause-joins-goal {𝓁}
+resolvents_follow-returns-clause-joins known _ =
+  let candidate = known.args.candidate.now in
+  let slots = known.args.slots.now in
+  let pivot = known.element-candidate.value in
+  let some_literal : 0 < length candidate = grind_qf only (known.is_empty.ensures.value, known.if-is_empty.is) in
+  let all : ResolventsFollow slots pivot candidate =
+    λ i c at meets. widens_followed slots known.widened-wide.result candidate _ known.widened-wide.ensures.value
+      (known.scan.invariant.2 i c (below_length slots i c at (grind_qf only (known.scan-test.is, known.len.ensures.value))) at
+        meets) in
+  (some_literal, joins_on_first slots candidate pivot known.element-candidate.is all)
+
+pub widened-loop-hint-preserved-2 {𝓁} : widened-loop-hint-preserved-2-goal {𝓁}
+widened-loop-hint-preserved-2 known = elim known.after-match-get.branch [
+    inr way ↦ rw way.wide-is known.loop-hint.invariant
+  | inl found ↦ elim found.after-match-false_negation.branch [
+        inr way ↦ rw (found.wide-is, way.wide-is) known.loop-hint.invariant
+      | inl way ↦ rw (found.wide-is, way.wide-is, way.push.ensures.value)
+          (widens_push known.args.slots.now known.loop-hint.wide known.args.candidate.now way.in-Some-false_negation.field-0
+            (values_of known.args.marks.now known.args.step) known.loop-hint.invariant known.requires
+            (found.false_negation.ensures.value _ way.in-Some-false_negation.is)) ] ]
+
+pub resolvent-loop-literal-preserved {𝓁} : resolvent-loop-literal-preserved-goal {𝓁}
+resolvent-loop-literal-preserved known =
+  let literal = known.in-Some.field-0.now in
+  let left : known.loop-literal.literal-iterator ≡ literal ∷ known.borrow-next.new =
+    grind_qf only (known.next.ensures.value, known.in-Some.is) in
+  let before = known.loop-literal.invariant in
+  let same = known.is_same.ensures.value in
+  elim known.if-not-is_same.branch [
+      inl way ↦ grind (append_assoc, left, before, same, way.if-not-is_same.is, way.joined-is, way.push.ensures.value)
+    | inr way ↦ grind (left, before, same, way.if-not-is_same.is, way.joined-is) ]
+
+pub resolvent-returns {𝓁} : resolvent-returns-goal {𝓁}
+resolvent-returns known =
+  let done : known.loop-literal.literal-iterator ≡ [] = grind_qf only (known.next.ensures.value, known.in-None.is) in
+  sym (append-nil known.loop-literal.joined)
+  ∙ subst (λ left. known.loop-literal.joined ++ without known.args.opposite left ≡ known.args.candidate.now ++ without known.args.opposite known.args.stored.now) done known.loop-literal.invariant
+
+-- The DIMACS reader.
+
+pub dimacs-without_return-returns-then-word-eq13 {𝓁} : dimacs-without_return-returns-then-word-eq13-goal {𝓁}
+dimacs-without_return-returns-then-word-eq13 known =
+  let word = known.args.word.now in
+  let cut : known.index.result.now ≡ take (length word - 1) word =
+    grind_qf only (known.index.ensures.value, known.len-then-word-eq13.ensures.value) in
+  let last : get_elem? word (length word - 1) ≡ Some 13 =
+    grind_qf only (known.element-word.is, known.if-word-eq13.is, known.len.ensures.value) in
+  cut ∙ return_dropped word last
+
+pub dimacs-without_return-returns {𝓁} : dimacs-without_return-returns-goal {𝓁}
+dimacs-without_return-returns known =
+  let word = known.args.word.now in
+  elim known.not-then-not-is_empty.branch [
+      inl way ↦
+        let empty : word ≡ [] = is_nil word (grind_qf only (known.is_empty.ensures.value, way.if-not-is_empty.is)) in
+        rw empty refl
+    | inr way ↦ return_kept word way.element-word.value (grind_qf only (way.element-word.is, way.len.ensures.value))
+        (grind_qf only (way.if-word-eq13.is)) ]
+
+pub dimacs-read_header-returns {𝓁} : dimacs-read_header-returns-goal {𝓁}
+dimacs-read_header-returns known phase made =
+  let line = known.args.line.now in
+  let is_p : known.element-line.value ≡ p_word =
+    grind (with_lists, known.eq.ensures.value, known.if-not-eq.is, known.deref.ensures.value) in
+  let is_cnf : known.element-line-2.value ≡ cnf_word =
+    grind (with_lists, known.eq-else-not-eq.ensures.value, known.if-not-eq-else-not-eq.is, known.deref-else-not-eq.ensures.value) in
+  let read : header line ≡ Some (Reading known.in_ok-read_count.field-0 known.in_ok-read_count-2.field-0) =
+    header_is line known.element-line-3.value known.element-line-4.value _ _
+      (grind_qf only (known.len.ensures.value, known.if-len-ne4.is))
+      (known.element-line.is ∙ ap (λ w. Some w) is_p) (known.element-line-2.is ∙ ap (λ w. Some w) is_cnf)
+      known.element-line-3.is known.element-line-4.is
+      (subst (λ w. number w ≡ Some known.in_ok-read_count.field-0) known.deref-2.ensures.value
+        (known.read_count.ensures.value _ known.in_ok-read_count.is))
+      (subst (λ w. number w ≡ Some known.in_ok-read_count-2.field-0) known.deref-3.ensures.value
+        (known.read_count-2.ensures.value _ known.in_ok-read_count-2.is)) in
+  grind_qf only (read, made)
+
+pub dimacs-read_dimacs-loop-index-preserved {𝓁} : dimacs-read_dimacs-loop-index-preserved-goal {𝓁}
+dimacs-read_dimacs-loop-index-preserved known =
+  let bytes = known.args.bytes.now in
+  let s = known.loop-index.reader in
+  let from_here = known.loop-index.start in
+  let i = known.loop-index.index in
+  let byte = known.element-bytes.value in
+  let before = known.loop-index.invariant in
+  let word = between bytes from_here i in
+  let rest = drop (i + 1) bytes in
+  let so_far : read s word (byte ∷ rest) ≡ read start [] bytes =
+    ap (read s word) (sym (drop_next bytes i known.element-bytes.is)) ∙ before.2 in
+  let within : i + 1 ≤ length bytes = grind_qf only (known.loop-index-test.is, known.len.ensures.value) in
+  let fresh_word : (t : dimacs-Reader) → read t [] rest ≡ read t (between bytes (i + 1) (i + 1)) rest =
+    λ t. ap (λ w. read t w rest) (sym (nothing_between (i + 1) bytes)) in
+  let result : (known.if-byte-eq10.start ≤ i + 1)
+      × (read known.if-byte-eq10.reader (between bytes known.if-byte-eq10.start (i + 1)) rest ≡ read start [] bytes) =
+    elim known.if-byte-eq10.branch [
+        inl way ↦
+          let line_done = way.on_word.ensures.value way.in_ok-on_word.is in
+          let text : way.without_return.result.now ≡ without_return word =
+            way.without_return.ensures.value ∙ ap without_return way.index.ensures.value in
+          rw (way.reader-is, way.start-is, way.start.is)
+            (le_refl (i + 1),
+             sym (fresh_word way.borrow-end_line.new)
+             ∙ sym (at_newline s way.borrow-on_word.new way.borrow-end_line.new word byte rest way.if-byte-eq10.is
+                 (subst (λ w. on_word s w ≡ Some way.borrow-on_word.new) text line_done)
+                 (way.end_line.ensures.value way.in_ok-end_line.is))
+             ∙ so_far)
+      | inr way ↦ elim way.after-if-byte-eq32.branch [
+            inl blank ↦
+              let word_done : on_word s word ≡ Some blank.borrow-on_word-then-byte-eq9.new =
+                subst (λ w. on_word s w ≡ Some blank.borrow-on_word-then-byte-eq9.new) blank.index-then-byte-eq9.ensures.value
+                  (blank.on_word-then-byte-eq9.ensures.value blank.in_ok-on_word-2.is) in
+              rw (way.reader-is, way.start-is, blank.reader-is, blank.start-is, blank.start.is)
+                (le_refl (i + 1),
+                 sym (fresh_word blank.borrow-on_word-then-byte-eq9.new)
+                 ∙ sym (elim blank.after-if-byte-eq32-else-byte-eq10.branch [
+                       inl space ↦ ap (λ b. read s word (b ∷ rest)) space.if-byte-eq32.is ∙ at_space s _ word rest word_done
+                     | inr tab ↦ ap (λ b. read s word (b ∷ rest)) tab.if-byte-eq9.is ∙ at_tab s _ word rest word_done ])
+                 ∙ so_far)
+          | inr more ↦ rw (way.reader-is, way.start-is, more.reader-is, more.start-is)
+              ((let start_first = before.0 in omega),
+               ap (λ w. read s w rest) (one_more_between from_here i bytes byte before.0 known.element-bytes.is)
+               ∙ sym (in_word s word byte rest (grind_qf only (way.if-byte-eq10.is)) (grind_qf only (more.if-byte-eq32.is))
+                   (grind_qf only (more.if-byte-eq9.is)))
+               ∙ so_far) ] ] in
+  rw known.index.is (result.0, within, result.1)
+
+pub dimacs-read_dimacs-returns {𝓁} : dimacs-read_dimacs-returns-goal {𝓁}
+dimacs-read_dimacs-returns known formula accepted =
+  let bytes = known.args.bytes.now in
+  let i = known.loop-index.index in
+  let s = known.loop-index.reader in
+  let word = between bytes known.loop-index.start i in
+  let no_stray : known.has_stray_return.result ≡ false = grind only known.if-has_stray_return.is in
+  let nothing_left : drop i bytes ≡ [] =
+    drop_of_length-le bytes (grind_qf only (known.loop-index-test.is, known.len.ensures.value)) in
+  let word_done : on_word s word ≡ Some known.borrow-on_word-2.new =
+    subst (λ w. on_word s w ≡ Some known.borrow-on_word-2.new) known.index-2.ensures.value
+      (known.on_word-2.ensures.value known.in_ok-on_word-3.is) in
+  read_describes bytes formula (sym known.has_stray_return.ensures.value ∙ no_stray)
+    (sym known.loop-index.invariant.2
+     ∙ ap (read s word) nothing_left
+     ∙ at_end s known.borrow-on_word-2.new known.borrow-end_line-2.new word word_done
+         (known.end_line-2.ensures.value known.in_ok-end_line-2.is)
+     ∙ known.finish.ensures.value formula accepted)
+
+-- The binder checks the actual return expression. It must be the success bit
+-- of the replay call, in both directions, even when that bit is false.
+pub check-returns {𝓁} : check-returns-goal {𝓁}
+check-returns known =
+  let bit : known.is_ok.result ≡ elim known.replay.result [ Ok _ ↦ true | Err _ ↦ false ] = known.is_ok.ensures.value in
+  λ (ok : known.is_ok.result ≡ true). known.replay.ensures.value (grind (ok, bit))

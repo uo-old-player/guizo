@@ -48,6 +48,9 @@ def places(text, rust=False):
     return out + text[last:]
 
 
+# What the program of the tests with no `io` clause does when a test returns.
+_RETURNED = 'echo $2 >&2; exit 50'
+
 class Places(unittest.TestCase):
     def check(self, marked, rust=False):
         self.assertEqual(places(re.sub("[‹@›]", "", marked), rust), marked)
@@ -474,6 +477,14 @@ class Tests(Base):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_exit_50_in_a_test_is_no_pass(self):
+        folder = self.app()
+        self.runs["plain"] = self.case(a1="exit 50", a3=_RETURNED)
+        code, out, err = self.coverage(folder)
+        self.assertNotEqual(code, 0, out + err)
+        self.assertIn("test app::tests::one ... FAILED", out)
+        self.assertIn("ended early", out)
+
     def case(self, **ends):
         """A shell program that ends as "ends" says for the id of a test, and else has no such test."""
         return "case $1 in %s *) exit 52;; esac" % " ".join("%s) %s;;" % end for end in ends.items())
@@ -483,7 +494,7 @@ class Tests(Base):
         write(folder / "src/main.rt", "fn main() {\n    a();\n    b();\n}\n#[cfg(test)]\nmod tests {}\n")
         record = folder / "target/coverage/ran.txt"
         panic = "echo \"thread 'main' panicked at src/main.rt:1:1:\" >&2; echo 'a boom' >&2; kill -ILL $$"
-        self.runs = {"plain": self.case(a1="printf '0\\n' >> '%s'; exit 50" % record, a3=panic),
+        self.runs = {"plain": self.case(a1="printf '0\\n' >> '%s'; echo $2 >&2; exit 50" % record, a3=panic),
                      "io": self.case(a2="exit 50")}
         return folder
 
@@ -520,7 +531,10 @@ class Tests(Base):
         made = folder / "target/coverage/tests"
         plain, with_io = ((made / name).read_text(encoding="utf-8") for name in ("app.run_tests.rt", "app.run_io_tests.rt"))
         self.assertIn("builtin # with_tests }", plain)
-        self.assertIn("fn main() -> u8\n{\n    let _end = ::app::rattle_coverage_marks::End;\n    the_tests!", plain)
+        self.assertIn("fn main() -> u8\n{\n    let _end = ::app::rattle_coverage_marks::End;\n    let status = the_tests!", plain)
+        # A test with no `io` clause may call `exit`, so its program says when the test returned.
+        self.assertIn('eprintln!("{word}")', plain)
+        self.assertNotIn("eprintln", with_io)
         self.assertIn("builtin # with_io_tests }", with_io)
         self.assertIn("fn main() -> u8 always io { ⊤ }\n{", with_io)
 
@@ -547,7 +561,7 @@ class Tests(Base):
         folder = self.two_crates()
         write(folder / "src/main.rt", "fn main() {\n    a();\n}\n")
         self.lists = {"app": "a1 app::tests::one\n"}
-        self.runs = {"plain": self.case(a1="exit 50")}
+        self.runs = {"plain": self.case(a1=_RETURNED)}
         for user, again in (("app", []), ("app_b", ["app_b"])):
             self.fake.calls.clear()
             self.assertEqual(self.coverage(folder, "--bin", "app")[0], 0)
@@ -575,7 +589,7 @@ class Tests(Base):
 
     def test_a_failure_is_shown_with_its_reason_and_the_report_still_comes(self):
         folder = self.app()
-        self.runs = {"plain": self.case(a1="echo said; exit 0", a2="exit 51", a3="exit 50"), "io": self.case()}
+        self.runs = {"plain": self.case(a1="echo said; exit 0", a2="exit 51", a3=_RETURNED), "io": self.case()}
         code, out, err = self.coverage(folder, "--lcov", str(self.tmp / "lcov"))
         self.assertEqual(code, 101)
         self.assertIn("---- app::tests::one: ended early (exit status: 0) ----\nsaid\n", out)
@@ -590,7 +604,7 @@ class Tests(Base):
         folder = self.two_crates()
         write(folder / "src/main.rt", "fn main() {\n    a();\n}\n")
         self.lists = {"app": "a1 app::one\n", "app_a": "b1 app_a::one\n"}
-        self.runs = {"plain": self.case(a1="exit 50", b1="exit 50")}
+        self.runs = {"plain": self.case(a1=_RETURNED, b1=_RETURNED)}
         code, out, err = self.coverage(folder)
         self.assertEqual(code, 0, out + err)
         self.assertEqual(re.findall("of `(.*)`", out), ["app_a", "app"])

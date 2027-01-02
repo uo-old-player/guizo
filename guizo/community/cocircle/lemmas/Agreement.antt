@@ -1,0 +1,108 @@
+-- Characterizations in terms of the actual signs returned by orientation.
+
+from Rattle.cocircle.specs use Between, InTriangle, OnSegment, Opposite, SegmentsMeet, cross, sign
+from Rattle.cocircle.specs.Lemmas.Meeting use Ends, common, ends-meet, opposite-meet
+from Rattle.cocircle.specs.Lemmas.Plane use cross-split
+from Rattle.cocircle.specs.Lemmas.Segments use between-x, between-y, on-line, on-segment
+from Rattle.cocircle.specs.Lemmas.Signs use negative-sign, positive-sign, turn, turn-cycle, zero-sign
+from Rattle.cocircle.specs.Lemmas.Triangles use flat, in-by-signs, on-side, one-side, turned
+from Rattle.cocircle.types use Negative, Point, Positive, Sign, Zero
+from RattleIntegers.Integer use pos, ℤ, ◌<ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub segment-by-turn : (p a b : Point) → OnSegment p a b ↔
+    (turn a b p ≡ Zero × Between p.x a.x b.x × Between p.y a.y b.y)
+segment-by-turn p a b =
+    (λ on. (ap sign (on-line p a b on), between-x p a b on, between-y p a b on),
+      λ h. on-segment p a b ((zero-sign _).0 h.0) h.1 h.2)
+
+abbrev pub Straddle : Sign → Sign → Type 0
+Straddle i j = (i ≡ Negative × j ≡ Positive) ⊎ (j ≡ Negative × i ≡ Positive)
+
+straddle : (i j : ℤ) → Opposite i j ↔ Straddle (sign i) (sign j)
+straddle i j =
+    (λ h. elim h [
+        | inl pair ↦ inl ((negative-sign i).1 pair.0, (positive-sign j).1 pair.1)
+        | inr pair ↦ inr ((negative-sign j).1 pair.0, (positive-sign i).1 pair.1)
+      ],
+      λ h. elim h [
+        | inl pair ↦ inl ((negative-sign i).0 pair.0, (positive-sign j).0 pair.1)
+        | inr pair ↦ inr ((negative-sign j).0 pair.0, (positive-sign i).0 pair.1)
+      ])
+
+pub meet-by-turns : (a b c d : Point) → SegmentsMeet a b c d ↔
+    ((Straddle (turn a b c) (turn a b d) × Straddle (turn c d a) (turn c d b)) ⊎ Ends a b c d)
+meet-by-turns a b c d =
+    let ab = straddle (cross a b c) (cross a b d) in
+    let cd = straddle (cross c d a) (cross c d b) in
+    (λ meet. elim (common a b c d meet) [
+        | inl sides ↦ inl (ab.0 sides.0, cd.0 sides.1)
+        | inr ends ↦ inr ends
+      ],
+      λ h. elim h [
+        | inl sides ↦ opposite-meet a b c d (ab.1 sides.0) (cd.1 sides.1)
+        | inr ends ↦ ends-meet a b c d ends
+      ])
+
+abbrev pub Matches : Sign → Sign → Type 0
+Matches winding edge = (edge ≡ Zero) ⊎ (edge ≡ winding)
+
+matches : (i j : ℤ)
+    → (pos 0 ≤ℤ i → pos 0 ≤ℤ j) × (i ≤ℤ pos 0 → j ≤ℤ pos 0)
+    → Matches (sign i) (sign j)
+matches i j side =
+    let cases : (j ≡ pos 0) ⊎ ((pos 0 <ℤ j) ⊎ (j <ℤ pos 0)) = grind only integers in
+    elim cases [
+      | inl zero ↦ inl ((zero-sign j).1 zero)
+      | inr (inl left) ↦ inr ((positive-sign j).1 left ∙
+          sym ((positive-sign i).1 (grind only (integers, left, side.1))))
+      | inr (inr right) ↦ inr ((negative-sign j).1 right ∙
+          sym ((negative-sign i).1 (grind only (integers, right, side.0))))
+    ]
+
+pub edge-turn : (p a b c : Point) → InTriangle p a b c → Matches (turn a b c) (turn a b p)
+edge-turn p a b c inside = matches _ _ (one-side p a b c inside)
+
+agree : (s : Sign) (i j : ℤ) → Matches s (sign i) → Matches s (sign j) → ¬ Opposite i j
+agree s i j hi hj apart = grind_qf only (hi, hj, (straddle i j).0 apart)
+
+pub triangle-by-turns : (p a b c : Point) → turn a b c ≢ Zero →
+    InTriangle p a b c ↔
+    (Matches (turn a b c) (turn a b p) × Matches (turn a b c) (turn b c p)
+      × Matches (turn a b c) (turn c a p))
+triangle-by-turns p a b c nonflat =
+    let s = turn a b c in
+    (λ inside.
+        let ca = turned p a b c inside in
+        let bc = turned p c a b ca in
+        (edge-turn p a b c inside, rw (← turn-cycle a b c) (edge-turn p b c a bc),
+          rw (turn-cycle c a b) (edge-turn p c a b ca)),
+      λ h. in-by-signs p a b c
+        (agree s _ _ h.0 h.1) (agree s _ _ h.1 h.2) (agree s _ _ h.2 h.0)
+        λ zeros. nonflat ((zero-sign (cross a b c)).1 (sym (cross-split a b c p) ∙ rw (zeros.0, zeros.1, zeros.2) refl)))
+
+abbrev pub OnEdge : (p a b c : Point) → Type 0
+OnEdge p a b c = OnSegment p a b ⊎ (OnSegment p b c ⊎ OnSegment p c a)
+
+pub edge-inside : (p a b c : Point) → OnEdge p a b c → InTriangle p a b c
+edge-inside p a b c (inl on) = on-side p a b c on
+edge-inside p a b c (inr (inl on)) = turned p b c a (on-side p b c a on)
+edge-inside p a b c (inr (inr on)) = turned p b c a (turned p c a b (on-side p c a b on))
+
+-- Only the three corners are assumed collinear. The query may be anywhere.
+pub triangle-flat : (p a b c : Point) → turn a b c ≡ Zero →
+    InTriangle p a b c ↔ OnEdge p a b c
+triangle-flat p a b c line =
+    (λ inside.
+        let ca = turned p a b c inside in
+        let bc = turned p c a b ca in
+        flat p a b c (zero-edge a b c line inside)
+          (zero-edge b c a (turn-cycle a b c ∙ line) bc)
+          (zero-edge c a b (sym (turn-cycle c a b) ∙ line) ca) inside,
+      edge-inside p a b c)
+  where
+    zero-edge : (i j k : Point) → turn i j k ≡ Zero → InTriangle p i j k → cross i j p ≡ pos 0
+    zero-edge i j k z inside = (zero-sign _).0
+      (elim (edge-turn p i j k inside) [ inl h ↦ h | inr h ↦ h ∙ z ])

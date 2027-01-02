@@ -1,0 +1,52 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! Taking the error out of an `io::Error`. Nothing tells a proof that an `io::Error` is the only one that has it.
+
+use core::any::NotGeneric;
+use core::mem::ManuallyDrop;
+use crate::boxed::Box;
+use crate::error;
+use crate::error::unproved::{Downcast, DowncastRef};
+use crate::io::{Error, ErrorKind, Kept};
+
+impl Error {
+    /// The error that `new` or `other` got, or `None` for an error of the system or of a kind alone.
+    #[partial]
+    pub fn into_inner(self) -> Option<Box<dyn error::Error + Drop + Send + Sync>> {
+        taken_from(self)
+    }
+
+    /// The error that `new` or `other` got, if it is an `E`, or else this one as it was.
+    #[partial]
+    pub fn downcast<E: error::Error + NotGeneric + Drop + Send + Sync + 'static>(self) -> Result<E, Error> {
+        let is_one = match super::inside(&self) {
+            Some(error) => error.is::<E>(),
+            None => false,
+        };
+        if !is_one {
+            return Err(self);
+        }
+        match taken_from(self) {
+            Some(error) => match error.downcast::<E>() {
+                Ok(error) => Ok(*error),
+                Err(error) => Err(super::made_from(ErrorKind::Other, error)),
+            },
+            None => core::panicking::abort("an io::Error lost its error"),
+        }
+    }
+}
+
+#[partial]
+fn taken_from(error: Error) -> Option<Box<dyn error::Error + Drop + Send + Sync>> {
+    let Ok(custom) = error.into_custom() else {
+        return None;
+    };
+    let Some(kept) = custom.kept() else {
+        return Some(custom);
+    };
+    // SAFETY: `made_from` leaked this box and gave its address to one `io::Error`, which is gone with this call.
+    let kept: Box<Kept> = unsafe { Box::from_raw((kept as *const Kept).cast_mut()) };
+    let Kept { error } = *kept;
+    Some(ManuallyDrop::into_inner(error))
+}

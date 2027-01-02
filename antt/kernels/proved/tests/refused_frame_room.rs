@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! A frame that the grammar refuses leaves no table behind, whatever item it names.
-//! The memory that the process has used at most is read from /proc, which the test has no other way to ask about.
-#![cfg(target_os = "linux")]
+//! The memory that the process has used at most is read from /proc, which the test has no other way to ask about, and which Miri does not give.
+#![cfg(all(target_os = "linux", not(miri)))]
 
 fn peak_kib() -> usize {
     let status =

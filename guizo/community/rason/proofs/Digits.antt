@@ -1,0 +1,81 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Digits ⦃this_target : ThisTarget⦄ where
+from Rattle.rason.crate.needs use number-extend-loop-full-preserved-goal
+from Rattle.rason.crate.proofs.Masks use none
+from native.List use take-append-drop
+from native.Nat use min-eq_left
+from Rattle.rason.crate.needs use number-digits-returns-clause-count-goal
+from Rattle.rason.specs use digit, run, step, coefficient, after_point
+from Rattle.rason.types use number-State as State, Start
+from Rattle.core.specs.Numbers.Simd use both, leading_unset
+from native.List use length, replicate, length-map, take, drop, take-add, take-take
+from native.Bool use leb, eqb
+from std.Bool use not
+from std.List use map, zip_with
+from RattleGenerated.Prelude use Bool, cond, ◌-◌, ◌*◌, List, [], true, refl, ℕ, ◌∷◌, ◌≡◌, ◌++◌, ◌+◌
+
+abbrev flags : List ℕ → ℕ → List Bool
+flags xs n = zip_with both (zip_with leb (replicate n 48) xs) (zip_with leb xs (replicate n 57))
+
+same_flags : (xs : List ℕ) → flags xs (length xs) ≡ map digit xs
+unfolding zip_with map replicate
+same_flags [] = refl
+same_flags (x ∷ xs) = λ j. digit x ∷ same_flags xs j
+
+pub number-digits-returns-clause-count {𝓁} : number-digits-returns-clause-count-goal {𝓁}
+number-digits-returns-clause-count known =
+    let xs = known.args.block in
+    let mask = map not (map digit xs) in
+    let same : flags xs 32 ≡ map digit xs =
+          grind_qf only (known.ranges.block-length, same_flags xs) in
+    let size : length mask ≡ 32 =
+          grind_qf only (length-map (map digit xs) not, length-map xs digit, known.ranges.block-length) in
+    grind_qf only (size, none mask, same, known.splat.ensures.value, known.splat-2.ensures.value,
+        known.simd_ge.ensures.value, known.simd_le.ensures.value, known.bitand-valid.ensures.value,
+        known.not.ensures.value, known.first_set.ensures.first, known.unwrap_or.ensures.chooses)
+
+pub run_append : (s : State) (xs ys : List ℕ) → run s (xs ++ ys) ≡ run (run s xs) ys
+run_append _ [] _ = refl
+run_append s (b ∷ xs) ys = run_append (step s b) xs ys
+
+pub coefficient_append : (v : ℕ) (xs ys : List ℕ) →
+    coefficient v (xs ++ ys) ≡ coefficient (coefficient v xs) ys
+coefficient_append _ [] _ = refl
+coefficient_append v (x ∷ xs) ys =
+    coefficient_append (cond (digit x) (10 * v + (x - 48)) v) xs ys
+
+pub point_append : (n : ℕ) (xs ys : List ℕ) →
+    after_point n (xs ++ ys) ≡ after_point (after_point n xs) ys
+point_append _ [] _ = refl
+point_append n (x ∷ xs) ys =
+    point_append (cond (eqb x 46) 1 (cond (eqb n 0) 0 (n + 1))) xs ys
+
+abbrev count : List ℕ → ℕ
+count xs = leading_unset (map not (map digit xs))
+
+-- A leading zero is deliberately excluded: a second digit would be invalid.
+stable : (s : State) (xs : List ℕ) →
+    ((b : ℕ) → digit b ≡ true → step s b ≡ s) →
+    run s (take (count xs) xs) ≡ s
+unfolding map
+stable _ [] _ = refl
+stable s (b ∷ xs) keep = grind_qf only (stable s xs keep, keep b)
+
+pub number-extend-loop-full-preserved {𝓁} : number-extend-loop-full-preserved-goal {𝓁}
+number-extend-loop-full-preserved known =
+    let xs = known.args.bytes.now in
+    let i = known.loop-full.i in
+    let s = known.args.state in
+    let n = known.digits-n.result in
+    let tail = drop i xs in
+    let block = take 32 tail in
+    let keep : (x : ℕ) → digit x ≡ true → step s x ≡ s =
+        λ x good. grind_qf only (good, known.matches!match-state.branch, known.if-matches.is) in
+    let same : run s (take n tail) ≡ s =
+        grind_qf only (stable s block keep, take-take n 32 tail, min-eq_left known.digits-n.ensures.fits,
+            known.digits-n.ensures.count, known.from_slice.ensures.value, known.index.ensures.value) in
+    let prefix : run Start (take (i + n) xs) ≡ s =
+        grind_qf only (known.loop-full.invariant, same, take-add i n xs, run_append Start (take i xs) (take n tail)) in
+    grind_qf only (prefix, known.if-n-eq32.branch, known.loop-full.invariant, known.if-len-ge32.is,
+        known.len.ensures.value, known.digits-n.ensures.fits, take-append-drop (i + n) xs,
+        run_append Start (take (i + n) xs) (drop (i + n) xs))

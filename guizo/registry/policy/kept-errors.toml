@@ -1,0 +1,23 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/library/std/src/lang/rust.rt",
+  "rattle/library/third_party/rust/std/src/error.rt",
+  "rattle/library/third_party/rust/std/src/io.rt",
+  "rattle/library/third_party/rust/std/src/io/error.rt",
+]
+kind = "modified"
+reason = "In a `.rs` file an `io::Error` keeps the error that it was made from, for `get_ref`, `into_inner`, `downcast` and `source`."
+
+[[divergence]]
+paths = [
+  "rattle/library/std/src/lang/rust/io_errors.rt",
+  "rattle/library/std/src/lang/rust/io_errors/unproved.rt",
+  "rattle/library/std/tests/inner_errors/BUILD.bazel",
+  "rattle/library/std/tests/inner_errors/expected.txt",
+  "rattle/library/std/tests/inner_errors/src/main.rs",
+]
+kind = "added"
+reason = "In a `.rs` file an `io::Error` keeps the error that it was made from, for `get_ref`, `into_inner`, `downcast` and `source`."

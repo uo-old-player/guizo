@@ -10,6 +10,17 @@ impl<'a, T> RefSlice<'a, T> {
     pub fn is_sorted_by<F>(self, mut is_in_order: F) -> bool
     where
         F: FnMut(&'a T, &'a T) -> bool + Unconditional + Drop,
+        ensures asks {
+            (found : Option ℕ) × (after : F)
+            × specs.splitting.first_break F-FnMut.post self.now is_in_order found after
+            × ((result ≡ true) ↔ (found ≡ None))
+        }
+        ensures tests {
+            (test : T → T → Bool)
+            → specs.calls.EachCall F-FnMut.post is_in_order
+                (λ pair answer. answer ≡ test pair.0.now pair.1.now)
+            → ((result ≡ true) ↔ specs.search.AllNeighbors test self.now (length self.now))
+        }
     {
         let Some((mut earlier, rest)) = self.split_first() else {
             return true;
@@ -28,6 +39,18 @@ impl<'a, T> RefSlice<'a, T> {
     where
         F: FnMut(&'a T) -> K + Unconditional + Drop,
         K: PartialOrd + Drop,
+        ensures asks {
+            (found : Option ℕ) × (after : F)
+            × specs.splitting.first_break_by_key K-PartialOrd.partial_cmp F-FnMut.post self.now key_of found after
+            × ((result ≡ true) ↔ (found ≡ None))
+        }
+        ensures tests {
+            (part : T → K)
+            → specs.search.Computes F-FnMut.post key_of part
+            → ((result ≡ true)
+               ↔ specs.search.AllNeighbors (λ x y. specs.cmp.is_le (K-PartialOrd.partial_cmp (part x) (part y)))
+                   self.now (length self.now))
+        }
     {
         let Some((first, rest)) = self.split_first() else {
             return true;

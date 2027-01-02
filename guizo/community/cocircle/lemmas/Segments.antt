@@ -1,0 +1,137 @@
+-- When a point is on a segment: on its line, and between its ends in both coordinates.
+
+from Rattle.cocircle.specs.Lemmas.Order use cancel, cancel-≤, not-negative
+from Rattle.cocircle.specs use Between, OnSegment, cross
+from Rattle.cocircle.specs.Lemmas.Ring use casts, int-injective
+from Rattle.cocircle.types use Point
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleIntegers.Integer use neg_ℤ, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- ---- A point on a segment is on its line and between its ends
+
+rest-of : (m s d e : ℤ) → m *ℤ (d -ℤ e) ≡ (m -ℤ s) *ℤ d +ℤ (s *ℤ d -ℤ m *ℤ e)
+rest-of m s d e = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+part-of : (m s d e : ℤ)
+    → pos 0 <ℤ m
+    → pos 0 ≤ℤ s
+    → s ≤ℤ m
+    → m *ℤ e ≡ s *ℤ d
+    → pos 0 ≤ℤ d
+    → (pos 0 ≤ℤ e) × (e ≤ℤ d)
+part-of m s d e some least most same ahead =
+    let start : pos 0 ≤ℤ e = cancel-≤ m e some (rw same (not-negative s d least ahead)) in
+    let left : pos 0 ≤ℤ (m -ℤ s) *ℤ d = not-negative (m -ℤ s) d (omega (integers, most)) ahead in
+    let end : pos 0 ≤ℤ d -ℤ e =
+      cancel-≤ m (d -ℤ e) some (rw (rest-of m s d e) (omega only (integers, left, same))) in
+    (start, omega only (integers, end))
+
+back : (m a b : ℤ) → m *ℤ (a -ℤ b) ≡ neg_ℤ (m *ℤ (b -ℤ a))
+back m a b = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub part-between : (m s a b n : ℤ)
+    → pos 0 <ℤ m
+    → pos 0 ≤ℤ s
+    → s ≤ℤ m
+    → m *ℤ (n -ℤ a) ≡ s *ℤ (b -ℤ a)
+    → Between n a b
+part-between m s a b n some least most same =
+    let sides : (a ≤ℤ b) ⊎ (b ≤ℤ a) = grind only integers in
+    elim sides [
+      | inl up ↦
+          let part =
+            part-of m s (b -ℤ a) (n -ℤ a) some least most same (omega only (integers, up)) in
+          inl (omega only (integers, part.0), omega only (integers, part.1))
+      | inr down ↦
+          let part =
+            part-of m s (a -ℤ b) (a -ℤ n) some least most
+              (back m a n ∙ ap neg_ℤ same ∙ sym (back s a b)) (omega only (integers, down)) in
+          inr (omega only (integers, part.1), omega only (integers, part.0))
+    ]
+
+scaled : (m : ℤ) (a b p : Point)
+    → m *ℤ cross a b p ≡ (b.x -ℤ a.x) *ℤ (m *ℤ (p.y -ℤ a.y)) -ℤ (b.y -ℤ a.y) *ℤ (m *ℤ (p.x -ℤ a.x))
+scaled m a b p = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+same-slope : (s d e : ℤ) → d *ℤ (s *ℤ e) -ℤ e *ℤ (s *ℤ d) ≡ pos 0
+same-slope s d e = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub on-line : (p a b : Point) → OnSegment p a b → cross a b p ≡ pos 0
+on-line p a b (m, s, some, least, most, same_x, same_y) =
+    cancel m (cross a b p) (λ none. absurd (omega only (integers, some, none)))
+      (scaled m a b p ∙ rw (same_x, same_y) (same-slope s (b.x -ℤ a.x) (b.y -ℤ a.y)))
+
+pub between-x : (p a b : Point) → OnSegment p a b → Between p.x a.x b.x
+between-x p a b (m, s, some, least, most, same_x, same_y) =
+    part-between m s a.x b.x p.x some least most same_x
+
+pub between-y : (p a b : Point) → OnSegment p a b → Between p.y a.y b.y
+between-y p a b (m, s, some, least, most, same_x, same_y) =
+    part-between m s a.y b.y p.y some least most same_y
+
+-- ---- A point on the line and between the ends is on the segment
+
+commuted : (a b : ℤ) → a *ℤ b ≡ b *ℤ a
+commuted a b = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+flipped : (a b c d : ℤ) → (a -ℤ b) *ℤ (c -ℤ d) ≡ (d -ℤ c) *ℤ (b -ℤ a)
+flipped a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+rise : (a b p : Point) → (b.x -ℤ a.x) *ℤ (p.y -ℤ a.y) ≡ (p.x -ℤ a.x) *ℤ (b.y -ℤ a.y) +ℤ cross a b p
+rise a b p = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+fall : (a b p : Point) → (a.x -ℤ b.x) *ℤ (p.y -ℤ a.y) ≡ (a.x -ℤ p.x) *ℤ (b.y -ℤ a.y) -ℤ cross a b p
+fall a b p = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+none-added : (n zero : ℤ) → zero ≡ pos 0 → n +ℤ zero ≡ n
+none-added n zero none = omega (integers, none)
+
+none-taken : (n zero : ℤ) → zero ≡ pos 0 → n -ℤ zero ≡ n
+none-taken n zero none = omega (integers, none)
+
+pub along-x :
+    (p a b : Point) → cross a b p ≡ pos 0 → a.x ≢ b.x → Between p.x a.x b.x → OnSegment p a b
+along-x p a b flat apart (inl (after, before)) = (b.x -ℤ a.x, p.x -ℤ a.x,
+    grind only (integers, apart, after, before), omega only (integers, after),
+    omega only (integers, before), commuted (b.x -ℤ a.x) (p.x -ℤ a.x),
+    rise a b p ∙ none-added _ _ flat)
+along-x p a b flat apart (inr (after, before)) = (a.x -ℤ b.x, a.x -ℤ p.x,
+    grind only (integers, apart, after, before), omega only (integers, before),
+    omega only (integers, after), flipped a.x b.x p.x a.x, fall a b p ∙ none-taken _ _ flat)
+
+abbrev turned : Point → Point
+turned p = record { x = p.y; y = p.x }
+
+turned-cross : (a b c : Point) → cross (turned a) (turned b) (turned c) ≡ neg_ℤ (cross a b c)
+turned-cross a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub along-y :
+    (p a b : Point) → cross a b p ≡ pos 0 → a.y ≢ b.y → Between p.y a.y b.y → OnSegment p a b
+along-y p a b flat apart between =
+    let (m, s, some, least, most, same_y, same_x) =
+      along-x (turned p) (turned a) (turned b) (turned-cross a b p ∙ ap neg_ℤ flat) apart between in
+    (m, s, some, least, most, same_x, same_y)
+
+pub same_or_not : (a b : ℤ) → (a ≡ b) ⊎ (a ≢ b)
+same_or_not a b = grind only integers
+
+pub at-start : (p a b : Point) → p.x ≡ a.x → p.y ≡ a.y → OnSegment p a b
+at-start p a b same_x same_y = (pos 1, pos 0, omega only integers, omega only integers,
+    omega only integers, omega only (integers, same_x), omega only (integers, same_y))
+
+pub on-segment : (p a b : Point)
+    → cross a b p ≡ pos 0
+    → Between p.x a.x b.x
+    → Between p.y a.y b.y
+    → OnSegment p a b
+on-segment p a b flat in_x in_y = elim (same_or_not a.x b.x) [
+  | inr apart ↦ along-x p a b flat apart in_x
+  | inl same ↦ elim (same_or_not a.y b.y) [
+    | inr apart ↦ along-y p a b flat apart in_y
+    | inl alike_y ↦
+        at-start p a b (grind only (integers, same, in_x)) (grind only (integers, alike_y, in_y))
+  ]
+]

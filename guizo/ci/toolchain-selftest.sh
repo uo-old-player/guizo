@@ -26,17 +26,73 @@ name=guizo-x86_64-linux
 home=$work/made/$name
 mkdir -p "$home/bin" "$home/toolchain/root" "$home/toolchain/steps" "$home/examples" "$work/bin" "$work/user"
 cp "$kit/guizo" "$home/bin/guizo"
-# This one stands for the command that runs the tests of a program. It reads the answer in the source.
+# This one stands for the command that runs the tests of a program, lays it out and writes its pages. It reads the
+# answer in the source, and knows one line that is not laid out.
 cat > "$home/bin/cargo-guizo" << 'EOF'
 import pathlib, sys
 home = pathlib.Path(__file__).resolve().parents[1]
 wrong = (home / "wrong").read_text().strip() if (home / "wrong").exists() else ""
-right = "== 750" in pathlib.Path("src/main.rt").read_text()
+source = pathlib.Path("src/main.rt")
+if sys.argv[1] == "fmt":
+    before = source.read_text()
+    after = before.replace("      paid-price", "    paid - price")
+    if "--check" in sys.argv:
+        sys.exit(int(before != after and wrong != "sees-no-layout"))
+    if wrong != "lays-nothing-out":
+        source.write_text(after)
+    sys.exit(0)
+if sys.argv[1] == "doc":
+    if wrong != "writes-no-page":
+        page = pathlib.Path("target/doc/index.html")
+        page.parent.mkdir(parents=True)
+        page.write_text("".join(line for line in source.read_text().splitlines(True) if line.startswith("//")))
+    sys.exit(0)
+if sys.argv[1] in ("show", "map"):
+    print("nothing" if wrong == "names-nothing" else next(line for line in source.read_text().splitlines() if line.startswith("fn change")))
+    sys.exit(0)
+right = "== 750" in source.read_text()
 passes = {"passes-no-test": False, "passes-each-test": True}.get(wrong, right)
 print(f"test result: {'ok' if passes else 'FAILED'}. {int(passes)} passed; {int(not passes)} failed")
 sys.exit(0 if passes else 101)
 EOF
+# This one stands for the language server. It finds the line that is no number, and shows a function on hover.
+cat > "$home/bin/guizo-lsp" << 'EOF'
+#!/usr/bin/env python3
+import json, pathlib, sys
+home = pathlib.Path(__file__).resolve().parents[1]
+wrong = (home / "wrong").read_text().strip() if (home / "wrong").exists() else ""
+text, read, write = "", sys.stdin.buffer, sys.stdout.buffer
+
+def send(**message):
+    body = json.dumps({"jsonrpc": "2.0", **message}).encode()
+    write.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    write.flush()
+
+while header := read.readline():
+    read.readline()
+    message = json.loads(read.read(int(header.split(b":")[1])))
+    method, params = message["method"], message.get("params")
+    if method == "initialize":
+        if wrong == "serves-nothing":
+            sys.exit(1)
+        send(id=message["id"], result={"capabilities": {"hoverProvider": True}})
+    elif method == "textDocument/didOpen":
+        document = params["textDocument"]
+        text = document["text"]
+        line = 0 if wrong == "names-another-line" else text.splitlines().index("    true")
+        spot = {"line": line, "character": 4}
+        send(method="textDocument/publishDiagnostics", params={"uri": document["uri"], "diagnostics": [{"range": {"start": spot, "end": spot}, "message": "no number"}]})
+    elif method == "textDocument/hover":
+        shown = text.splitlines()[params["position"]["line"]]
+        send(id=message["id"], result=None if wrong == "shows-nothing" else {"contents": shown})
+    elif method == "shutdown":
+        send(id=message["id"], result=None)
+    elif method == "exit":
+        sys.exit(0)
+EOF
+chmod 755 "$home/bin/guizo-lsp"
 cp "$kit/README.md" "$home/README.md"
+python3 "$kit/guide.py" "$home/guide"
 cp -r "$example" "$home/examples/installments"
 cp -r "$kit/new" "$home/new"
 echo 'fn main() { println!("hello"); }' > "$home/examples/hello.rt"
@@ -157,6 +213,8 @@ $reason" ;;
     [ "$wrong" != gives-no-verdict ] || refuse 1 'error: there is no verdict'
     [ "$wrong" != writes-no-program ] || exit 0
     make_program "${output%.verdict}.rtb"
+    # A verdict that rests on an axiom leaves the list of them beside the program.
+    case " $* " in *" --axiom "*) echo 'axioms Prim.Axiom.lem' > "$output.axioms" ;; esac
     ;;
 esac
 EOF
@@ -177,6 +235,7 @@ tar -C "$work/recorded" -czf "$work/recorded.tar.gz" checked
   echo "version: v9.9.9"
   for folder in rattle antt x86-model; do echo "git_object_of_$folder: $(git -C "$work/checkout" rev-parse "HEAD:$folder")"; done
   echo "recorded_proofs_sha256: $(sha256sum "$work/recorded.tar.gz" | cut -d ' ' -f 1)"
+  echo "compiler_sha256: $(sha256sum "$home/bin/rattle" | cut -d ' ' -f 1)"
 } > "$home/BUILD-INFO"
 echo 0123456 > "$home/COMMIT"
 
@@ -205,6 +264,34 @@ calls() {
   if [ "$said" = "$1" ]; then ok "$2"; else bad "$2: the compiler was called with: $said"; fi
 }
 
+# guided TEXT WHAT WORD...: `guizo guide` with the words must print the text, and end well.
+guided() {
+  local text=$1 what=$2 status=0
+  shift 2
+  "$home/bin/guizo" guide "$@" > "$work/out" 2> "$work/log" || status=$?
+  if [ "$status" = 0 ] && grep -qF -- "$text" "$work/out"; then ok "$what"; else bad "$what: \`guizo guide $*\` ended with $status"; fi
+}
+
+guided '  reference       ' 'the manual lists its pages'
+guided '# Glossary' 'the manual prints a page' glossary
+guided '# requires' 'the manual prints a part of a page' glossary requires
+if grep -q '# ensures\|^# ' "$work/out"; then bad 'the manual printed more than the part'; else ok 'and no other part'; fi
+guided 'guizo guide by-hand "Where the lemmas are"' 'the manual says where a heading with the words is' lemma
+guided 'Lines with "separation logic"' 'the manual looks for words in the text' separation logic
+guided '`guizo guide by-hand`' 'a link to another page is the command that prints it' reference
+if grep -E '\]\((\.\./|[A-Z_]+\.md)' "$home"/guide/*.md > "$work/links"; then
+  cat "$work/links" >&2
+  bad 'a page of the manual has a link to a file that the archive does not have'
+else
+  ok 'no page of the manual has a link to a file that the archive does not have'
+fi
+ask nothing 2 'no page has "zzz"' guide zzz
+ask nothing 2 'no heading of glossary has "zzz"' guide glossary zzz
+ask nothing 2 'has no option --fast' guide --fast
+mv "$home/guide" "$home/no-guide"
+ask nothing 2 'has no manual' guide
+mv "$home/no-guide" "$home/guide"
+
 hello=$home/examples/hello.rt split=$home/examples/installments
 ask nothing 2 'usage: guizo prove'
 ask nothing 2 'there is no command nothing' nothing
@@ -226,6 +313,43 @@ theorem --axiom Prim.Axiom.lem --crate-name installments --output CACHE/installm
 verdict --axiom Prim.Axiom.lem -O3 --crate-name installments --output CACHE/installments.verdict --threads 3 --bodies CACHE/installments.rtb CACHE/installments.theorem" "a proof has its three steps, with the files and the options of the program"
 program=$(cat "$work/out")
 if [ -x "$program" ]; then ok "a proved program is there"; else bad "a proved program is not there"; fi
+
+# The list of the axioms of a proved program goes where the program goes, and an old one does not stay.
+ask nothing 0 'installments is proved' prove --axiom Prim.Axiom.lem -o "$work/out-program" "$split"
+if grep -qsF Prim.Axiom.lem "$work/out-program.axioms"; then ok "the program of -o has the list of its axioms"; else bad "the program of -o has no list of its axioms"; fi
+if grep -qsF Prim.Axiom.lem "$program.axioms"; then ok "the program of the cache has the list of its axioms"; else bad "the program of the cache has no list of its axioms"; fi
+ask refuses-everything 1 'is refused' prove -o "$work/out-program" "$split"
+if [ -x "$work/out-program" ] && [ -f "$work/out-program.axioms" ]; then ok "a refused proof leaves the program of -o and its list"; else bad "a refused proof changed the program of -o"; fi
+ask nothing 0 'installments is proved' prove -o "$work/out-program" "$split"
+if [ -e "$work/out-program.axioms" ]; then bad "the list of the axioms of an earlier program stays"; else ok "a program with no axiom has no list"; fi
+echo old > "$work/out-program.axioms"
+ask nothing 0 'none of its proofs was checked' build -o "$work/out-program" "$split"
+if [ -e "$work/out-program.axioms" ]; then bad "an unproved program has the list of a proved one"; else ok "an unproved program has no list of axioms"; fi
+
+# -o never writes over a source, and what it writes can run.
+cp "$hello" "$work/hello.rt"
+cp "$work/hello.rt" "$work/hello.before"
+ask nothing 2 'is a source' build -o "$work/hello.rt" "$work/hello.rt"
+ln "$work/hello.rt" "$work/hello-link"
+ask nothing 2 'is a source' prove -o "$work/hello-link" "$work/hello.rt"
+cp -r "$split" "$work/installments"
+ask nothing 2 'is a source' build -o "$work/installments/proofs/Lib.antt" "$work/installments"
+if cmp -s "$work/hello.rt" "$work/hello.before" && cmp -s "$split/proofs/Lib.antt" "$work/installments/proofs/Lib.antt"; then ok "the sources stay"; else bad "-o wrote over a source"; fi
+: > "$work/reserved"
+chmod 600 "$work/reserved"
+ask nothing 0 'none of its proofs was checked' build -o "$work/reserved" "$hello"
+if [ -x "$work/reserved" ] && [ "$("$work/reserved")" = hello ]; then ok "a program over an empty file can run"; else bad "a program over an empty file can't run"; fi
+# /dev/shm has files like any other: what was there goes, and the new program has its list.
+if [ -d /dev/shm ] && [ -w /dev/shm ]; then
+  shared=$(mktemp -d /dev/shm/guizo-selftest.XXXXXX)
+  trap 'rm -rf "${shared:?}" "${work:?}"' EXIT
+  : > "$shared/program"
+  chmod 600 "$shared/program"
+  ask nothing 0 'installments is proved' prove --axiom Prim.Axiom.lem -o "$shared/program" "$split"
+  if [ -x "$shared/program" ] && [ -f "$shared/program.axioms" ]; then ok "a program in /dev/shm can run and has its list"; else bad "a program in /dev/shm can't run, or has no list"; fi
+fi
+ask nothing 0 'none of its proofs was checked' build -o /dev/null "$hello"
+if [ -n "$(find "$work" -name '.guizo.*')" ]; then bad "a folder of -o stays"; else ok "no folder of -o stays"; fi
 
 ask does-not-compile 1 'installments does not compile' prove "$split"
 if [ -e "$program" ]; then bad "the program of an earlier proof stays when the source is refused"; else ok "the program of an earlier proof goes when the source is refused"; fi
@@ -265,6 +389,8 @@ ask nothing 2 '`guizo check` writes no program' check -o "$work/program" "$split
 ask nothing 2 'takes the folder to make' new
 ask nothing 0 "Try: guizo run --proved $work/own/change" new "$work/own/change"
 if diff -r "$kit/new" "$work/own/change"; then ok "a new program is the one of the toolchain"; else bad "a new program is not the one of the toolchain"; fi
+ask nothing 2 'a crate of the library is called std: give the folder another name' new "$work/own/std"
+if [ -e "$work/own/std" ]; then bad "\`guizo new\` made a folder that it refused"; else ok "a name that is refused leaves no folder"; fi
 echo mine > "$work/own/change/src/main.rt"
 ask nothing 2 'there is something at' new "$work/own/change"
 if [ "$(cat "$work/own/change/src/main.rt")" = mine ]; then ok "a program that is there stays"; else bad "\`guizo new\` wrote over a program"; fi
@@ -309,7 +435,7 @@ download() {
   local asked
   rm -f "$work/asked"
   PATH=$work/$1:$work/tools ask nothing "$2" "$3" bazel "$work/checkout"
-  asked=$(grep -cxF https://github.com/cfigueiroa/guizo/releases/download/v9.9.9/guizo-recorded-proofs.tar.gz "$work/asked" 2> /dev/null || true)
+  asked=$(grep -cxF https://github.com/guizo-project/guizo/releases/download/v9.9.9/guizo-recorded-proofs.tar.gz "$work/asked" 2> /dev/null || true)
   if [ "${asked:-0}" = "$4" ]; then ok "the recorded proofs were asked for $4 times"; else bad "the recorded proofs must be asked for $4 times, and it was ${asked:-0}"; fi
   if [ -e "$kept.new" ]; then bad "a download that was not finished stays"; else ok "no download stays unfinished"; fi
 }
@@ -379,6 +505,16 @@ tried passes-no-test 'the test of the new program did not pass'
 tried passes-each-test 'a test that asks for the wrong change must not pass'
 tried starts-nothing "must print 'from the child"
 tried proves-a-command '/starts.rt must end with a refusal'
+tried sees-no-layout 'guizo fmt --check must end with 1'
+tried lays-nothing-out 'guizo fmt did not lay the file out again'
+tried writes-no-page 'guizo doc wrote no page'
+tried names-nothing 'guizo map did not print the function of the program'
+mv "$home/guide" "$home/no-guide"
+tried nothing 'guizo guide printed no manual'
+mv "$home/no-guide" "$home/guide"
+tried serves-nothing 'guizo lsp did not answer as an editor needs'
+tried names-another-line 'guizo lsp did not answer as an editor needs'
+tried shows-nothing 'guizo lsp did not answer as an editor needs'
 
 # with_page WHAT SCRIPT TEXT: the page after that change by sed has commands that do not work, so try.sh
 # must fail and say the text.
@@ -401,7 +537,7 @@ with_page 'another name for the new program' 's/^guizo new change$/guizo new cha
 echo nothing > "$home/wrong"
 tar -C "$work/made" -czf "$work/$name.tar.gz" "$name"
 sum=$(sha256sum "$work/$name.tar.gz" | cut -d ' ' -f 1)
-sed "s/@VERSION@/v9.9.9/; s/@SHA256_ZST@/$(printf '%064d' 0)/; s/@SHA256_GZ@/$sum/; s#/proc/cpuinfo#$work/cpuinfo#g" "$kit/install.sh" > "$work/install.sh"
+sed "s/@VERSION@/v9.9.9/; s|@REPOSITORY@|guizo-project/guizo|; s/@SHA256_ZST@/$(printf '%064d' 0)/; s/@SHA256_GZ@/$sum/; s#/proc/cpuinfo#$work/cpuinfo#g" "$kit/install.sh" > "$work/install.sh"
 
 # The machine that the script sees, and what it downloads with.
 cat > "$work/bin/uname" << 'EOF'
@@ -440,6 +576,8 @@ for missing in avx2 movbe; do
 done
 echo "flags : fpu abm avx avx2 bmi1 bmi2 f16c fma movbe sse4_2" > "$work/cpuinfo"
 export GUIZO_ARCHIVE=$work/$name.tar.gz
+GUIZO_ARCHIVE=$work/none.tar.gz install 1 "guizo: $work/none.tar.gz is not a file. Nothing was installed."
+if grep -q sha256 "$work/log"; then bad "the sum of an archive that is not there was taken"; else ok "no sum is taken of an archive that is not there"; fi
 GUIZO_SHA256=$(printf '%064d' 1) install 1 'Nothing was installed.'
 if [ -e "$work/home" ]; then bad "an archive with another sum was installed"; else ok "an archive with another sum is not installed"; fi
 install 0 "Guizo is in $work/home."
@@ -464,6 +602,24 @@ tar -C "$work/made" -czf "$work/broken.tar.gz" "$name"
 GUIZO_ARCHIVE=$work/broken.tar.gz GUIZO_SHA256=$(sha256sum "$work/broken.tar.gz" | cut -d ' ' -f 1) install 1 'the compiler does not run on this machine'
 if [ "$("$work/home/bin/guizo" run "$work/home/examples/hello.rt" 2> /dev/null)" = hello ]; then ok "a compiler that does not run leaves the earlier installation as it was"; else bad "a compiler that does not run took the earlier installation with it"; fi
 
+# The second move of the change fails, or the script is stopped between the two: the earlier one comes back.
+echo mine > "$work/home/mine"
+for stop in 'exit 1' 'kill -TERM $PPID; exit 1' 'kill -HUP $PPID; exit 1'; do
+  printf '#!/bin/sh\ncase $1 in */new/*) %s ;; esac\nexec %s "$@"\n' "$stop" "$(command -v mv)" > "$work/bin/mv"
+  chmod +x "$work/bin/mv"
+  GUIZO_ARCHIVE=$work/$name.tar.gz install 1 'The sha256 is'
+  if [ "$(cat "$work/home/mine" 2> /dev/null)" = mine ]; then ok "the earlier installation is there after: $stop"; else bad "the earlier installation is gone after: $stop"; fi
+done
+rm "$work/bin/mv"
+
+for folder in empty-info no-compiler; do
+  rm -rf "${work:?}/home"
+  mkdir -p "$work/home/bin"
+  echo "of someone" > "$work/home/file"
+  if [ "$folder" = empty-info ]; then : > "$work/home/BUILD-INFO"; else echo "compiler_sha256: 0" > "$work/home/BUILD-INFO"; fi
+  install 1 'has files and is no installation of Guizo'
+  if [ "$(cat "$work/home/file" 2> /dev/null)" = "of someone" ]; then ok "the files of someone else stay: $folder"; else bad "the files of someone else are gone: $folder"; fi
+done
 rm -rf "${work:?}/home"
 mkdir "$work/home"
 echo "of someone" > "$work/home/file"
@@ -474,7 +630,7 @@ rm -rf "${work:?}/home"
 unset GUIZO_ARCHIVE
 install 1 "it has to be $(printf '%064d' 0)"
 GUIZO_SHA256=$sum install 0 "Guizo is in $work/home."
-if [ "$(cat "$work/address")" = "https://github.com/cfigueiroa/guizo/releases/download/v9.9.9/$name.tar.zst" ]; then
+if [ "$(cat "$work/address")" = "https://github.com/guizo-project/guizo/releases/download/v9.9.9/$name.tar.zst" ]; then
   ok "the archive is asked for by its version"
 else
   bad "the archive was asked for at $(cat "$work/address")"

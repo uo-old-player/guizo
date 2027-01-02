@@ -573,7 +573,7 @@ class ProofStatusTests(unittest.TestCase):
                         f"[package]\n{setting}\n", encoding="utf-8")
                     code, out, err = run_cargo_guizo("proof-status", "--json")
                     self.assertEqual(code, 0, err)
-                    self.assertIs(json.loads(out)[0]["proved"], False)
+                    self.assertIs(json.loads(out)[0]["declared_proved"], False)
 
     def test_proof_status_json_output(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -586,7 +586,14 @@ class ProofStatusTests(unittest.TestCase):
             self.assertEqual(code, 0, out)
             rows = json.loads(out)
             self.assertEqual(rows[0]["package"], "demo")
-            self.assertTrue(rows[0]["proved"])
+            # A field of the manifest is what the package says, and no verdict.
+            self.assertTrue(rows[0]["declared_proved"])
+            self.assertIs(rows[0]["checked_here"], False)
+            self.assertNotIn("proved", rows[0])
+            with _cwd(root):
+                code, out, err = run_cargo_guizo("proof-status")
+            self.assertEqual(out.split(), ["demo", "declared", "proved", "(checked:", "2026-12-19)"])
+            self.assertIn("Nothing was checked here", err)
 
     def test_proof_status_json_output_takes_a_toml_date(self):
         # TOML has dates and times, and a receipt may hold them, even in a list:
@@ -619,7 +626,7 @@ class ProofStatusTests(unittest.TestCase):
                     cargo_guizo.main()
             finally:
                 cargo_guizo.sys.argv = old_argv
-            self.assertEqual(raw.getvalue().decode("cp1252").split(), ["demo", "proved"])
+            self.assertEqual(raw.getvalue().decode("cp1252").split(), ["demo", "declared", "proved"])
 
 
 if __name__ == "__main__":

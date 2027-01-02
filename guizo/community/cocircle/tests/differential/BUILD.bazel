@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Reads and prints numbers for `run.py`. Python checks the printed answers.
+rattle_binary(
+    name = "answers",
+    deps = [
+        "//:cocircle",
+        "@rattle//library/std",
+    ],
+)

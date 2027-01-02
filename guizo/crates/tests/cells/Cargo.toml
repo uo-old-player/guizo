@@ -1,0 +1,12 @@
+[package]
+name = "cells"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+filetime = "=0.2.29"
+libc = "=0.2.191"
+once_cell = "=1.21.4"
+regex = "=1.13.1"

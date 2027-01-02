@@ -1,0 +1,24 @@
+diff --git a/antt/crates/antt-values/src/globals/load.rs b/antt/crates/antt-values/src/globals/load.rs
+index 89e2191ba..0f6816d14 100644
+--- a/antt/crates/antt-values/src/globals/load.rs
++++ b/antt/crates/antt-values/src/globals/load.rs
+@@ -193,10 +193,6 @@ impl Nodes {
+                 }
+                 LIT => {
+                     let (of, payload) = (extension(r.bytes()?).ok_or(CUT)?, r.bytes()?);
+-                    // (refused here: `build` has no way to; the judge refuses it at a root)
+-                    if of == Extension::Char {
+-                        one_char(payload).ok_or(CUT)?;
+-                    }
+                     (it.id, it.k, it.n) = (of as u32, narrow(bytes.len()), narrow(payload.len()));
+                     bytes.extend(payload);
+                     named.push(i);
+@@ -603,7 +599,7 @@ fn literal(b: &mut Builder, x: Extension, payload: &[u8]) -> Option<Tm> {
+             let digits = Vec::from_iter(payload.chunks(4).map(|c| digit(c) as u32));
+             b.mk(Node::Big(&digits))
+         }
+-        Extension::Char => b.mk(Node::Char(one_char(payload)?)),
++        Extension::Char => b.mk(Node::Char(str::from_utf8(payload).ok()?.chars().next()?)),
+         Extension::String => {
+             let s = b.name(payload);
+             b.mk(Node::Str(s))

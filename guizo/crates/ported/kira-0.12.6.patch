@@ -1,0 +1,431 @@
+kira 0.12.6, MIT OR Apache-2.0, https://github.com/tesselode/kira
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/clock/handle.rs
++++ b/src/clock/handle.rs
+@@ -41,7 +41,7 @@
+ 
+ 	handle_param_setters! {
+ 		/// Sets the speed of the clock.
+-		speed: ClockSpeed,
++		speed = set_speed: ClockSpeed,
+ 	}
+ 
+ 	/// Starts or resumes the clock.
+--- a/src/clock.rs
++++ b/src/clock.rs
+@@ -273,7 +273,7 @@
+ 	}
+ 
+ 	pub(crate) fn on_start_processing(&mut self) {
+-		read_commands_into_parameters!(self, speed);
++		read_commands_into_parameters!(self, speed = set_speed);
+ 		if let Some(ticking) = self.command_readers.set_ticking.read() {
+ 			self.set_ticking(ticking);
+ 		}
+--- a/src/command.rs
++++ b/src/command.rs
+@@ -138,41 +138,35 @@
+ 
+ 		#[must_use]
+ 		pub(crate) fn command_writers_and_readers() -> (CommandWriters, CommandReaders) {
+-			$crate::pastey::paste! {
+-				$(let ([<$field_name _writer>], [<$field_name _reader>]) = $crate::command::command_writer_and_reader();)*
+-				let command_writers = CommandWriters {
+-					$($field_name: [<$field_name _writer>]),*
+-				};
+-				let command_readers = CommandReaders {
+-					$($field_name: [<$field_name _reader>]),*
+-				};
+-				(command_writers, command_readers)
+-			}
++			$(let $field_name = $crate::command::command_writer_and_reader();)*
++			let command_writers = CommandWriters {
++				$($field_name: $field_name.0),*
++			};
++			let command_readers = CommandReaders {
++				$($field_name: $field_name.1),*
++			};
++			(command_writers, command_readers)
+ 		}
+ 	};
+ }
+ 
+ macro_rules! read_commands_into_parameters {
+-	($self:ident, $($parameter_name:ident),*$(,)?) => {
+-		$crate::pastey::paste! {
+-			$($self.$parameter_name.read_command(&mut $self.command_readers.[<set_ $parameter_name>]);)*
+-		}
++	($self:ident, $($parameter_name:ident = $setter:ident),*$(,)?) => {
++		$($self.$parameter_name.read_command(&mut $self.command_readers.$setter);)*
+ 	};
+ }
+ 
+ macro_rules! handle_param_setters {
+-	($($(#[$m:meta])* $name:ident: $type:ty),*$(,)?) => {
+-		$crate::pastey::paste! {
+-			$(
+-				$(#[$m])*
+-				pub fn [<set_ $name>](&mut self, $name: impl Into<$crate::Value<$type>>, tween: $crate::tween::Tween) {
+-					self.command_writers.[<set_ $name>].write($crate::command::ValueChangeCommand {
+-						target: $name.into(),
+-						tween,
+-					})
+-				}
+-			)*
+-		}
++	($($(#[$m:meta])* $name:ident = $setter:ident: $type:ty),*$(,)?) => {
++		$(
++			$(#[$m])*
++			pub fn $setter(&mut self, $name: impl Into<$crate::Value<$type>>, tween: $crate::tween::Tween) {
++				self.command_writers.$setter.write($crate::command::ValueChangeCommand {
++					target: $name.into(),
++					tween,
++				})
++			}
++		)*
+ 	};
+ }
+ 
+--- a/src/effect/compressor/handle.rs
++++ b/src/effect/compressor/handle.rs
+@@ -13,32 +13,32 @@
+ impl CompressorHandle {
+ 	handle_param_setters! {
+ 		/// Sets the volume above which volume will start to be decreased (in decibels).
+-		threshold: f64,
++		threshold = set_threshold: f64,
+ 
+ 		/// Sets how much the signal will be compressed.
+ 		///
+ 		/// A ratio of `2.0` (or 2 to 1) means an increase of 3dB will
+ 		/// become an increase of 1.5dB. Ratios between `0.0` and `1.0`
+ 		/// will actually expand the audio.
+-		ratio: f64,
++		ratio = set_ratio: f64,
+ 
+ 		/// Sets how much time it takes for the volume attenuation to ramp up once
+ 		/// the input volume exceeds the threshold.
+-		attack_duration: Duration,
++		attack_duration = set_attack_duration: Duration,
+ 
+ 		/// Sets how much time it takes for the volume attenuation to relax once
+ 		/// the input volume dips below the threshold.
+-		release_duration: Duration,
++		release_duration = set_release_duration: Duration,
+ 
+ 		/// Sets the amount to change the volume after processing (in dB).
+ 		///
+ 		/// This can be used to compensate for the decrease in volume resulting
+ 		/// from compression. This is only applied to the wet signal, nto the
+ 		/// dry signal.
+-		makeup_gain: Decibels,
++		makeup_gain = set_makeup_gain: Decibels,
+ 
+ 		/// Sets how much dry (unprocessed) signal should be blended
+ 		/// with the wet (processed) signal.
+-		mix: Mix,
++		mix = set_mix: Mix,
+ 	}
+ }
+--- a/src/effect/compressor.rs
++++ b/src/effect/compressor.rs
+@@ -58,15 +58,7 @@
+ 
+ impl Effect for Compressor {
+ 	fn on_start_processing(&mut self) {
+-		read_commands_into_parameters!(
+-			self,
+-			threshold,
+-			ratio,
+-			attack_duration,
+-			release_duration,
+-			makeup_gain,
+-			mix,
+-		);
++		read_commands_into_parameters!(self, threshold = set_threshold, ratio = set_ratio, attack_duration = set_attack_duration, release_duration = set_release_duration, makeup_gain = set_makeup_gain, mix = set_mix);
+ 	}
+ 
+ 	fn process(&mut self, input: &mut [Frame], dt: f64, info: &Info) {
+--- a/src/effect/delay/handle.rs
++++ b/src/effect/delay/handle.rs
+@@ -11,10 +11,10 @@
+ impl DelayHandle {
+ 	handle_param_setters! {
+ 		/// Sets the amount of feedback.
+-		feedback: Decibels,
++		feedback = set_feedback: Decibels,
+ 
+ 		/// Sets how much dry (unprocessed) signal should be blended
+ 		/// with the wet (processed) signal.
+-		mix: Mix,
++		mix = set_mix: Mix,
+ 	}
+ }
+--- a/src/effect/delay.rs
++++ b/src/effect/delay.rs
+@@ -63,7 +63,7 @@
+ 	}
+ 
+ 	fn on_start_processing(&mut self) {
+-		read_commands_into_parameters!(self, feedback, mix);
++		read_commands_into_parameters!(self, feedback = set_feedback, mix = set_mix);
+ 		for effect in &mut self.feedback_effects {
+ 			effect.on_start_processing();
+ 		}
+--- a/src/effect/distortion/handle.rs
++++ b/src/effect/distortion/handle.rs
+@@ -16,10 +16,10 @@
+ 
+ 	handle_param_setters! {
+ 		/// Sets how much distortion should be applied.
+-		drive: Decibels,
++		drive = set_drive: Decibels,
+ 
+ 		/// Sets how much dry (unprocessed) signal should be blended
+ 		/// with the wet (processed) signal.
+-		mix: Mix,
++		mix = set_mix: Mix,
+ 	}
+ }
+--- a/src/effect/distortion.rs
++++ b/src/effect/distortion.rs
+@@ -46,7 +46,7 @@
+ 		if let Some(kind) = self.command_readers.set_kind.read() {
+ 			self.kind = kind;
+ 		}
+-		read_commands_into_parameters!(self, drive, mix);
++		read_commands_into_parameters!(self, drive = set_drive, mix = set_mix);
+ 	}
+ 
+ 	fn process(&mut self, input: &mut [Frame], dt: f64, info: &Info) {
+--- a/src/effect/eq_filter/handle.rs
++++ b/src/effect/eq_filter/handle.rs
+@@ -17,15 +17,15 @@
+ 	handle_param_setters! {
+ 		/// Sets the "center" or "corner" of the frequency range to adjust in Hz
+ 		/// (for bell or shelf curves, respectively).
+-		frequency: f64,
++		frequency = set_frequency: f64,
+ 
+ 		/// Sets the volume adjustment for frequencies in the specified range (in decibels).
+-		gain: Decibels,
++		gain = set_gain: Decibels,
+ 
+ 		/// Sets the width of the frequency range to adjust.
+ 		///
+ 		/// A higher Q value results in a narrower range of frequencies being adjusted.
+ 		/// The value should be greater than `0.0`.
+-		q: f64,
++		q = set_q: f64,
+ 	}
+ }
+--- a/src/effect/eq_filter.rs
++++ b/src/effect/eq_filter.rs
+@@ -52,7 +52,7 @@
+ 		if let Some(kind) = self.command_readers.set_kind.read() {
+ 			self.kind = kind;
+ 		}
+-		read_commands_into_parameters!(self, frequency, gain, q);
++		read_commands_into_parameters!(self, frequency = set_frequency, gain = set_gain, q = set_q);
+ 	}
+ 
+ 	fn process(&mut self, input: &mut [Frame], dt: f64, info: &Info) {
+--- a/src/effect/filter/handle.rs
++++ b/src/effect/filter/handle.rs
+@@ -16,13 +16,13 @@
+ 
+ 	handle_param_setters! {
+ 		/// Sets the cutoff frequency of the filter (in hertz).
+-		cutoff: f64,
++		cutoff = set_cutoff: f64,
+ 
+ 		/// Sets the resonance of the filter.
+-		resonance: f64,
++		resonance = set_resonance: f64,
+ 
+ 		/// Sets how much dry (unprocessed) signal should be blended
+ 		/// with the wet (processed) signal.
+-		mix: Mix,
++		mix = set_mix: Mix,
+ 	}
+ }
+--- a/src/effect/filter.rs
++++ b/src/effect/filter.rs
+@@ -65,7 +65,7 @@
+ 		if let Some(mode) = self.command_readers.set_mode.read() {
+ 			self.mode = mode;
+ 		}
+-		read_commands_into_parameters!(self, cutoff, resonance, mix);
++		read_commands_into_parameters!(self, cutoff = set_cutoff, resonance = set_resonance, mix = set_mix);
+ 	}
+ 
+ 	fn process(&mut self, input: &mut [Frame], dt: f64, info: &Info) {
+--- a/src/effect/panning_control/handle.rs
++++ b/src/effect/panning_control/handle.rs
+@@ -11,6 +11,6 @@
+ impl PanningControlHandle {
+ 	handle_param_setters! {
+ 		/// Sets the panning adjustment to apply to input audio.
+-		panning: Panning,
++		panning = set_panning: Panning,
+ 	}
+ }
+--- a/src/effect/panning_control.rs
++++ b/src/effect/panning_control.rs
+@@ -33,7 +33,7 @@
+ 
+ impl Effect for PanningControl {
+ 	fn on_start_processing(&mut self) {
+-		read_commands_into_parameters!(self, panning);
++		read_commands_into_parameters!(self, panning = set_panning);
+ 	}
+ 
+ 	fn process(&mut self, input: &mut [Frame], dt: f64, info: &Info) {
+--- a/src/effect/reverb/handle.rs
++++ b/src/effect/reverb/handle.rs
+@@ -13,17 +13,17 @@
+ 		/// Sets how much the room reverberates. A higher value will
+ 		/// result in a bigger sounding room. 1.0 gives an infinitely
+ 		/// reverberating room.
+-		feedback: f64,
++		feedback = set_feedback: f64,
+ 
+ 		/// Sets how quickly high frequencies disappear from the reverberation.
+-		damping: f64,
++		damping = set_damping: f64,
+ 
+ 		/// Sets the stereo width of the reverb effect (0.0 being fully mono,
+ 		/// 1.0 being fully stereo).
+-		stereo_width: f64,
++		stereo_width = set_stereo_width: f64,
+ 
+ 		/// Sets how much dry (unprocessed) signal should be blended
+ 		/// with the wet (processed) signal.
+-		mix: Mix,
++		mix = set_mix: Mix,
+ 	}
+ }
+--- a/src/effect/reverb.rs
++++ b/src/effect/reverb.rs
+@@ -134,7 +134,7 @@
+ 	}
+ 
+ 	fn on_start_processing(&mut self) {
+-		read_commands_into_parameters!(self, feedback, damping, stereo_width, mix);
++		read_commands_into_parameters!(self, feedback = set_feedback, damping = set_damping, stereo_width = set_stereo_width, mix = set_mix);
+ 	}
+ 
+ 	fn process(&mut self, input: &mut [Frame], dt: f64, info: &Info) {
+--- a/src/effect/volume_control/handle.rs
++++ b/src/effect/volume_control/handle.rs
+@@ -11,6 +11,6 @@
+ impl VolumeControlHandle {
+ 	handle_param_setters! {
+ 		/// Sets the volume adjustment to apply to input audio.
+-		volume: Decibels,
++		volume = set_volume: Decibels,
+ 	}
+ }
+--- a/src/effect/volume_control.rs
++++ b/src/effect/volume_control.rs
+@@ -33,7 +33,7 @@
+ 
+ impl Effect for VolumeControl {
+ 	fn on_start_processing(&mut self) {
+-		read_commands_into_parameters!(self, volume);
++		read_commands_into_parameters!(self, volume = set_volume);
+ 	}
+ 
+ 	fn process(&mut self, input: &mut [Frame], dt: f64, info: &Info) {
+--- a/src/listener.rs
++++ b/src/listener.rs
+@@ -60,7 +60,7 @@
+ 	}
+ 
+ 	pub fn on_start_processing(&mut self) {
+-		read_commands_into_parameters!(self, position, orientation);
++		read_commands_into_parameters!(self, position = set_position, orientation = set_orientation);
+ 	}
+ 
+ 	pub(crate) fn update(&mut self, dt: f64, info: &Info) {
+--- a/src/modulator/lfo/handle.rs
++++ b/src/modulator/lfo/handle.rs
+@@ -26,19 +26,19 @@
+ 
+ 	handle_param_setters! {
+ 		/// Sets how quickly the value oscillates.
+-		frequency: f64,
++		frequency = set_frequency: f64,
+ 
+ 		/// Sets how much the value oscillates.
+ 		///
+ 		/// An amplitude of `2.0` means the modulator will reach a maximum
+ 		/// value of `2.0` and a minimum value of `-2.0`.
+-		amplitude: f64,
++		amplitude = set_amplitude: f64,
+ 
+ 		/// Sets a constant value that the modulator is offset by.
+ 		///
+ 		/// An LFO with an offset of `1.0` and an amplitude of `0.5` will reach
+ 		/// a maximum value of `1.5` and a minimum value of `0.5`.
+-		offset: f64,
++		offset = set_offset: f64,
+ 	}
+ 
+ 	/// Sets the phase of the LFO (in radians).
+--- a/src/modulator/lfo.rs
++++ b/src/modulator/lfo.rs
+@@ -55,7 +55,7 @@
+ 
+ impl Modulator for Lfo {
+ 	fn on_start_processing(&mut self) {
+-		read_commands_into_parameters!(self, frequency, amplitude, offset);
++		read_commands_into_parameters!(self, frequency = set_frequency, amplitude = set_amplitude, offset = set_offset);
+ 		if let Some(waveform) = self.command_readers.set_waveform.read() {
+ 			self.waveform = waveform;
+ 		}
+--- a/src/sound/static_sound/handle.rs
++++ b/src/sound/static_sound/handle.rs
+@@ -62,7 +62,7 @@
+ 		use std::time::Duration;
+ 
+ 		sound.set_volume(-6.0, Tween {
+-			duration: Duration::from_secs(3),
++			duration = set_duration: Duration::from_secs(3),
+ 			..Default::default()
+ 		});
+ 		# Result::<(), Box<dyn std::error::Error>>::Ok(())
+--- a/src/sound/static_sound/sound.rs
++++ b/src/sound/static_sound/sound.rs
+@@ -157,7 +157,7 @@
+ 	}
+ 
+ 	fn read_commands(&mut self) {
+-		read_commands_into_parameters!(self, volume, playback_rate, panning);
++		read_commands_into_parameters!(self, volume = set_volume, playback_rate = set_playback_rate, panning = set_panning);
+ 		if let Some(loop_region) = self.command_readers.set_loop_region.read() {
+ 			self.transport.set_loop_region(
+ 				loop_region,
+--- a/src/sound/streaming/handle.rs
++++ b/src/sound/streaming/handle.rs
+@@ -66,7 +66,7 @@
+ 		use std::time::Duration;
+ 
+ 		sound.set_volume(-6.0, Tween {
+-			duration: Duration::from_secs(3),
++			duration = set_duration: Duration::from_secs(3),
+ 			..Default::default()
+ 		});
+ 		# Result::<(), Box<dyn std::error::Error>>::Ok(())
+--- a/src/sound/streaming/sound.rs
++++ b/src/sound/streaming/sound.rs
+@@ -188,7 +188,7 @@
+ 	}
+ 
+ 	fn read_commands(&mut self) {
+-		read_commands_into_parameters!(self, volume, playback_rate, panning);
++		read_commands_into_parameters!(self, volume = set_volume, playback_rate = set_playback_rate, panning = set_panning);
+ 		if let Some(tween) = self.command_readers.pause.read() {
+ 			self.pause(tween);
+ 		}

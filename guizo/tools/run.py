@@ -9,7 +9,7 @@ from pathlib import Path
 
 if sys.version_info < (3, 11):
     sys.exit("This needs Python 3.11 or later, and this is %d.%d. A machine that has it opens in the browser: "
-             "https://codespaces.new/cfigueiroa/guizo?quickstart=1" % sys.version_info[:2])
+             "https://codespaces.new/guizo-project/guizo?quickstart=1" % sys.version_info[:2])
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 

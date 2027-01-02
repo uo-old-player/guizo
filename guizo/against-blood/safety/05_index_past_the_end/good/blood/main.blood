@@ -1,0 +1,12 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Asks first whether the place is there.
+namespace app
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let numbers: Vec<u64> = [1, 2, 3]
+    let place: u64 = std.os.args().len() + 10
+    let found: u64 = if place < numbers.len() { numbers[place] } else { 0 }
+    std.sys.Stdio.write_out("$found\n")?
+}

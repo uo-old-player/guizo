@@ -1,9 +1,20 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project: see guizo/registry/policy/localhost-names.toml.
 
 load("//tests:defs.bzl", "program_test")
 
-# Both outputs were written by hand.
+# The outputs were written by hand.
+program_test(
+    name = "localhost",
+    srcs = ["localhost.rt"],
+    interpret = False,
+    output = "localhost.txt",
+    proved = False,
+    root = "localhost.rt",
+    deps = ["//library/std"],
+)
+
 program_test(
     name = "messages",
     srcs = [
@@ -28,5 +39,15 @@ program_test(
     output = "server.txt",
     proved = False,
     root = "server.rt",
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "zones",
+    srcs = ["zones.rt"],
+    interpret = False,
+    output = "zones.txt",
+    proved = False,
+    root = "zones.rt",
     deps = ["//library/std"],
 )

@@ -1,0 +1,14 @@
+subtle 2.6.1, BSD-3-Clause, https://github.com/dalek-cryptography/subtle
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -229,7 +229,7 @@
+         //   - &input is not NULL because we own input;
+         //   - input is Copy and always live;
+         //   - input is always properly aligned.
+-        core::ptr::read_volatile(&input)
++        core::hint::black_box(input)
+     }
+ }
+ 

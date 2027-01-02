@@ -1,0 +1,1271 @@
+//! Fixed-point numbers for direct binary64 decoding.
+use super::{State, step};
+use std::simd::prelude::{i8x8, i8x32, i8x64, mask8x8, u8x8, u8x16, u8x32, u8x64, u32x4, u32x8, SimdPartialOrd, SimdUint};
+use State::{Integer, Minus, Invalid, Fraction};
+ghost { from Rattle.rason.types use Start, Dot, Fraction, Integer };
+ghost { from native.List use get_or };
+ghost { from Prim.Native.Nat use ◌%◌ };
+ghost { from Rattle.core.specs.Numbers.Simd use any, bools, leading_unset, unsigned };
+ghost { from std.List use map, foldl };
+ghost { from native.Bool use ltb };
+ghost { from RattleIeee.Float use binary64 };
+ghost { from RattleIeee.Round use round };
+
+#[inline(always)]
+#[total]
+fn exponent_marker(byte: u8) -> bool
+    ensures { result ≡ (eqb byte 69 || eqb byte 101) }
+{
+    (byte | 32) == b'e'
+}
+
+// A nonzero leading digit and two complete groups fit in 17 digits.
+// If a group contains punctuation, resume before it for the scalar loop.
+#[inline(always)]
+#[total]
+fn integer_groups(bytes: &[u8], start: usize, head: u64) -> (u64, usize)
+    requires bound { (start + 16 ≤ length bytes.now) × (head < 10) }
+    requires prefix {
+        let xs = take start bytes.now in
+        (specs.run Start xs ≡ Integer) × (specs.after_point 0 xs ≡ 0)
+        × (specs.coefficient 0 xs ≡ head)
+    }
+    ensures bound { (start ≤ result.1) × (result.1 ≤ length bytes.now) }
+    ensures prefix {
+        let xs = take result.1 bytes.now in
+        (specs.run Start xs ≡ Integer) × (specs.after_point 0 xs ≡ 0)
+        × (specs.coefficient 0 xs ≡ result.0)
+    }
+{
+    let Some(a) = eight(u8x8::from_slice(&bytes[start..])) else { return (head, start); };
+    let value = head * 100_000_000 + a;
+    prove! {
+        let xs = take (start + 8) bytes.now in
+        (specs.run Start xs ≡ Integer) × (specs.after_point 0 xs ≡ 0)
+        × (specs.coefficient 0 xs ≡ value)
+    };
+    let Some(b) = eight(u8x8::from_slice(&bytes[start + 8..])) else { return (value, start + 8); };
+    (value * 100_000_000 + b, start + 16)
+}
+
+// Try one SIMD group after the leading integer digits. A decimal
+// point within this group leaves the scalar reader at the same cursor.
+#[inline(always)]
+#[total]
+fn integer_tail(bytes: &[u8], start: usize, value: u64, width: usize) -> Option<u64>
+    requires bound { (start + 8 ≤ length bytes.now) × (value < 100000000000) × (0 < width) × (width ≤ 8) }
+    requires prefix {
+        let xs = take start bytes.now in
+        (specs.run Start xs ≡ Integer) × (specs.after_point 0 xs ≡ 0)
+        × (specs.coefficient 0 xs ≡ value)
+    }
+    ensures bound {
+        (n : ℕ) → result ≡ Some n → value < 1000 → n < 100000000000
+    }
+    ensures prefix {
+        (n : ℕ) → result ≡ Some n →
+        let xs = take (start + width) bytes.now in
+        (specs.run Start xs ≡ Integer) × (specs.after_point 0 xs ≡ 0)
+        × (specs.coefficient 0 xs ≡ n)
+    }
+{
+    let digits = tail(u8x8::from_slice(&bytes[start..]), width)?;
+    Some(value * digits.1 + digits.0)
+}
+
+// The lookahead may stop before a complete fractional digit. In
+// that case subtraction wraps above 16 for every possible point.
+#[inline(always)]
+#[total]
+fn compact_fraction(point: usize, hint: usize) -> bool
+    requires { point ≤ 4 }
+    ensures { result ≡ (leb (point + 2) hint && leb hint (point + 18)) }
+{
+    hint.wrapping_sub(point + 2) <= 16
+}
+
+#[inline(always)]
+#[total]
+fn read(bytes: &[u8], hint: usize, extended: bool) -> Option<(u64, usize, usize)>
+    requires { hint ≤ length bytes.now }
+    ensures sound {
+        (p : _) → result ≡ Some p →
+        (0 < p.2) × (p.2 ≤ length bytes.now)
+        × (specs.valid_number (take p.2 bytes.now) ≡ true)
+        × (p.0 ≡ specs.coefficient 0 (take p.2 bytes.now))
+        × (p.1 ≡ specs.after_point 0 (take p.2 bytes.now) - 1)
+        × (0 < p.1 → specs.run Start (take p.2 bytes.now) ≡ Fraction)
+    }
+{
+    let mut i = 0usize;
+    // Convert the sign test to a digit offset without branching on its value.
+    if i < bytes.len() { i = (bytes[i] == b'-') as usize; }
+    if i == bytes.len() { return None; }
+    let state = step(Minus, bytes[i]);
+    if let Invalid = state { return None; }
+    let mut value = (bytes[i] - b'0') as u64;
+    i += 1;
+    if let Integer = state {
+        // Unroll the first two steps while overflow is impossible.
+        if !extended && bytes.len() >= 32 {
+            let b = bytes[i];
+            if b >= b'0' && b <= b'9' {
+                value = 10 * value + (b - b'0') as u64;
+                i += 1;
+                let c = bytes[i];
+                if c >= b'0' && c <= b'9' {
+                    value = 10 * value + (c - b'0') as u64;
+                    i += 1;
+                }
+            }
+            if i == hint { return Some((value, 0, i)); }
+            // The lookahead gives us room for both loads. A point
+            // here ends a whole part of at most three digits.
+            if bytes[i] == b'.' && compact_fraction(i, hint) {
+                let start = i + 1;
+                let width = hint - start;
+                // Longer fractions need two groups. Only the
+                // seventeenth digit falls outside their window.
+                let digits = if width > 9 {
+                    if width <= 16 {
+                        paired(bytes, start, value, width)?
+                    } else {
+                        let prefix = paired(bytes, start, value, 16)?;
+                        // Only this prefix can already contain nineteen digits.
+                        if prefix >= 1_000_000_000_000_000_000 { return None; }
+                        last_digit(bytes, start + 16, prefix, 16)?
+                    }
+                } else if width == 1 {
+                    last_digit(bytes, start, value, 0)?
+                } else {
+                    // Leave the final digit for the scalar step. All
+                    // two- through nine-place prefixes fit one group.
+                    let prefix = short(bytes, start, value, width - 1)?;
+                    last_digit(bytes, hint - 1, prefix, width - 1)?
+                };
+                return Some((digits, width, hint));
+            }
+            // Each successful group preserves the integer state. At
+            // most three leading digits plus two groups fit in u64.
+            if i + 8 < hint {
+                if let Some(n) = integer_tail(bytes, i, value, 8) {
+                    value = n;
+                    i += 8;
+                }
+            }
+            if i < hint && hint <= i + 8 {
+                if let Some(n) = integer_tail(bytes, i, value, hint - i) {
+                    return Some((n, 0, hint));
+                }
+            }
+        }
+        if extended && hint >= 20 && bytes[i] != b'.' {
+            let group = integer_groups(bytes, i, value);
+            value = group.0;
+            i = group.1;
+        }
+        while i < bytes.len() {
+            let digit = bytes[i];
+            if digit < b'0' || digit > b'9' { break; }
+            // Nineteen digits always fit. Check both operations when
+            // another integer digit could cross the u64 boundary.
+            let next = (digit - b'0') as u64;
+            value = if value >= 1_000_000_000_000_000_000 {
+                value.checked_mul(10)?.checked_add(next)?
+            } else {
+                10 * value + next
+            };
+            i += 1;
+        }
+    }
+    let mut places = 0usize;
+    if i < bytes.len() && bytes[i] == b'.' {
+        i += 1;
+        if let Some(next) = append_eight(bytes, i, value, hint) {
+            value = next;
+            i += 8;
+            places = 8;
+        }
+        if let Some(next) = append_tail(bytes, i, value, hint, places) {
+            value = next.0;
+            i += next.1;
+            places += next.1;
+            // prefix already excluded exponent markers at the lookahead
+            // boundary. A successful tail validated every intervening byte.
+            if i == hint { return Some((value, places, i)); }
+        }
+        // The lookahead never stops on a digit. A short slice uses its
+        // length, so the scalar reader still sees every potential digit.
+        while i < hint {
+            let digit = bytes[i];
+            if digit < b'0' || digit > b'9' { break; }
+            if value >= 1_000_000_000_000_000_000 { return None; }
+            value = 10 * value + (digit - b'0') as u64;
+            i += 1;
+            places += 1;
+        }
+        if places == 0 { return None; }
+    }
+    if i < hint && exponent_marker(bytes[i]) { return None; }
+    Some((value, places, i))
+}
+
+// Row f holds floor(2^k / 10^f) and the biased exponent 1023 + 64 - k,
+// where k = 63 + ceil(log2(10^f)). The integer case uses a cast directly.
+const RECIPROCALS: &[(u64, u64); 20] = &[
+    (0x8000000000000000, 1024),
+    (0xcccccccccccccccc, 1020),
+    (0xa3d70a3d70a3d70a, 1017),
+    (0x83126e978d4fdf3b, 1014),
+    (0xd1b71758e219652b, 1010),
+    (0xa7c5ac471b478423, 1007),
+    (0x8637bd05af6c69b5, 1004),
+    (0xd6bf94d5e57a42bc, 1000),
+    (0xabcc77118461cefc, 997),
+    (0x89705f4136b4a597, 994),
+    (0xdbe6fecebdedd5be, 990),
+    (0xafebff0bcb24aafe, 987),
+    (0x8cbccc096f5088cb, 984),
+    (0xe12e13424bb40e13, 980),
+    (0xb424dc35095cd80f, 977),
+    (0x901d7cf73ab0acd9, 974),
+    (0xe69594bec44de15b, 970),
+    (0xb877aa3236a4b449, 967),
+    (0x9392ee8e921d5d07, 964),
+    (0xec1e4a7db69561a5, 960),
+];
+
+#[inline(always)]
+#[total]
+fn reciprocal(places: usize) -> (u64, u64)
+    requires { places < 20 }
+    ensures {
+        (960 ≤ result.1) × (result.1 ≤ 1024) × (2 ^ 63 ≤ result.0)
+        × (result.0 ≡ 2 ^ (1087 - result.1) / 10 ^ places)
+        × (0 < places → result.0 * 10 ^ places < 2 ^ (1087 - result.1))
+        × (2 ^ (1087 - result.1) < (result.0 + 1) * 10 ^ places)
+        × (0 < places → result.1 ≤ 1023)
+        × (result.0 ≤ 2 ^ 64 - 1024)
+    }
+{
+    RECIPROCALS[places]
+}
+
+#[inline(always)]
+#[total]
+fn product(normalized: u64, places: usize) -> (u64, u64)
+    requires full { 2 ^ 63 ≤ normalized }
+    requires scale { (0 < places) × (places < 20) }
+    ensures bias { (960 ≤ result.1) × (result.1 ≤ 1023) }
+    ensures top { 2 ^ 62 ≤ result.0 }
+    ensures room { result.0 < 2 ^ 64 - 1024 }
+    ensures interval {
+        let units = 2 ^ 64 * 10 ^ places in
+        let exact = normalized * 2 ^ (1087 - result.1) in
+        (result.0 * units < exact) × (exact < (result.0 + 2) * units)
+    }
+    ensures span {
+        let units = 2 ^ 64 * 10 ^ places in
+        (normalized + 16) * 2 ^ (1087 - result.1) < (result.0 + 18) * units
+    }
+{
+    let (factor, bias) = reciprocal(places);
+    let high = ((normalized as u128 * factor as u128) >> 64) as u64;
+    (high, bias)
+}
+
+// A normalized u64 has 53 significant bits and 11 rounding bits.
+// The midpoint belongs to the even significand on either side.
+#[inline(always)]
+#[total]
+fn rounded_integer(normalized: u64) -> u64
+    requires full { 2 ^ 63 ≤ normalized }
+    ensures fits { (2 ^ 52 ≤ result) × (result ≤ 2 ^ 53) }
+    ensures nearest {
+        (result * 2048 ≤ normalized + 1024)
+        × (normalized + 1024 ≤ (result + 1) * 2048)
+    }
+    ensures even {
+        normalized % 2048 ≡ 1024 → result % 2 ≡ 0
+    }
+{
+    let kept = normalized >> 11;
+    let rest = normalized & 2047;
+    let up = (rest > 1024) | ((rest == 1024) & (kept & 1 != 0));
+    kept + up as u64
+}
+
+#[inline(never)]
+#[total]
+fn large_integer(value: u64) -> f64
+    requires { 2 ^ 53 < value }
+{
+    let zeros = value.leading_zeros();
+    let significand = rounded_integer(value << zeros);
+    // One hidden bit is included in the addition. The rounded
+    // significand can also carry into the next binade.
+    let bias = 1023 + 63 - 1 - zeros as u64;
+    f64::from_bits((bias << 52) + significand)
+}
+
+const EXACT: u64 = 1u64 << 53;
+
+// Each row contains an exact binary64 divisor and the largest
+// coefficient accepted on the division path at this scale.
+const DIVISORS: &[(f64, u64); 10] = &[
+    (1e0, EXACT), (1e1, EXACT), (1e2, EXACT), (1e3, EXACT), (1e4, EXACT),
+    (1e5, EXACT), (1e6, EXACT), (1e7, EXACT), (1e8, EXACT),
+    (1e9, 999_999_999_999_999),
+];
+
+#[inline(always)]
+#[total]
+fn magnitude(value: u64, places: usize) -> Option<f64> {
+    if places == 0 || value == 0 {
+        if value > EXACT { return Some(large_integer(value)); }
+        return Some(value as i64 as f64);
+    }
+    // Both operands are exact in binary64. Only the division rounds.
+    // At nine places, keep all sixteen-digit coefficients on the
+    // reciprocal path. Their values can straddle the exact integer limit.
+    if places < DIVISORS.len() {
+        let (scale, limit) = DIVISORS[places];
+        if value <= limit {
+            let quotient = value as i64 as f64 / scale;
+            prove! { quotient ≡ round binary64 false value (10 ^ places) };
+            return Some(quotient);
+        }
+    }
+    if places >= RECIPROCALS.len() { return None; }
+    scaled(value, places, false)
+}
+
+// A discarded fractional suffix adds less than one coefficient unit.
+// Up to four normalization shifts put the upper endpoint at most 16
+// units above the lower one, even if it crosses the u64 boundary.
+#[inline(always)]
+#[total]
+fn scaled(value: u64, places: usize, wide: bool) -> Option<f64>
+    requires { (0 < value) × (0 < places) × (places < 20) }
+{
+    let zeros = value.leading_zeros();
+    if wide && zeros > 4 { return None; }
+    let normalized = value << zeros;
+    prove! {
+        (normalized ≡ value * 2 ^ zeros)
+        × (wide ≡ true → (value + 1) * 2 ^ zeros ≤ normalized + 16)
+    };
+    let (high, bias) = product(normalized, places);
+
+    let top = high >> 63;
+    let significand = if let Some(m) = rounded(high, top, wide) {
+        m
+    } else {
+        if wide { return None; }
+        resolve(normalized, places, bias, high, top)
+    };
+    // Adding the hidden bit advances the exponent, including a possible
+    // carry when rounding into the next binade.
+    let exponent = bias + 61 + top - zeros as u64;
+    Some(f64::from_bits((exponent << 52) + significand))
+}
+
+// Before undoing the binary scale, the exact result lies strictly between
+// high and high + 2 (high + 18 with a suffix). Require the open interval
+// to round to one significand. A midpoint at either endpoint is harmless.
+#[inline(always)]
+#[total]
+fn rounded(high: u64, top: u64, wide: bool) -> Option<u64>
+    requires { (top ≤ 1) × (high < 2 ^ 64 - 1024) }
+    ensures interval {
+        (m : ℕ) → result ≡ Some m →
+        (m * 2 ^ (10 + top) ≤ high + 2 ^ (9 + top))
+        × (high + 2 + 2 ^ (9 + top) ≤ (m + 1) * 2 ^ (10 + top))
+    }
+    ensures span {
+        (m : ℕ) → result ≡ Some m → wide ≡ true →
+        high + 18 + 2 ^ (9 + top) ≤ (m + 1) * 2 ^ (10 + top)
+    }
+    ensures midpoint {
+        wide ≡ false → result ≡ None →
+        high + 1 ≡ (high / 2 ^ (10 + top)) * 2 ^ (10 + top) + 2 ^ (9 + top)
+    }
+    ensures fits { (m : ℕ) → result ≡ Some m → m ≤ 2 ^ 54 }
+{
+    // Translating by half a spacing moves every midpoint to the
+    // next multiple of the spacing. The product leaves room for it.
+    let half = 512u64 << top;
+    let mask = 2 * half - 1;
+    let biased = high + half;
+    let low = biased & mask;
+    if wide {
+        if low >= mask - 16 { return None; }
+    } else if low == mask {
+        return None;
+    }
+    Some(biased >> (10 + top))
+}
+
+// Exact decimal denominators for the rare unresolved two-unit interval.
+const DENOMINATORS: &[u64; 20] = &[
+    1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000,
+    100_000_000, 1_000_000_000, 10_000_000_000, 100_000_000_000,
+    1_000_000_000_000, 10_000_000_000_000, 100_000_000_000_000,
+    1_000_000_000_000_000, 10_000_000_000_000_000, 100_000_000_000_000_000,
+    1_000_000_000_000_000_000, 10_000_000_000_000_000_000,
+];
+
+#[inline(always)]
+#[total]
+fn denominator(places: usize) -> u64
+    requires { places < 20 }
+    ensures { result ≡ 10 ^ places }
+{
+    DENOMINATORS[places]
+}
+
+// The only possible midpoint is high + 1. Cross-multiply in the units
+// of the high word to retain all coefficient bits without another scan.
+#[inline(always)]
+#[total]
+fn resolve(normalized: u64, places: usize, bias: u64, high: u64, top: u64) -> u64
+    requires scale { (places < 20) × (960 ≤ bias) × (bias ≤ 1023) × (top ≤ 1) }
+    requires midpoint {
+        high + 1 ≡ (high / 2 ^ (10 + top)) * 2 ^ (10 + top) + 2 ^ (9 + top)
+    }
+    ensures fits { result ≤ 2 ^ 54 }
+    ensures nearest {
+        let exact = normalized * 2 ^ (1023 - bias) in
+        let mid = (high + 1) * 10 ^ places in
+        let lower = high / 2 ^ (10 + top) in
+        (exact < mid → result ≡ lower) × (mid < exact → result ≡ lower + 1)
+        × (exact ≡ mid → result % 2 ≡ 0)
+        × (lower ≤ result) × (result ≤ lower + 1)
+    }
+{
+    let lower = high >> (10 + top);
+    let factor = 1u64 << (1023 - bias);
+    let exact = normalized as u128 * factor as u128;
+    let mid = (high as u128 + 1) * denominator(places) as u128;
+    let up = (exact > mid) | ((exact == mid) & (lower & 1 != 0));
+    lower + up as u64
+}
+
+// Shift '-'..='9' to the bottom of the signed byte range. One signed
+// comparison then finds either end of the original unsigned interval.
+#[inline(always)]
+#[total]
+fn boundary(block: u8x32) -> Option<usize>
+    ensures first {
+        let flags = map (λ b. ltb b 45 || ltb 57 b) block in
+        result ≡ cond (any flags) (Some (leading_unset flags)) None
+    }
+{
+    let shifted = block + u8x32::splat(128 - b'-');
+    shifted.cast_signed().simd_gt(i8x32::splat(-116)).first_set()
+}
+
+#[inline(always)]
+#[total]
+pub(crate) fn prefix(bytes: &[u8]) -> Option<(f64, usize)>
+    ensures {
+        (p : _) → result ≡ Some p → (0 < p.1) × (p.1 ≤ length bytes.now)
+        × (specs.valid_number (take p.1 bytes.now) ≡ true)
+    }
+{
+    // One lookahead suffices. If it fills, the fraction scanner can
+    // locate the delimiter while validating the remaining digits.
+    let hint = if bytes.len() >= 32 {
+        let Some(n) = boundary(u8x32::from_slice(bytes)) else {
+            return extended(bytes);
+        };
+        if exponent_marker(bytes[n]) { return None; }
+        // Up to 20 bytes even an unsigned token fits. Inspect the
+        // sign and leading zero only at the edge of the window.
+        if n > 20 {
+            let sign = (bytes[0] == b'-') as usize;
+            let extra = sign + (bytes[sign] == b'0') as usize;
+            if n > 20 + extra { return extended(&bytes[..n]); }
+        }
+        n
+    } else { bytes.len() };
+    let (value, places, n) = read(bytes, hint, false)?;
+    let x = magnitude(value, places)?;
+    // Toggle only the binary64 sign bit, including for a zero magnitude.
+    let sign = ((bytes[0] == b'-') as u64) << 63;
+    Some((f64::from_bits(x.to_bits() ^ sign), n))
+}
+
+// Both offsets are speculative. Require the checked decimal reader to
+// consume precisely the suggested token, including the optional sign.
+#[inline(always)]
+#[total]
+fn component(bytes: &[u8], hint: usize) -> Option<f64>
+    requires { hint ≤ length bytes.now }
+    ensures {
+        (x : _) → result ≡ Some x →
+        (0 < hint) × (specs.valid_number (take hint bytes.now) ≡ true)
+    }
+{
+    let (value, places, n) = read(bytes, hint, false)?;
+    if n != hint { return None; }
+    let x = magnitude(value, places)?;
+    let sign = ((bytes[0] == b'-') as u64) << 63;
+    Some(f64::from_bits(x.to_bits() ^ sign))
+}
+
+// Find both separators independently in a single window. Commit the
+// cursor only after validating both complete tokens and the array shape.
+#[inline(always)]
+#[total]
+pub(crate) fn pair(bytes: &[u8]) -> Option<([f64; 2], usize)>
+    ensures { (p : _) → result ≡ Some p → (0 < p.1) × (p.1 ≤ length bytes.now) }
+{
+    if bytes.len() < 65 || bytes[0] != b'[' { return None; }
+    // Mark every byte outside '-'..='9'. Exponents and whitespace
+    // interrupt this range, so a fallback can happen before either read.
+    let block = u8x64::from_slice(&bytes[1..]);
+    let shifted = block + u8x64::splat(128 - b'-');
+    let marks = shifted.cast_signed().simd_gt(i8x64::splat(-116)).to_bitmask();
+    let first = marks.trailing_zeros() as usize;
+    let second = (marks & marks.wrapping_sub(1)).trailing_zeros() as usize;
+    // A missing mark gives 64. Each compact token has at most 19
+    // coefficient digits, an optional minus sign and a decimal point.
+    if first > 21 || second > first + 22 || first == 0 || second <= first + 1 { return None; }
+    let comma = first + 1;
+    let close = second + 1;
+    if (bytes[comma] != b',') | (bytes[close] != b']') { return None; }
+    let a = component(&bytes[1..], comma - 1)?;
+    let b = component(&bytes[comma + 1..], close - comma - 1)?;
+    Some(([a, b], close + 1))
+}
+
+// A 19-digit whole part fills the coefficient before the first
+// fractional digit. Validate the three leading digits and two groups
+// independently of the fractional scale.
+#[inline(always)]
+#[total]
+fn leading_three(bytes: &[u8], start: usize) -> Option<u64>
+    requires bound { (start ≤ 1) × (start + 3 ≤ length bytes.now) }
+    requires sign { start ≡ cond (eqb (get_or bytes.now 0 0) 45) 1 0 }
+    ensures prefix {
+        (v : ℕ) → result ≡ Some v →
+        let xs = take (start + 3) bytes.now in
+        (specs.run Start xs ≡ Integer) × (specs.after_point 0 xs ≡ 0)
+        × (specs.coefficient 0 xs ≡ v)
+        × (100 ≤ v) × (v < 1000)
+    }
+{
+    let a = bytes[start];
+    let b = bytes[start + 1];
+    let c = bytes[start + 2];
+    if a < b'1' || a > b'9' || b < b'0' || b > b'9' || c < b'0' || c > b'9' { return None; }
+    let head = (a - b'0') as u64 * 100 + (b - b'0') as u64 * 10 + (c - b'0') as u64;
+    Some(head)
+}
+
+#[inline(always)]
+#[total]
+fn whole(bytes: &[u8], start: usize) -> Option<u64>
+    requires bound { (start ≤ 1) × (start + 19 ≤ length bytes.now) }
+    requires sign { start ≡ cond (eqb (get_or bytes.now 0 0) 45) 1 0 }
+    ensures prefix {
+        (v : ℕ) → result ≡ Some v →
+        let xs = take (start + 19) bytes.now in
+        (specs.run Start xs ≡ Integer) × (specs.after_point 0 xs ≡ 0)
+        × (specs.coefficient 0 xs ≡ v)
+        × (1000000000000000000 ≤ v) × (v < 10000000000000000000)
+    }
+{
+    let head = leading_three(bytes, start)?;
+    let middle = eight(u8x8::from_slice(&bytes[start + 3..]))?;
+    let last = eight(u8x8::from_slice(&bytes[start + 11..]))?;
+    Some(head * 10_000_000_000_000_000 + middle * 100_000_000 + last)
+}
+
+#[inline(always)]
+#[total]
+fn nonzero_tail(bytes: &[u8]) -> bool
+    ensures { result ≡ specs.nonzero_tail bytes.now }
+{
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'0' { return true; }
+        i += 1;
+    }
+    false
+}
+
+// The smallest binary64 step in [10^18, 10^19) is 128.
+// Every midpoint is a multiple of 64. Only those integer parts
+// can need the fraction to distinguish a tie from a value above it.
+#[inline(always)]
+#[total]
+fn representative(value: u64, fraction: &[u8]) -> u64
+    requires { (1000000000000000000 ≤ value) × (value < 10000000000000000000) }
+    ensures exact { specs.nonzero_tail fraction.now ≡ false → result ≡ value }
+    ensures bounds { (value ≤ result) × (result ≤ value + 1) }
+    ensures below { (m : ℕ) → (result < 64 * m) ↔ (value < 64 * m) }
+    ensures tie {
+        (m : ℕ) → (result ≡ 64 * m) ↔ ((value ≡ 64 * m) × (specs.nonzero_tail fraction.now ≡ false))
+    }
+{
+    if value & 63 != 0 { return value; }
+    value + nonzero_tail(fraction) as u64
+}
+
+// With 19 whole digits the ordinary interval prefix would end on
+// the point. Validate the first fractional digit before scanning more.
+#[inline(always)]
+#[total]
+fn whole_decimal(bytes: &[u8], start: usize) -> Option<(f64, usize)>
+    requires bound { (start ≤ 1) × (start + 21 ≤ length bytes.now) }
+    requires sign { start ≡ cond (eqb (get_or bytes.now 0 0) 45) 1 0 }
+    requires point { get_or bytes.now (start + 19) 0 ≡ 46 }
+    ensures {
+        (p : _) → result ≡ Some p → (0 < p.1) × (p.1 ≤ length bytes.now)
+        × (specs.run Start (take p.1 bytes.now) ≡ Fraction)
+        × (specs.valid_number (take p.1 bytes.now) ≡ true)
+    }
+{
+    let value = whole(bytes, start)?;
+    let first = bytes[start + 20];
+    if first < b'0' || first > b'9' { return None; }
+    let end = fraction_tail(bytes, start + 21);
+    let x = large_integer(representative(value, &bytes[start + 20..end]));
+    Some((x, end))
+}
+
+// Preserve the tighter two-endpoint check near a midpoint and
+// for small coefficients with more than four leading zero bits.
+#[inline(never)]
+#[total]
+fn endpoints(value: u64, places: usize, suffix: bool) -> Option<f64> {
+    let x = magnitude(value, places)?;
+    if suffix {
+        let y = magnitude(value.checked_add(1)?, places)?;
+        if x.to_bits() != y.to_bits() { return None; }
+    }
+    Some(x)
+}
+
+// Keep 19 coefficient digits. Certify the interval with a single
+// product when possible. A point after all 19 digits uses the
+// whole-part rounding rule instead.
+#[inline(never)]
+#[total]
+fn extended(bytes: &[u8]) -> Option<(f64, usize)>
+    requires { 21 ≤ length bytes.now }
+    ensures {
+        (p : _) → result ≡ Some p → (0 < p.1) × (p.1 ≤ length bytes.now)
+        × (specs.run Start (take p.1 bytes.now) ≡ Fraction)
+        × (specs.valid_number (take p.1 bytes.now) ≡ true)
+    }
+{
+    let negative = bytes[0] == b'-';
+    let start = negative as usize;
+    let (x, end) = if start + 21 <= bytes.len() && bytes[start + 19] == b'.' {
+        whole_decimal(bytes, start)?
+    } else {
+        let keep = start + if bytes[start] == b'0' { 21 } else { 20 };
+        if keep > bytes.len() { return None; }
+        let (value, places, n) = read(bytes, keep, true)?;
+        if n != keep || places == 0 { return None; }
+        let end = fraction_tail(bytes, n);
+        let x = if value > 0 && places < 20 {
+            match scaled(value, places, true) {
+                Some(x) => x,
+                None => endpoints(value, places, n < end)?,
+            }
+        } else {
+            endpoints(value, places, n < end)?
+        };
+        (x, end)
+    };
+    // The digit scan stops at punctuation too. Reject malformed
+    // continuations inside the lookahead range and defer any exponent.
+    if end < bytes.len() && matches!(bytes[end], b'e' | b'E' | b'.' | b'/' | b'-') {
+        return None;
+    }
+    let sign = (start as u64) << 63;
+    Some((f64::from_bits(x.to_bits() ^ sign), end))
+}
+
+#[inline(always)]
+#[total]
+fn fraction_tail(bytes: &[u8], start: usize) -> usize
+    requires {
+        start ≤ length bytes.now
+        × (specs.run Start (take start bytes.now) ≡ Fraction)
+        × (0 < specs.after_point 0 (take start bytes.now))
+    }
+    ensures bound { (start ≤ result) × (result ≤ length bytes.now) }
+    ensures prefix { specs.run Start (take result bytes.now) ≡ Fraction }
+    ensures stop { result < length bytes.now → specs.digit (get_or bytes.now result 0) ≡ false }
+    ensures interval {
+        let prefix = take start bytes.now in
+        let full = take result bytes.now in
+        let a = specs.coefficient 0 prefix in
+        let scale = 10 ^ (result - start) in
+        (a * scale ≤ specs.coefficient 0 full)
+        × (specs.coefficient 0 full < (a + 1) * scale)
+        × (specs.after_point 0 full ≡ specs.after_point 0 prefix + (result - start))
+    }
+{
+    // Reuse the number scanner for every complete window. Its cursor
+    // stops on a non-digit or leaves fewer than 32 bytes to inspect.
+    let mut i = super::extend(bytes, start, Fraction);
+    while i < bytes.len() {
+        if bytes[i] < b'0' || bytes[i] > b'9' { break; }
+        i += 1;
+    }
+    i
+}
+
+// Keep the same 19-digit limit as the scalar accumulator. A short
+// fraction or a non-digit leaves both the value and cursor untouched.
+#[inline(always)]
+#[total]
+fn append_eight(bytes: &[u8], start: usize, value: u64, hint: usize) -> Option<u64>
+    requires bound { (start ≤ length bytes.now) × (hint ≤ length bytes.now) }
+    requires prefix {
+        let xs = take start bytes.now in
+        (specs.run Start xs ≡ Dot) × (specs.after_point 0 xs ≡ 1)
+        × (specs.coefficient 0 xs ≡ value)
+    }
+    ensures bound { (n : ℕ) → result ≡ Some n → start + 8 ≤ length bytes.now }
+    ensures prefix {
+        (n : ℕ) → result ≡ Some n →
+        let xs = take (start + 8) bytes.now in
+        (specs.run Start xs ≡ Fraction) × (specs.after_point 0 xs ≡ 9)
+        × (specs.coefficient 0 xs ≡ n)
+    }
+{
+    // Leave an exact eight-digit match to append_tail so it can finish
+    // at the boundary without entering the scalar path.
+    if start + 8 >= hint || value >= 100_000_000_000 { return None; }
+    let digits = eight(u8x8::from_slice(&bytes[start..]))?;
+    Some(value * 100_000_000 + digits)
+}
+
+#[inline(always)]
+#[total]
+fn short(bytes: &[u8], start: usize, value: u64, width: usize) -> Option<u64>
+    requires bound { (start + 8 ≤ length bytes.now) × (value < 1000) × (0 < width) × (width ≤ 8) }
+    requires prefix {
+        let xs = take start bytes.now in
+        (specs.run Start xs ≡ Dot) × (specs.after_point 0 xs ≡ 1)
+        × (specs.coefficient 0 xs ≡ value)
+    }
+    ensures fits { (n : ℕ) → result ≡ Some n → n < 100_000_000_000 }
+    ensures prefix {
+        (n : ℕ) → result ≡ Some n →
+        let xs = take (start + width) bytes.now in
+        (specs.run Start xs ≡ Fraction) × (specs.after_point 0 xs ≡ width + 1)
+        × (specs.coefficient 0 xs ≡ n)
+    }
+{
+    let digits = tail(u8x8::from_slice(&bytes[start..]), width)?;
+    Some(value * digits.1 + digits.0)
+}
+
+// For short whole parts the entire pair fits in nineteen digits.
+// Validate both halves before advancing the caller's cursor.
+#[inline(always)]
+#[total]
+fn paired(bytes: &[u8], start: usize, value: u64, width: usize) -> Option<u64>
+    requires bound { (start + 16 ≤ length bytes.now) × (value < 1000) × (8 < width) × (width ≤ 16) }
+    requires prefix {
+        let xs = take start bytes.now in
+        (specs.run Start xs ≡ Dot) × (specs.after_point 0 xs ≡ 1)
+        × (specs.coefficient 0 xs ≡ value)
+    }
+    ensures prefix {
+        (n : ℕ) → result ≡ Some n →
+        let xs = take (start + width) bytes.now in
+        (specs.run Start xs ≡ Fraction) × (specs.after_point 0 xs ≡ width + 1)
+        × (specs.coefficient 0 xs ≡ n)
+    }
+{
+    let upper = group(u8x8::from_slice(&bytes[start..]), 8);
+    let lower = group(u8x8::from_slice(&bytes[start + 8..]), width - 8);
+    // One mask validates both groups. Its low width bits cover exactly
+    // the fraction. Later bytes, including a delimiter, are unrestricted.
+    let block = u8x16::from_slice(&bytes[start..]);
+    let digits = block - u8x16::splat(b'0');
+    let bad = digits.simd_gt(u8x16::splat(9));
+    let count = bad.to_bitmask().trailing_zeros() as usize;
+    if count < width { return None; }
+    prove! { (any (bools upper.2) ≡ false) × (any (bools lower.2) ≡ false) };
+    Some((value * 100_000_000 + upper.0) * lower.1 + lower.0)
+}
+
+// Append one fractional digit after the point or a complete group.
+// The caller proves that one more digit fits.
+#[inline(always)]
+#[total]
+fn last_digit(bytes: &[u8], start: usize, value: u64, places: usize) -> Option<u64>
+    requires bound { (start < length bytes.now) × (value < 1_000_000_000_000_000_000) }
+    requires prefix {
+        let xs = take start bytes.now in
+        (specs.run Start xs ≡ cond (eqb places 0) Dot Fraction)
+        × (specs.after_point 0 xs ≡ places + 1)
+        × (specs.coefficient 0 xs ≡ value)
+    }
+    ensures prefix {
+        (n : ℕ) → result ≡ Some n →
+        let xs = take (start + 1) bytes.now in
+        (specs.run Start xs ≡ Fraction) × (specs.after_point 0 xs ≡ places + 2)
+        × (specs.coefficient 0 xs ≡ n)
+    }
+{
+    let last = bytes[start];
+    if last < b'0' || last > b'9' { return None; }
+    Some(10 * value + (last - b'0') as u64)
+}
+
+// Specialize the same reduction for a known full block.
+#[inline(always)]
+#[total]
+fn eight(block: u8x8) -> Option<u64>
+    ensures complete {
+        ((i : ℕ) → i < 8 → specs.digit (get_or block i 0) ≡ true) → result ≢ None
+    }
+    ensures sound {
+        (n : ℕ) → result ≡ Some n →
+        (n < 100000000) × (specs.run Dot block ≡ Fraction)
+        × (specs.after_point 1 block ≡ 9)
+        × ((v : ℕ) → specs.coefficient v block ≡ v * 100000000 + n)
+    }
+{
+    let digits = tail(block, 8)?;
+    Some(digits.0)
+}
+
+// Use the lookahead only to select the width. A wide load still needs
+// eight readable bytes and every consumed byte must be a digit.
+#[inline(always)]
+#[total]
+fn append_tail(bytes: &[u8], start: usize, value: u64, hint: usize, places: usize) -> Option<(u64, usize)>
+    requires bound { (start ≤ length bytes.now) × (hint ≤ length bytes.now) }
+    requires prefix {
+        let xs = take start bytes.now in
+        (specs.run Start xs ≡ cond (eqb places 0) Dot Fraction)
+        × (specs.after_point 0 xs ≡ places + 1)
+        × (specs.coefficient 0 xs ≡ value)
+    }
+    ensures bound {
+        (p : _) → result ≡ Some p → (0 < p.1) × (p.1 ≤ 8) × (start + p.1 ≤ length bytes.now)
+    }
+    ensures prefix {
+        (p : _) → result ≡ Some p →
+        let xs = take (start + p.1) bytes.now in
+        (specs.run Start xs ≡ Fraction) × (specs.after_point 0 xs ≡ places + p.1 + 1)
+        × (specs.coefficient 0 xs ≡ p.0)
+    }
+{
+    // A lone digit needs just one scalar step, even after a full block.
+    if start + 2 > hint || start + 8 > bytes.len() || value >= 100_000_000_000 { return None; }
+    let width = (hint - start).min(8);
+    let digits = tail(u8x8::from_slice(&bytes[start..]), width)?;
+    Some((value * digits.1 + digits.0, width))
+}
+
+// Slide a window over each table. Inactive lanes accept any byte and
+// contribute zero. The weight just before the window scales the prefix.
+const LIMITS: &[i8; 15] = &[
+    -119, -119, -119, -119, -119, -119, -119, -119, 127, 127, 127, 127, 127, 127, 127,
+];
+const POWERS: &[u32; 16] = &[
+    100000000, 10000000, 1000000, 100000, 10000, 1000, 100, 10, 1, 0, 0, 0, 0, 0, 0, 0,
+];
+
+// Sum opposite halves, then quarters, without adding a zero lane.
+// All operations have the same wrapping semantics as reduce_sum.
+#[inline(always)]
+#[total]
+fn sum8(products: u32x8) -> u32
+    ensures value { result ≡ foldl (unsigned 32).add 0 products }
+{
+    let [a, b, c, d, e, f, g, h] = products.to_array();
+    let halves = u32x4::from_array([a, b, c, d]) + u32x4::from_array([e, f, g, h]);
+    let [i, j, k, l] = halves.to_array();
+    let pairs = halves + u32x4::from_array([k, l, i, j]);
+    let [_, y, _, _] = pairs.to_array();
+    let total = pairs + u32x4::from_array([y, 0, 0, 0]);
+    let [sum, _, _, _] = total.to_array();
+    sum
+}
+
+// Compute the weighted digits and keep the validation mask in SIMD
+// lanes. The numeric fields are usable only after checking the mask.
+#[inline(always)]
+#[total]
+fn group(block: u8x8, width: usize) -> (u64, u64, mask8x8)
+    requires width { (0 < width) × (width ≤ 8) }
+    ensures lanes { length (bools result.2) ≡ 8 }
+    ensures complete {
+        ((i : ℕ) → i < width → specs.digit (get_or block i 0) ≡ true) → any (bools result.2) ≡ false
+    }
+    ensures sound {
+        any (bools result.2) ≡ false →
+        (result.0 < result.1) × (result.1 ≡ 10 ^ width) × (result.1 ≤ 100000000)
+        × ((p : ℕ) → specs.run (cond (eqb p 0) Dot Fraction) (take width block) ≡ Fraction)
+        × ((p : ℕ) → specs.after_point (p + 1) (take width block) ≡ p + width + 1)
+        × ((v : ℕ) → specs.coefficient v (take width block) ≡ v * result.1 + result.0)
+    }
+{
+    let offset = 8 - width;
+    let digits = block - u8x8::splat(b'0');
+    // Bias ASCII digits to -128..=-119 for one signed comparison.
+    let shifted = block + u8x8::splat(128 - b'0');
+    let limits = i8x8::from_slice(&LIMITS[offset..]);
+    let bad = shifted.cast_signed().simd_gt(limits);
+    let weights = u32x8::from_slice(&POWERS[offset + 1..]);
+    let value = sum8(digits.cast::<u32>() * weights);
+    (value as u64, POWERS[offset] as u64, bad)
+}
+
+#[inline(always)]
+#[total]
+fn tail(block: u8x8, width: usize) -> Option<(u64, u64)>
+    requires width { (0 < width) × (width ≤ 8) }
+    ensures complete {
+        ((i : ℕ) → i < width → specs.digit (get_or block i 0) ≡ true) → result ≢ None
+    }
+    ensures sound {
+        (d : _) → result ≡ Some d →
+        (d.0 < d.1) × (d.1 ≡ 10 ^ width) × (d.1 ≤ 100000000)
+        × ((p : ℕ) → specs.run (cond (eqb p 0) Dot Fraction) (take width block) ≡ Fraction)
+        × ((p : ℕ) → specs.after_point (p + 1) (take width block) ≡ p + width + 1)
+        × ((v : ℕ) → specs.coefficient v (take width block) ≡ v * d.1 + d.0)
+    }
+{
+    let digits = group(block, width);
+    if digits.2.any() { return None; }
+    Some((digits.0, digits.1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{boundary, eight, tail, u8x8, u8x32, whole};
+
+    #[test]
+    fn pair_requires_two_complete_spans_in_the_lookahead() {
+        let mut bytes = *b"[-1.25,0.375]                                                     ";
+        assert!(super::pair(&bytes[..64]).is_none());
+        let Some(([x, y], used)) = super::pair(&bytes[..65]) else { panic!(); };
+        assert!(used == 13 && x.to_bits() == (-1.25f64).to_bits() && y.to_bits() == 0.375f64.to_bits());
+        for i in 0..bytes.len() {
+            let saved = bytes[i];
+            bytes[i] = b' ';
+            assert!(super::pair(&bytes).is_some() == (i >= 13));
+            bytes[i] = saved;
+        }
+        assert!(super::pair(&[b'1'; 65]).is_none());
+        bytes[12] = b'0';
+        for i in 13..65 { bytes[i] = b'0'; }
+        assert!(super::pair(&bytes).is_none());
+        bytes[6] = b'0';
+        assert!(super::pair(&bytes).is_none());
+    }
+
+    #[test]
+    fn division_scales_and_zero_at_the_reciprocal_boundary() {
+        let mut scale = 1u32;
+        for places in 0..10 {
+            let (divisor, limit) = super::DIVISORS[places];
+            assert!(divisor.to_bits() == (scale as f64).to_bits());
+            assert!(limit == if places == 9 { 999_999_999_999_999 } else { 1u64 << 53 });
+            assert!(super::magnitude(scale as u64, places).unwrap().to_bits() == 0x3ff0000000000000);
+            if places < 9 { scale = scale.checked_mul(10).unwrap(); }
+        }
+        // A zero coefficient remains representable beyond both tables.
+        for places in 0..64 {
+            assert!(super::magnitude(0, places).unwrap().to_bits() == 0);
+        }
+        assert!(super::magnitude(1, 19).is_some());
+        assert!(super::magnitude(1, 20).is_none());
+    }
+
+    #[test]
+    fn reduction_matches_wrapping_sum_for_single_bits_and_mixed_overflow() {
+        for lane in 0..8 {
+            for bit in 0..32 {
+                let mut lanes = [0u32; 8];
+                lanes[lane] = 1u32 << bit;
+                assert!(super::sum8(super::u32x8::from_array(lanes)) == lanes[lane]);
+            }
+        }
+        for mask in 0..256u32 {
+            let mut expected = 0u32;
+            let mut lanes = [0u32; 8];
+            for i in 0..8 {
+                lanes[i] = if mask & (1 << i) == 0 { i as u32 + 1 } else { u32::MAX };
+                expected = expected.wrapping_add(lanes[i]);
+            }
+            assert!(super::sum8(super::u32x8::from_array(lanes)) == expected);
+        }
+    }
+
+    #[test]
+    fn paired_checks_every_pattern_of_invalid_digits() {
+        // A set bit puts punctuation in that lane. Only bits below
+        // width should matter, including when all later lanes are bad.
+        for mask in 0..65_536u32 {
+            let mut input = *b"123.0123456789012345............";
+            for lane in 0..16 {
+                if mask & (1u32 << lane) != 0 {
+                    input[4 + lane] = if lane < 8 { b'/' } else { b':' };
+                }
+            }
+            let mut expected = 1_230_123_456_789_012_345u64;
+            for step in 0..7 {
+                let width = 16 - step;
+                let actual = super::read(&input, 4 + width, false);
+                let mut valid = true;
+                for lane in 0..width {
+                    let byte = input[4 + lane];
+                    if byte < b'0' || byte > b'9' { valid = false; break; }
+                }
+                if valid {
+                    let (value, places, used) = actual.unwrap();
+                    assert!(value == expected && places == width && used == 4 + width);
+                } else {
+                    assert!(actual.is_none());
+                }
+                expected /= 10;
+            }
+        }
+    }
+
+    #[test]
+    fn compact_fraction_matches_scalar_for_every_width_lane_and_byte() {
+        for (head, whole) in [("0.", 0u64), ("-9.", 9), ("12.", 12), ("-99.", 99), ("-999.", 999)] {
+            let start = head.len();
+            assert!(start <= 5);
+            for width in 1..18 {
+                let end = start + width;
+                for lane in 0..17 {
+                    for byte in 0..256u32 {
+                        let mut input = [b'9'; 32];
+                        for j in 0..start { input[j] = head.as_bytes()[j]; }
+                        input[start + lane] = byte as u8;
+                        let actual = super::read(&input, end, false);
+                        if width == 17 && whole >= 100 {
+                            // The compact path must defer a 20-digit coefficient.
+                            assert!(actual.is_none());
+                        } else if lane < width && (byte < 48 || byte > 57) {
+                            if let Some((_, _, used)) = actual {
+                                assert!(used <= start + lane);
+                            }
+                        } else {
+                            let mut expected = whole;
+                            for j in start..end {
+                                let digit = input[j].checked_sub(b'0').unwrap();
+                                expected = expected.checked_mul(10).unwrap().checked_add(digit as u64).unwrap();
+                            }
+                            let (value, places, used) = actual.unwrap();
+                            assert!(value == expected && places == width && used == end);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn narrow_midpoint_neighbors_at_the_last_scale_include_a_binade_carry() {
+        // At [0.5, 1) the exact midpoint is (2n + 1) / 2^54.
+        // Multiplying by 10^19 cannot make this odd fraction integral.
+        for offset in [0u64, 1, 2, (1u64 << 51) - 1, (1u64 << 52) - 1] {
+            assert!(offset < (1u64 << 52));
+            let n = (1u64 << 52) + offset;
+            let below = ((2 * n + 1) as u128 * 10_000_000_000_000_000_000u128) >> 54;
+            for delta in 0..2u64 {
+                let result = super::scaled((below as u64).checked_add(delta).unwrap(), 19, false).unwrap();
+                assert!(result.to_bits() == 0x3fe0000000000000 + offset + delta);
+            }
+        }
+    }
+
+    #[test]
+    fn rounding_windows_exclude_only_interior_midpoints() {
+        // Every residue of both spacings. Integer division produces the
+        // neighboring rounding bins just inside the open interval.
+        for top in 0..2u64 {
+            let spacing = if top == 0 { 1024u64 } else { 2048u64 };
+            let half = spacing / 2;
+            for low in 0..spacing {
+                for wide in [false, true] {
+                    let high = if top == 0 { 1u64 << 62 } else { 1u64 << 63 };
+                    let high = high + low;
+                    let width = if wide { 18 } else { 2 };
+                    let lower = (high + half) / spacing;
+                    let upper = (high + width - 1 + half) / spacing;
+                    let expected = if lower == upper { Some(lower) } else { None };
+                    assert!(super::rounded(high, top, wide) == expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn compact_integer_and_embedded_point_match_short_input() {
+        // Keep the token and hint fixed. Only the padded slice gets
+        // the full lookahead. Move the point through every suffix lane.
+        for sign in ["", "-"] {
+            let source = format!("{}9876543210123456789,12345678901234567890123456789012", sign);
+            let start = sign.len();
+            for width in 1..20 {
+                let end = start + width;
+                for lane in 0..width {
+                    for byte in [b'0', b'1', b'9', b'.'] {
+                        if byte == b'.' && (lane == 0 || lane + 1 == width) { continue; }
+                        if byte == b'0' && lane == 0 && width > 1 { continue; }
+                        let mut input = source.as_bytes().to_vec();
+                        input[start + lane] = byte;
+                        input[end] = b',';
+                        let scalar = super::read(&input[..end], end, false).unwrap();
+                        let padded = super::read(&input, end, false).unwrap();
+                        assert!(scalar.2 == end && padded == scalar);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn integer_groups_match_scalar_for_every_byte_and_lane() {
+        for sign in ["", "-"] {
+            let start = sign.len() + 1;
+            let source = format!("{}12345678901234567.89", sign);
+            for pos in 0..16 {
+                for byte in 0..256u32 {
+                    let mut bytes = source.as_bytes().to_vec();
+                    bytes[start + pos] = byte as u8;
+                    let parsed = super::read(&bytes, bytes.len(), true);
+                    if byte >= 48 && byte <= 57 {
+                        let (value, places, end) = parsed.unwrap();
+                        let mut expected = 1u64;
+                        for i in 0..16 {
+                            let digit = bytes[start + i].checked_sub(b'0').unwrap();
+                            expected = expected.checked_mul(10).unwrap().checked_add(digit as u64).unwrap();
+                        }
+                        expected = expected.checked_mul(100).unwrap().checked_add(89).unwrap();
+                        assert!(end == bytes.len() && places == 2 && value == expected);
+                    } else if let Some((_, _, end)) = parsed {
+                        // A point can start a valid fraction, but the second point must stop it.
+                        assert!(end == if byte == 46 { start + 16 } else { start + pos });
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn whole_matches_scalar_for_each_byte_and_position() {
+        for i in 0..19 {
+            for b in 0..256u32 {
+                let mut digits = *b"1234567890123456789";
+                digits[i] = b as u8;
+                let mut scalar = Some(0u64);
+                for c in digits {
+                    if c < b'0' || c > b'9' || (scalar == Some(0) && c == b'0') {
+                        scalar = None;
+                        break;
+                    }
+                    scalar = Some(scalar.unwrap().checked_mul(10).unwrap().checked_add((c - b'0') as u64).unwrap());
+                }
+                if digits[0] != b'-' {
+                    assert!(whole(&digits, 0) == scalar);
+                }
+                let mut signed = *b"-1234567890123456789";
+                signed[i + 1] = b as u8;
+                assert!(whole(&signed, 1) == scalar);
+            }
+        }
+    }
+
+    #[test]
+    fn boundary_classifies_every_byte_in_every_lane() {
+        for i in 0..32 {
+            for b in 0..256u32 {
+                let mut bytes = [b'0'; 32];
+                bytes[i] = b as u8;
+                let expected = if bytes[i] < b'-' || bytes[i] > b'9' { Some(i) } else { None };
+                assert!(boundary(u8x32::from_array(bytes)) == expected);
+            }
+        }
+    }
+
+    #[test]
+    fn compact_width_rejects_wrapped_and_oversized_hints() {
+        // A signed, three-digit whole part puts the point at offset four.
+        for point in 0..5 {
+            for hint in 0..33 {
+                let expected = point + 2 <= hint && hint <= point + 18;
+                assert!(super::compact_fraction(point, hint) == expected);
+            }
+            assert!(!super::compact_fraction(point, usize::MAX));
+        }
+    }
+
+    #[test]
+    fn tail_decodes_every_four_digit_block() {
+        for n in 0..10000u64 {
+            let bytes = [
+                b'0' + (n / 1000) as u8,
+                b'0' + (n / 100 % 10) as u8,
+                b'0' + (n / 10 % 10) as u8,
+                b'0' + (n % 10) as u8, 0, 47, 58, 255,
+            ];
+            assert!(tail(u8x8::from_array(bytes), 4) == Some((n, 10000)));
+        }
+    }
+
+    #[test]
+    fn tail_matches_scalar_at_every_width_and_lane() {
+        // Exercise every byte both as part of the number and as lookahead.
+        for width in 1..9 {
+            for i in 0..8 {
+                for b in 0..256u32 {
+                    let mut block = *b"01234567";
+                    block[i] = b as u8;
+                    let mut scalar = Some(0u64);
+                    let mut scale = 1u64;
+                    for j in 0..width {
+                        let c = block[j];
+                        if c < b'0' || c > b'9' { scalar = None; break; }
+                        scale = scale.checked_mul(10).unwrap();
+                        scalar = Some(scalar.unwrap().checked_mul(10).unwrap().checked_add((c - b'0') as u64).unwrap());
+                    }
+                    let result = tail(u8x8::from_array(block), width);
+                    if let Some(value) = scalar {
+                        assert!(result == Some((value, scale)));
+                    } else {
+                        assert!(result.is_none());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn eight_checks_all_positions_and_byte_values() {
+        assert!(eight(u8x8::from_slice(b"00000000")) == Some(0));
+        assert!(eight(u8x8::from_slice(b"99999999")) == Some(99999999));
+        for i in 0..8 {
+            for b in 0..256u32 {
+                let mut block = *b"01234567";
+                block[i] = b as u8;
+                let mut scalar = Some(0u64);
+                for c in block {
+                    if c < b'0' || c > b'9' { scalar = None; break; }
+                    scalar = Some(scalar.unwrap().checked_mul(10).unwrap().checked_add((c - b'0') as u64).unwrap());
+                }
+                assert!(eight(u8x8::from_array(block)) == scalar);
+            }
+        }
+    }
+}

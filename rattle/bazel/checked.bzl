@@ -1,10 +1,12 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project: see guizo/registry/policy/checked-other-compiler.toml.
 
 """Takes the logic's and the library's proof results from a release, in place of checking them.
 
 With `--define checked=take`, each of their steps copies its outputs from build/checked, which is
 trusted. With `--define checked=record`, each runs as usual and also packs them. Otherwise this does nothing.
+Both need the usual //bazel:rattle, since the results are kept by the compiler that made them.
 """
 
 CHECKED_ATTRIBUTES = {
@@ -28,6 +30,10 @@ def actions_for(ctx):
         fail("--define checked has to be off, record or take")
     if mode == "off" or not _is_released(ctx.label):
         return ctx.actions
+
+    # checked.sh hashes _checked_by, so no other compiler may stand for it.
+    if ctx.executable._rattle != ctx.file._checked_by:
+        fail("--define checked=%s needs --//bazel:rattle=//:bootstrapped; use checked=off with another compiler" % mode)
 
     def run_shell(command, tools, arguments, inputs, outputs, progress_message, **kwargs):
         # A release has only the theorem of NAME.tests, and not the steps that running its tests adds.

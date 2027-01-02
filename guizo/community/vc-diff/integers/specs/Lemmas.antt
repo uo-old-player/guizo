@@ -1,0 +1,46 @@
+-- Facts about the mathematical reader. These do not assume that the machine code is correct.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.integers.specs.Digits use number, overflow, read, scan
+from native.List use drop, drop-append_of_le, length, length-append, length-drop
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- The implementation guards the multiply before doing any machine arithmetic.
+pub fits : (acc byte : ℕ) → acc ≤ 33554431 → acc * 128 + byte % 128 ≤ 4294967295
+fits acc byte bound = grind
+
+pub too_large : (acc byte : ℕ) → 33554431 < acc → 4294967295 < acc * 128 + byte % 128
+too_large acc byte bound = omega
+
+scan_success : (acc pos : ℕ) (input suffix : List ℕ) (value next : ℕ)
+    → scan acc pos input ≡ number value next
+    → (pos < next) × (next ≤ pos + length input) × (value ≤ 4294967295)
+      × (scan acc pos (input ++ suffix) ≡ number value next)
+scan_success acc pos [] suffix value next found = absurd (cc)
+scan_success acc pos (byte ∷ rest) suffix value next found =
+    grind (scan_success (acc * 128 + byte % 128) (pos + 1) rest suffix value next)
+
+-- Appending bytes after a complete number cannot change its value or end position.
+pub read_success : (input suffix : List ℕ) (start value next : ℕ)
+    → read input start ≡ number value next
+    → (start < next) × (next ≤ length input) × (value ≤ 4294967295)
+      × (read (input ++ suffix) start ≡ number value next)
+read_success input suffix start value next found =
+    let inside : start ≤ length input = grind in
+    grind (length-append input suffix, length-drop start input,
+        drop-append_of_le start input suffix inside,
+        scan_success 0 start (drop start input) suffix value next)
+
+-- More bytes can complete a truncated number, but cannot repair an overflow.
+scan_overflow : (acc pos : ℕ) (input suffix : List ℕ)
+    → scan acc pos input ≡ overflow → scan acc pos (input ++ suffix) ≡ overflow
+scan_overflow acc pos [] suffix found = absurd (cc)
+scan_overflow acc pos (byte ∷ rest) suffix found =
+    grind (scan_overflow (acc * 128 + byte % 128) (pos + 1) rest suffix)
+
+pub read_overflow : (input suffix : List ℕ) (start : ℕ)
+    → read input start ≡ overflow → read (input ++ suffix) start ≡ overflow
+read_overflow input suffix start found =
+    let inside : start ≤ length input = grind in
+    grind (length-append input suffix, drop-append_of_le start input suffix inside,
+        scan_overflow 0 start (drop start input) suffix)

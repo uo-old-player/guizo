@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: a closure's signature or a witness doesn't keep a bound from deciding an unknown.
 
 //! Setting the unknowns of a bound that is stuck, from the only impl or assumption that could meet it.
 //!
@@ -15,7 +16,7 @@ ghost { from RattleLemmas.Options use IfSome };
 
 use super::{Asked, Found, Progress, Solver};
 use crate::Pretense;
-use crate::assumed::{Assumed, arguments_fit, refers_to_unknown};
+use crate::assumed::{Assumed, arguments_fit};
 use crate::bounds::{as_bound, open, trait_in, with_fresh_unknowns};
 use crate::impls::{candidate, of_trait};
 use crate::matching::Fit;
@@ -25,6 +26,7 @@ use crate::probing::has_parameter;
 use base::{ItemId, SmallVec};
 use types::proved::Inference;
 use types::{Goal, Head, Item, LangItem, Parameter, Part, Sort, Survey, Table, Ty, UnknownKind};
+use walk::Preorder;
 
 impl Solver<'_> {
     /// If just one impl or assumption could meet the bound, makes the bound fit it. So no other
@@ -132,8 +134,30 @@ impl Solver<'_> {
             && inference.survey(bound, self.items.limits()) == Survey::HasUnknown
             && !self.is_overridden(inference, trait_id, self_ty)
             && (self.has_one_way(inference, trait_id, self_ty)
-                || (!refers_to_unknown(inference, bound)
-                    && !inference.any_part(bound, |part| self.may_be_other_form(inference, part))))
+                || !self.may_hold_unsized(inference, bound))
+    }
+
+    /// Whether an unknown is behind a pointer that would be another type, if that had no size. An impl
+    /// can't tell types apart by a closure's signature or by a witness, so an unknown there is no other way
+    /// to meet a bound.
+    fn may_hold_unsized(&self, inference: &Inference, bound: Ty) -> bool
+        requires ready { IsReady self.now inference.now }
+        requires has { Has inference.now.table bound }
+    {
+        let mut walk = Preorder::new(bound);
+        while let Some(part) = walk.next() {
+            let head = inference.head(part);
+            if matches!(head, Head::Closure(_) | Head::Impl(_) | Head::BuiltIn(_)) {
+                continue;
+            }
+            if self.may_be_other_form(inference, part)
+                || (matches!(head, Head::Reference(_)) && has_unknown_child(inference, part))
+            {
+                return true;
+            }
+            walk.enter(inference.children(part));
+        }
+        false
     }
 
     /// Whether a struct or an enum has just one impl of the trait, whatever its arguments are.
@@ -324,6 +348,17 @@ impl Solver<'_> {
         matches!(fit, Fit::IfNumbers | Fit::Maybe)
             && self.infer_from_impl(inference, item, asked, &mut Vec::new()) != Found::Nothing
     }
+}
+
+fn has_unknown_child(inference: &Inference, ty: Ty) -> bool
+    requires { Has inference.now.table ty }
+{
+    for &child in inference.children(ty) {
+        if inference.unknown_kind(child) == Some(UnknownKind::Any) {
+            return true;
+        }
+    }
+    false
 }
 
 fn ask(inference: &Inference, trait_id: ItemId, bound: Ty) -> Asked

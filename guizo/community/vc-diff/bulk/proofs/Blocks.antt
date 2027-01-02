@@ -1,0 +1,60 @@
+from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.format.specs.Reader use Bytes
+from Rattle.format.specs.Instructions use copy_back, run
+from native.List use drop, get_or, length, lengths, elements, take, take-suc
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Peel off the last byte of the block. Before that byte, its source is still in xs.
+pub chunk : (k n d : ℕ) (xs : Bytes) → k ≤ n → k ≤ d → d ≤ length xs
+    → copy_back n d xs ≡ copy_back (n - k) d (xs ++ take k (drop (length xs - d) xs))
+chunk zero n d xs kn kd fits = grind append-nil
+chunk (suc k) n d xs kn kd fits =
+    let src = drop (length xs - d) xs in
+    let ys = xs ++ take k src in
+    let prev = chunk k n d xs omega omega fits in
+    let remaining : n - k ≡ suc (n - suc k) = omega in
+    let same : get_or ys (length ys - d) 0 ≡ get_or src k 0 = grind (lengths, elements) in
+    let next = take-suc src k 0 (grind lengths) in
+    prev ∙ ap (λ m. copy_back m d ys) remaining ∙ (grind append_assoc)
+
+-- The last two periods agree. Appending their common next byte preserves this fact.
+abbrev same : ℕ → Bytes → Type 0
+same d xs = (i : ℕ) → i < d →
+    get_or xs (length xs - (d + d) + i) 0 ≡ get_or xs (length xs - d + i) 0
+
+slide : (d : ℕ) (xs : Bytes) → 1 ≤ d → d + d ≤ length xs → same d xs
+    → same d (xs ++ [ get_or xs (length xs - d) 0 ])
+slide d xs positive fits eq i small =
+    let cases : (i + 1 < d) ⊎ (i + 1 ≡ d) = omega in
+    elim cases [
+      | inl inside ↦ grind (lengths, elements, eq (i + 1) inside)
+      | inr last ↦ grind (lengths, elements)
+    ]
+
+twice : (n d : ℕ) (xs : Bytes) → 1 ≤ d → d + d ≤ length xs → same d xs
+    → copy_back n d xs ≡ copy_back n (d + d) xs
+twice zero d xs positive fits eq = refl
+twice (suc n) d xs positive fits eq =
+    let more = slide d xs positive fits eq in
+    let ys = xs ++ [ get_or xs (length xs - d) 0 ] in
+    let rest = twice n d ys positive (grind lengths) more in
+    grind (eq 0 positive)
+
+-- The first block is a complete copy of the current period.
+pub double : (n d : ℕ) (xs : Bytes) → 1 ≤ d → d ≤ n → d ≤ length xs
+    → copy_back n d xs ≡ copy_back (n - d) (d + d) (xs ++ take d (drop (length xs - d) xs))
+double n d xs positive dn fits =
+    let ys = xs ++ take d (drop (length xs - d) xs) in
+    let eq : same d ys = λ i small. grind (lengths, elements) in
+    chunk d n d xs dn omega fits ∙ twice (n - d) d ys positive (grind lengths) eq
+
+-- A period of one is exactly a RUN of the last byte.
+pub single : (n : ℕ) (xs : Bytes) → 1 ≤ length xs
+    → copy_back n 1 xs ≡ run n (get_or xs (length xs - 1) 0) xs
+single zero xs positive = refl
+single (suc n) xs positive =
+    let ys = xs ++ [ get_or xs (length xs - 1) 0 ] in
+    let more = single n ys (grind lengths) in
+    grind (lengths, elements)

@@ -1,0 +1,147 @@
+equivalent 1.0.3, Apache-2.0 OR MIT, https://github.com/indexmap-rs/equivalent
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -61,9 +61,111 @@
+ 
+ #![no_std]
+ 
+-use core::borrow::Borrow;
++extern crate alloc;
++
++use alloc::borrow::Cow;
++use alloc::boxed::Box;
++use alloc::rc::Rc;
++use alloc::string::String;
++use alloc::sync::Arc;
++use alloc::vec::Vec;
+ use core::cmp::Ordering;
+ 
++/// What a key of a map lends to be compared with a query. The compiler of Guizo has no `str` or `[T]` as the argument of
++/// a trait, so `Borrow` can't say it: here `&str` and `&[T]` are the queries.
++pub trait Keyed<Q: ?Sized> {
++    fn equals(&self, query: &Q) -> bool;
++}
++
++/// The same for the order.
++pub trait KeyedOrd<Q: ?Sized>: Keyed<Q> {
++    fn order(&self, query: &Q) -> Ordering;
++}
++
++impl<T: Eq> Keyed<T> for T {
++    #[inline]
++    fn equals(&self, query: &T) -> bool {
++        PartialEq::eq(query, self)
++    }
++}
++
++impl<T: Ord> KeyedOrd<T> for T {
++    #[inline]
++    fn order(&self, query: &T) -> Ordering {
++        Ord::cmp(query, self)
++    }
++}
++
++macro_rules! keyed_as_target {
++    ($($key:ty),*) => {
++        $(
++            impl<T: Eq> Keyed<T> for $key {
++                #[inline]
++                fn equals(&self, query: &T) -> bool {
++                    PartialEq::eq(query, &**self)
++                }
++            }
++
++            impl<T: Ord> KeyedOrd<T> for $key {
++                #[inline]
++                fn order(&self, query: &T) -> Ordering {
++                    Ord::cmp(query, &**self)
++                }
++            }
++        )*
++    };
++}
++
++keyed_as_target!(&T, &mut T, Box<T>, Rc<T>, Arc<T>);
++
++macro_rules! keyed_as_text {
++    ($($key:ty),*) => {
++        $(
++            impl Keyed<&str> for $key {
++                #[inline]
++                fn equals(&self, query: &&str) -> bool {
++                    let text: &str = &**self;
++                    *query == text
++                }
++            }
++
++            impl KeyedOrd<&str> for $key {
++                #[inline]
++                fn order(&self, query: &&str) -> Ordering {
++                    let text: &str = &**self;
++                    Ord::cmp(*query, text)
++                }
++            }
++        )*
++    };
++}
++
++keyed_as_text!(String, Box<str>, Rc<str>, Arc<str>, Cow<'_, str>);
++
++macro_rules! keyed_as_slice {
++    ($($key:ty),*) => {
++        $(
++            impl<T: Eq> Keyed<&[T]> for $key {
++                #[inline]
++                fn equals(&self, query: &&[T]) -> bool {
++                    let part: &[T] = &**self;
++                    *query == part
++                }
++            }
++
++            impl<T: Ord> KeyedOrd<&[T]> for $key {
++                #[inline]
++                fn order(&self, query: &&[T]) -> Ordering {
++                    let part: &[T] = &**self;
++                    Ord::cmp(*query, part)
++                }
++            }
++        )*
++    };
++}
++
++keyed_as_slice!(Vec<T>, Box<[T]>, Rc<[T]>, Arc<[T]>);
++
+ /// Key equivalence trait.
+ ///
+ /// This trait allows hash table lookup to be customized. It has one blanket
+@@ -82,12 +184,11 @@
+ 
+ impl<Q: ?Sized, K: ?Sized> Equivalent<K> for Q
+ where
+-    Q: Eq,
+-    K: Borrow<Q>,
++    K: Keyed<Q>,
+ {
+     #[inline]
+     fn equivalent(&self, key: &K) -> bool {
+-        PartialEq::eq(self, key.borrow())
++        key.equals(self)
+     }
+ }
+ 
+@@ -109,11 +210,10 @@
+ 
+ impl<Q: ?Sized, K: ?Sized> Comparable<K> for Q
+ where
+-    Q: Ord,
+-    K: Borrow<Q>,
++    K: KeyedOrd<Q>,
+ {
+     #[inline]
+     fn compare(&self, key: &K) -> Ordering {
+-        Ord::cmp(self, key.borrow())
++        key.order(self)
+     }
+ }

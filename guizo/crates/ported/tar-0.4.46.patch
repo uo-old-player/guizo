@@ -1,0 +1,398 @@
+tar 0.4.46, MIT OR Apache-2.0, https://github.com/alexcrichton/tar-rs
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/archive.rs
++++ b/src/archive.rs
+@@ -17,11 +17,17 @@
+ /// A top-level representation of an archive file.
+ ///
+ /// This archive can have an entry added to it and it can be iterated over.
+-pub struct Archive<R: ?Sized + Read> {
++pub struct Archive<R: Read> {
+     inner: ArchiveInner<R>,
+ }
+ 
+-pub struct ArchiveInner<R: ?Sized> {
++pub struct ArchiveInner<R> {
++    head: Head,
++    obj: RefCell<R>,
++}
++
++/// What an archive knows besides its reader.
++pub struct Head {
+     pos: Cell<u64>,
+     mask: u32,
+     unpack_xattrs: bool,
+@@ -30,7 +36,6 @@
+     preserve_mtime: bool,
+     overwrite: bool,
+     ignore_zeros: bool,
+-    obj: RefCell<R>,
+ }
+ 
+ /// An iterator over the entries of an archive.
+@@ -39,12 +44,45 @@
+     _ignored: marker::PhantomData<&'a Archive<R>>,
+ }
+ 
+-trait SeekRead: Read + Seek {}
+-impl<R: Read + Seek> SeekRead for R {}
++/// The reader of an archive, whatever its type is.
++trait Source {
++    fn pull(&self, into: &mut [u8]) -> io::Result<usize>;
++}
++
++impl<R: Read> Source for RefCell<R> {
++    fn pull(&self, into: &mut [u8]) -> io::Result<usize> {
++        self.borrow_mut().read(into)
++    }
++}
++
++trait Jump {
++    fn jump(&self, to: SeekFrom) -> io::Result<u64>;
++}
++
++impl<R: Seek> Jump for RefCell<R> {
++    fn jump(&self, to: SeekFrom) -> io::Result<u64> {
++        self.borrow_mut().seek(to)
++    }
++}
++
++/// Reads from the archive and counts what was read.
++#[derive(Clone, Copy)]
++pub struct Shared<'a> {
++    head: &'a Head,
++    obj: &'a dyn Source,
++}
++
++impl Read for Shared<'_> {
++    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
++        let i = self.obj.pull(into)?;
++        self.head.pos.set(self.head.pos.get() + i as u64);
++        Ok(i)
++    }
++}
+ 
+ struct EntriesFields<'a> {
+-    archive: &'a Archive<dyn Read + 'a>,
+-    seekable_archive: Option<&'a Archive<dyn SeekRead + 'a>>,
++    archive: Shared<'a>,
++    seekable_archive: Option<&'a dyn Jump>,
+     next: u64,
+     done: bool,
+     raw: bool,
+@@ -55,6 +93,8 @@
+     pub fn new(obj: R) -> Archive<R> {
+         Archive {
+             inner: ArchiveInner {
++                obj: RefCell::new(obj),
++                head: Head {
+                 mask: u32::MIN,
+                 unpack_xattrs: false,
+                 preserve_permissions: false,
+@@ -62,8 +102,8 @@
+                 preserve_mtime: true,
+                 overwrite: true,
+                 ignore_zeros: false,
+-                obj: RefCell::new(obj),
+                 pos: Cell::new(0),
++                },
+             },
+         }
+     }
+@@ -80,8 +120,7 @@
+     /// iterator returns), then the contents read for each entry may be
+     /// corrupted.
+     pub fn entries(&mut self) -> io::Result<Entries<'_, R>> {
+-        let me: &mut Archive<dyn Read> = self;
+-        me._entries(None).map(|fields| Entries {
++        self._entries(None).map(|fields| Entries {
+             fields,
+             _ignored: marker::PhantomData,
+         })
+@@ -109,8 +148,7 @@
+     /// ar.unpack("foo").unwrap();
+     /// ```
+     pub fn unpack<P: AsRef<Path>>(&mut self, dst: P) -> io::Result<()> {
+-        let me: &mut Archive<dyn Read> = self;
+-        me._unpack(dst.as_ref())
++        self._unpack(dst.as_ref())
+     }
+ 
+     /// Set the mask of the permission bits when unpacking this entry.
+@@ -124,7 +162,7 @@
+     ///
+     /// The mask is 0 by default and is currently only implemented on Unix.
+     pub fn set_mask(&mut self, mask: u32) {
+-        self.inner.mask = mask;
++        self.inner.head.mask = mask;
+     }
+ 
+     /// Indicate whether extended file attributes (xattrs on Unix) are preserved
+@@ -135,7 +173,7 @@
+     /// Windows, however, if other archive implementations are found which do
+     /// this as well.
+     pub fn set_unpack_xattrs(&mut self, unpack_xattrs: bool) {
+-        self.inner.unpack_xattrs = unpack_xattrs;
++        self.inner.head.unpack_xattrs = unpack_xattrs;
+     }
+ 
+     /// Indicate whether extended permissions (like suid on Unix) are preserved
+@@ -144,7 +182,7 @@
+     /// This flag is disabled by default and is currently only implemented on
+     /// Unix.
+     pub fn set_preserve_permissions(&mut self, preserve: bool) {
+-        self.inner.preserve_permissions = preserve;
++        self.inner.head.preserve_permissions = preserve;
+     }
+ 
+     /// Indicate whether numeric ownership ids (like uid and gid on Unix)
+@@ -153,12 +191,12 @@
+     /// This flag is disabled by default and is currently only implemented on
+     /// Unix.
+     pub fn set_preserve_ownerships(&mut self, preserve: bool) {
+-        self.inner.preserve_ownerships = preserve;
++        self.inner.head.preserve_ownerships = preserve;
+     }
+ 
+     /// Indicate whether files and symlinks should be overwritten on extraction.
+     pub fn set_overwrite(&mut self, overwrite: bool) {
+-        self.inner.overwrite = overwrite;
++        self.inner.head.overwrite = overwrite;
+     }
+ 
+     /// Indicate whether access time information is preserved when unpacking
+@@ -166,7 +204,7 @@
+     ///
+     /// This flag is enabled by default.
+     pub fn set_preserve_mtime(&mut self, preserve: bool) {
+-        self.inner.preserve_mtime = preserve;
++        self.inner.head.preserve_mtime = preserve;
+     }
+ 
+     /// Ignore zeroed headers, which would otherwise indicate to the archive that it has no more
+@@ -174,7 +212,7 @@
+     ///
+     /// This can be used in case multiple tar archives have been concatenated together.
+     pub fn set_ignore_zeros(&mut self, ignore_zeros: bool) {
+-        self.inner.ignore_zeros = ignore_zeros;
++        self.inner.head.ignore_zeros = ignore_zeros;
+     }
+ }
+ 
+@@ -187,28 +225,29 @@
+     /// iterator returns), then the contents read for each entry may be
+     /// corrupted.
+     pub fn entries_with_seek(&mut self) -> io::Result<Entries<'_, R>> {
+-        let me: &Archive<dyn Read> = self;
+-        let me_seekable: &Archive<dyn SeekRead> = self;
+-        me._entries(Some(me_seekable)).map(|fields| Entries {
++        self._entries(Some(&self.inner.obj)).map(|fields| Entries {
+             fields,
+             _ignored: marker::PhantomData,
+         })
+     }
+ }
+ 
+-impl Archive<dyn Read + '_> {
++impl<R: Read> Archive<R> {
+     fn _entries<'a>(
+         &'a self,
+-        seekable_archive: Option<&'a Archive<dyn SeekRead + 'a>>,
++        seekable_archive: Option<&'a dyn Jump>,
+     ) -> io::Result<EntriesFields<'a>> {
+-        if self.inner.pos.get() != 0 {
++        if self.inner.head.pos.get() != 0 {
+             return Err(other(
+                 "cannot call entries unless archive is at \
+                  position 0",
+             ));
+         }
+         Ok(EntriesFields {
+-            archive: self,
++            archive: Shared {
++                head: &self.inner.head,
++                obj: &self.inner.obj,
++            },
+             seekable_archive,
+             done: false,
+             next: 0,
+@@ -290,11 +329,11 @@
+         let mut header_pos = self.next;
+         loop {
+             // Seek to the start of the next header in the archive
+-            let delta = self.next - self.archive.inner.pos.get();
++            let delta = self.next - self.archive.head.pos.get();
+             self.skip(delta)?;
+ 
+             // EOF is an indicator that we are at the end of the archive.
+-            if !try_read_all(&mut &self.archive.inner, header.as_mut_bytes())? {
++            if !try_read_all(&mut self.archive.clone(), header.as_mut_bytes())? {
+                 return Ok(None);
+             }
+ 
+@@ -306,7 +345,7 @@
+                 break;
+             }
+ 
+-            if !self.archive.inner.ignore_zeros {
++            if !self.archive.head.ignore_zeros {
+                 return Ok(None);
+             }
+             self.next += BLOCK_SIZE;
+@@ -357,17 +396,17 @@
+             size,
+             header_pos,
+             file_pos,
+-            data: vec![EntryIo::Data((&self.archive.inner).take(size))],
++            data: vec![EntryIo::Data(self.archive.take(size))],
+             header,
+             long_pathname: None,
+             long_linkname: None,
+             pax_extensions: None,
+-            mask: self.archive.inner.mask,
+-            unpack_xattrs: self.archive.inner.unpack_xattrs,
+-            preserve_permissions: self.archive.inner.preserve_permissions,
+-            preserve_mtime: self.archive.inner.preserve_mtime,
+-            overwrite: self.archive.inner.overwrite,
+-            preserve_ownerships: self.archive.inner.preserve_ownerships,
++            mask: self.archive.head.mask,
++            unpack_xattrs: self.archive.head.unpack_xattrs,
++            preserve_permissions: self.archive.head.preserve_permissions,
++            preserve_mtime: self.archive.head.preserve_mtime,
++            overwrite: self.archive.head.overwrite,
++            preserve_ownerships: self.archive.head.preserve_ownerships,
+         };
+ 
+         // Store where the next entry is, rounding up by 512 bytes (the size of
+@@ -484,7 +523,7 @@
+         let mut remaining = entry.size;
+         {
+             let data = &mut entry.data;
+-            let reader = &self.archive.inner;
++            let reader = self.archive;
+             let size = entry.size;
+             let mut add_block = |block: &GnuSparseHeader| -> io::Result<_> {
+                 if block.is_empty() {
+@@ -525,7 +564,7 @@
+                 let mut ext = GnuExtSparseHeader::new();
+                 ext.isextended[0] = 1;
+                 while ext.is_extended() {
+-                    if !try_read_all(&mut &self.archive.inner, ext.as_mut_bytes())? {
++                    if !try_read_all(&mut self.archive.clone(), ext.as_mut_bytes())? {
+                         return Err(other("failed to read extension"));
+                     }
+ 
+@@ -557,12 +596,13 @@
+             let pos = io::SeekFrom::Current(
+                 i64::try_from(amt).map_err(|_| other("seek position out of bounds"))?,
+             );
+-            (&seekable_archive.inner).seek(pos)?;
++            let pos = seekable_archive.jump(pos)?;
++            self.archive.head.pos.set(pos);
+         } else {
+             let mut buf = [0u8; 4096 * 8];
+             while amt > 0 {
+                 let n = cmp::min(amt, buf.len() as u64);
+-                let n = (&self.archive.inner).read(&mut buf[..n as usize])?;
++                let n = self.archive.clone().read(&mut buf[..n as usize])?;
+                 if n == 0 {
+                     return Err(other("unexpected EOF during skip"));
+                 }
+@@ -595,22 +635,6 @@
+     }
+ }
+ 
+-impl<R: ?Sized + Read> Read for &ArchiveInner<R> {
+-    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+-        let i = self.obj.borrow_mut().read(into)?;
+-        self.pos.set(self.pos.get() + i as u64);
+-        Ok(i)
+-    }
+-}
+-
+-impl<R: ?Sized + Seek> Seek for &ArchiveInner<R> {
+-    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+-        let pos = self.obj.borrow_mut().seek(pos)?;
+-        self.pos.set(pos);
+-        Ok(pos)
+-    }
+-}
+-
+ /// Try to fill the buffer from the reader.
+ ///
+ /// If the reader reaches its end before filling the buffer at all, returns `false`.
+--- a/src/builder.rs
++++ b/src/builder.rs
+@@ -805,11 +805,11 @@
+         append_extended_sparse_headers(dst, &sparse_entries)?;
+         for entry in sparse_entries.entries {
+             file.seek(io::SeekFrom::Start(entry.offset))?;
+-            io::copy(&mut file.take(entry.num_bytes), dst)?;
++            io::copy(&mut file.take(entry.num_bytes), &mut &mut *dst)?;
+         }
+         pad_zeroes(dst, sparse_entries.on_disk_size)?;
+     } else {
+-        let len = io::copy(file, dst)?;
++        let len = io::copy(file, &mut &mut *dst)?;
+         pad_zeroes(dst, len)?;
+     }
+ 
+@@ -1089,7 +1089,7 @@
+         let lseek = libc::lseek;
+ 
+         match unsafe { lseek(file.as_raw_fd(), offset, whence) } {
+-            -1 => Err(io::Error::last_os_error().raw_os_error().unwrap()),
++            -1 => Err(io::Error::from_raw_os_error(unsafe { *libc::__errno_location() }).raw_os_error().unwrap()),
+             off => Ok(off),
+         }
+     }
+--- a/src/entry.rs
++++ b/src/entry.rs
+@@ -9,7 +9,7 @@
+ 
+ use filetime::{self, FileTime};
+ 
+-use crate::archive::ArchiveInner;
++use crate::archive::Shared;
+ use crate::error::TarError;
+ use crate::header::bytes2path;
+ use crate::other;
+@@ -46,7 +46,7 @@
+ 
+ pub enum EntryIo<'a> {
+     Pad(io::Take<io::Repeat>),
+-    Data(io::Take<&'a ArchiveInner<dyn Read + 'a>>),
++    Data(io::Take<Shared<'a>>),
+ }
+ 
+ /// When unpacking items the unpacked thing is returned to allow custom
+@@ -749,7 +749,7 @@
+                 Some(f) => unsafe {
+                     let fd = f.as_raw_fd();
+                     if libc::fchown(fd, uid, gid) != 0 {
+-                        Err(io::Error::last_os_error())
++                        Err(io::Error::from_raw_os_error(unsafe { *libc::__errno_location() }))
+                     } else {
+                         Ok(())
+                     }
+@@ -762,7 +762,7 @@
+                         )
+                     })?;
+                     if libc::lchown(path.as_ptr(), uid, gid) != 0 {
+-                        Err(io::Error::last_os_error())
++                        Err(io::Error::from_raw_os_error(unsafe { *libc::__errno_location() }))
+                     } else {
+                         Ok(())
+                     }
+--- a/src/header.rs
++++ b/src/header.rs
+@@ -278,7 +278,7 @@
+     /// Panics if the length of the passed slice is not equal to 512.
+     pub fn from_byte_slice(bytes: &[u8]) -> &Header {
+         assert_eq!(bytes.len(), mem::size_of::<Header>());
+-        assert_eq!(mem::align_of_val(bytes), mem::align_of::<Header>());
++        assert_eq!(mem::align_of::<u8>(), mem::align_of::<Header>());
+         unsafe { &*(bytes.as_ptr() as *const Header) }
+     }
+ 

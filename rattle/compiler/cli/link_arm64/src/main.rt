@@ -1,0 +1,78 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! `link_arm64`: the one step `link --unproved --target aarch64-linux`, which writes an ELF executable for ARM64 Linux.
+//! **Nothing here is proved**, and the compiler's programs that have a verdict (`rattle`, `bootstrap`, `verified`) don't
+//! reach the code that this calls (`compiler/backend/linux_arm64`).
+//!
+//!     link_arm64 link --unproved --target aarch64-linux --library-crates ... --crate-name app --output app app.object ...
+//!
+//! It takes the objects that `rattle object` writes for x86-64 Linux, reads them as `link` does, and translates their code.
+//! So a crate is built once for both processors, and its source sees the conditions of x86-64 Linux. A program that calls C
+//! or Rust code (`--image`) is refused.
+
+#![targets("x86_64-linux")]
+
+use cli::arguments::{Arguments, Step};
+use cli::{disk, steps, stored};
+use pool::Pool;
+use std::process::ExitCode;
+
+const TARGET: &str = "aarch64-linux";
+
+const USAGE: &str = "error: this program does one step, `link --unproved --target aarch64-linux`, and takes no `--image`";
+
+#[unconfined]
+fn main() -> ExitCode {
+    let Ok(arguments) = std::env::try_args() else {
+        return cli::finish(Err(String::from("error: can't read the arguments as UTF-8")));
+    };
+    let words: Vec<String> = arguments.skip(1).collect();
+    cli::finish(run(words))
+}
+
+/// The other options are those of `link`, which doesn't know this target.
+#[unconfined]
+fn run(mut words: Vec<String>) -> Result<(), String> {
+    let place = words.iter().position(|word| word.as_str() == "--target");
+    let Some(at) = place else {
+        return Err(String::from(USAGE));
+    };
+    if at + 1 >= words.len() || words[at + 1].as_str() != TARGET {
+        return Err(String::from(USAGE));
+    }
+    words.remove(at + 1);
+    words.remove(at);
+
+    let arguments = Arguments::parse(&words)?;
+    if !matches!(arguments.step, Step::Link) || arguments.platform.is_windows() || arguments.image.is_some() {
+        return Err(String::from(USAGE));
+    }
+    disk::remove_old_output(arguments.output)?;
+    link(&arguments, &Pool::new(arguments.threads.unwrap_or(1)))
+}
+
+/// `cli::steps::link` and `link_inputs`, with `linux_arm64::link_program` as the linker.
+#[unconfined]
+fn link(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
+    let (versions, inputs) = steps::open_objects(arguments, pool)?;
+    steps::check_versions(&versions, arguments.unwinds)?;
+    let objects = stored::load_whole(inputs, pool)?;
+
+    let (limits, config) = (arguments.limits, arguments.runtime());
+    let program = linux_arm64::link_program(objects, arguments.crate_name, limits, config, pool)
+        .map_err(|error| failed(arguments, &error))?;
+
+    let outcome = disk::write_executable(arguments.output, &program);
+    parallel::leave(pool, program.into_runs());
+    outcome
+}
+
+fn failed(arguments: &Arguments<'_>, error: &linux_arm64::Error) -> String {
+    match error {
+        linux_arm64::Error::Build(error) => steps::link_error(arguments, error),
+        linux_arm64::Error::Untranslated(name, why) => {
+            format!("error: `{}` has x86-64 code with no translation to ARM64: {}", name.as_str(), why)
+        }
+    }
+}

@@ -1,0 +1,17 @@
+A mistake: it gives `None` for every key, also for one that has two numbers left.
+Refused with: `two_numbers` has goals that its tactic doesn't prove
+
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -78,10 +78,5 @@
+     ensures neither { 2 ^ 64 - 1 < key.old + 2 → (result ≡ None) × (key.new ≡ key.old) }
+     ensures differ { (first second : ℕ) → result ≡ Some (first , second) → first ≢ second }
+ {
+-    if key.next >= u64::MAX - 1 {
+-        return None;
+-    }
+-    let first = key.next()?.spend();
+-    let second = key.next()?.spend();
+-    Some((first, second))
++    None
+ }

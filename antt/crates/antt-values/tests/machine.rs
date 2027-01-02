@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: correction 1456 of guizo/registry/corrections.toml.
 
 //! The machine as the core meets it: items as bytes of the wire (docs/kernel/wire.md), values, blanks, limits.
 
@@ -425,6 +426,25 @@ fn what_the_writer_writes_the_kernel_judges() {
         let (ty, f, two, eight) = (nat_type(m), def(m, 20), nat(m, 2), nat(m, 8));
         let call = m.out().app(f, &[two]);
         assert!(equal(m, EMPTY, ty, call, eight));
+    });
+}
+
+#[test]
+fn a_char_literal_payload_must_be_one_char() {
+    task(NO_LIMIT, |m| {
+        let part = |payload: &[u8]| {
+            let mut bytes = vec![1, 48, 4, b'c', b'h', b'a', b'r'];
+            bytes.push(payload.len() as u8);
+            bytes.extend_from_slice(payload);
+            bytes
+        };
+        for bad in [&b"ab"[..], &b""[..], &[0xFF][..], &b"a b"[..]] {
+            assert!(m.terms_from(&part(bad), &[0]).is_err(), "{bad:?}");
+        }
+        for (good, want) in [("a", 'a'), ("\u{e9}", '\u{e9}'), ("\u{1f600}", '\u{1f600}')] {
+            let made = m.terms_from(&part(good.as_bytes()), &[0]).expect("a char");
+            assert!(matches!(m.terms.node(made[0]), Node::Char(c) if c == want));
+        }
     });
 }
 

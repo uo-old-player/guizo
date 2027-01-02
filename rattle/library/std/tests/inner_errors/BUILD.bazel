@@ -1,0 +1,14 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+# Taking the error out of an `io::Error` has no proof, so only a build with no theorem links it. `expected.txt` is what Rust's own `std` prints for the
+# same source.
+program_test(
+    name = "inner_errors",
+    output = "expected.txt",
+    optimize_too = True,
+    proved = False,
+    deps = ["//library/std"],
+)

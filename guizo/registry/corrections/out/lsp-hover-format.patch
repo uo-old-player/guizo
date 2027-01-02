@@ -1,0 +1,23 @@
+diff --git a/antt/crates/antt-lsp/src/server.rs b/antt/crates/antt-lsp/src/server.rs
+index b92dc9850..715790672 100644
+--- a/antt/crates/antt-lsp/src/server.rs
++++ b/antt/crates/antt-lsp/src/server.rs
+@@ -208,18 +208,6 @@ impl<'f> Server<'f> {
+             )),
+             "initialize" => {
+                 self.initialized = true;
+-                // The client lists formats in order of preference. Keep Markdown as the default.
+-                let formats = &params["capabilities"]["textDocument"]["hover"]["contentFormat"];
+-                self.plain_hover = formats
+-                    .as_array()
+-                    .into_iter()
+-                    .flatten()
+-                    .find_map(|format| match format.as_str()? {
+-                        "plaintext" => Some(true),
+-                        "markdown" => Some(false),
+-                        _ => None,
+-                    })
+-                    .unwrap_or(false);
+                 Ok(self.capabilities())
+             }
+             "shutdown" => {

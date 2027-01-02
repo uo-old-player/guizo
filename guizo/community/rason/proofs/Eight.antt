@@ -1,0 +1,76 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Eight ⦃this_target : ThisTarget⦄ where
+from Rattle.rason.crate.proofs.Digits use run_append, coefficient_append, point_append
+from Rattle.rason.crate.needs use number-fixed-append_eight-returns-clause-prefix-goal
+from Rattle.rason.types use Start
+from native.List use take, drop, take-add
+from Rattle.rason.crate.needs use number-fixed-integer_groups-prove-goal, number-fixed-integer_groups-returns-clause-prefix-goal
+from Rattle.rason.crate.needs use number-fixed-whole-returns-clause-prefix-goal
+from Rattle.rason.crate.proofs.FractionRun use integer_digits
+from Rattle.rason.specs use run, coefficient, after_point
+from Rattle.rason.types use Dot, Integer, Fraction
+from RattleGenerated.Prelude use List, ℕ, inl, ◌+◌, ◌*◌, ◌≡◌
+
+pub number-fixed-append_eight-returns-clause-prefix {𝓁} : number-fixed-append_eight-returns-clause-prefix-goal {𝓁}
+number-fixed-append_eight-returns-clause-prefix it n found =
+    let xs = it.args.bytes.now in
+    let i = it.args.start in
+    let before = take i xs in
+    let block = take 8 (drop i xs) in
+    let got = it.eight-digits.ensures.sound _ it.in_ok-digits.is in
+    grind_qf only (found, it.requires.prefix, it.from_slice.ensures.value, it.index.ensures.value,
+        take-add i 8 xs, run_append Start before block, point_append 0 before block,
+        coefficient_append 0 before block, got.1, got.2, got.3 it.args.value)
+
+abbrev whole_prefix : List ℕ → ℕ → Type 0
+whole_prefix xs v =
+    (run Start xs ≡ Integer) × (after_point 0 xs ≡ 0) × (coefficient 0 xs ≡ v)
+
+append_group : (xs : List ℕ) (i v n : ℕ) →
+    whole_prefix (take i xs) v →
+    let block = take 8 (drop i xs) in
+    run Dot block ≡ Fraction → coefficient v block ≡ v * 100000000 + n →
+    whole_prefix (take (i + 8) xs) (v * 100000000 + n)
+append_group xs i v n before digits value =
+    let prefix = take i xs in
+    let block = take 8 (drop i xs) in
+    grind_qf only (before, value, integer_digits block (inl digits), take-add i 8 xs,
+        run_append Start prefix block, point_append 0 prefix block, coefficient_append 0 prefix block)
+
+pub number-fixed-whole-returns-clause-prefix {𝓁} : number-fixed-whole-returns-clause-prefix-goal {𝓁}
+number-fixed-whole-returns-clause-prefix it v found =
+    let xs = it.args.bytes.now in
+    let i = it.args.start in
+    let h = it.in_ok-head.field-0 in
+    let m = it.in_ok-middle.field-0 in
+    let l = it.in_ok-last.field-0 in
+    let first = it.leading_three-head.ensures.prefix h it.in_ok-head.is in
+    let mid = it.eight-middle.ensures.sound m it.in_ok-middle.is in
+    let last = it.eight-last.ensures.sound l it.in_ok-last.is in
+    let middle = append_group xs (i + 3) h m (first.0, first.1, first.2)
+        (grind_qf only (mid.1, it.from_slice.ensures.value, it.index.ensures.value))
+        (grind_qf only (mid.3 h, it.from_slice.ensures.value, it.index.ensures.value)) in
+    let a = h * 100000000 + m in
+    let full = append_group xs (i + 11) a l (grind_qf only middle)
+        (grind_qf only (last.1, it.from_slice-2.ensures.value, it.index-2.ensures.value))
+        (grind_qf only (last.3 a, it.from_slice-2.ensures.value, it.index-2.ensures.value)) in
+    grind_qf only (found, full, first.3, first.4, mid.0, last.0)
+
+pub number-fixed-integer_groups-prove {𝓁} : number-fixed-integer_groups-prove-goal {𝓁}
+number-fixed-integer_groups-prove it =
+    let head = it.args.head in
+    let digits = it.eight-a.ensures.sound _ it.in-Some.is in
+    let block = append_group it.args.bytes.now it.args.start head it.in-Some.field-0 it.requires.prefix
+        (grind_qf only (digits.1, it.from_slice.ensures.value, it.index.ensures.value))
+        (grind_qf only (digits.3 head, it.from_slice.ensures.value, it.index.ensures.value)) in
+    grind_qf only (block, it.value.is)
+
+pub number-fixed-integer_groups-returns-clause-prefix {𝓁} :
+    number-fixed-integer_groups-returns-clause-prefix-goal {𝓁}
+number-fixed-integer_groups-returns-clause-prefix it =
+    let head = it.value.result in
+    let digits = it.eight-b.ensures.sound _ it.in-Some-eight.is in
+    let block = append_group it.args.bytes.now (it.args.start + 8) head it.in-Some-eight.field-0 it.prove
+        (grind_qf only (digits.1, it.from_slice-2.ensures.value, it.index-2.ensures.value))
+        (grind_qf only (digits.3 head, it.from_slice-2.ensures.value, it.index-2.ensures.value)) in
+    grind_qf only block

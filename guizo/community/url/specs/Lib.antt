@@ -1,0 +1,5 @@
+from RattleGenerated.Prelude use Bool, leb, ltb, ℕ, ◌&&◌
+
+-- Valid TCP/UDP port range [1, 65535].
+abbrev pub valid_port : ℕ → Bool
+valid_port p = ltb 0 p && leb p 65535

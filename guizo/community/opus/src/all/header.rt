@@ -1,0 +1,440 @@
+use std::string::String;
+use std::vec::Vec;
+
+const HEAD_MAGIC: &[u8] = b"OpusHead";
+const TAGS_MAGIC: &[u8] = b"OpusTags";
+
+#[derive(Drop, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpusHeaderError {
+    Truncated,
+    BadMagic,
+    UnsupportedVersion,
+    BadChannelCount,
+    BadMapping,
+    BadText,
+}
+
+fn starts_with(data: &[u8], prefix: &[u8]) -> bool {
+    if data.len() < prefix.len() {
+        return false;
+    }
+    let mut index: usize = 0;
+    while index < prefix.len() {
+        if data[index] != prefix[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+pub fn is_opus_head(packet: &[u8]) -> bool {
+    starts_with(packet, HEAD_MAGIC)
+}
+
+pub fn is_opus_tags(packet: &[u8]) -> bool {
+    starts_with(packet, TAGS_MAGIC)
+}
+
+fn read_u16_le(data: &[u8], at: usize) -> u16 {
+    (data[at] as u16) | ((data[at + 1] as u16) << 8)
+}
+
+fn read_u32_le(data: &[u8], at: usize) -> u32 {
+    (data[at] as u32)
+        | ((data[at + 1] as u32) << 8)
+        | ((data[at + 2] as u32) << 16)
+        | ((data[at + 3] as u32) << 24)
+}
+
+#[derive(Drop, Clone, Debug)]
+pub struct OpusHead {
+    version: u8,
+    channels: u8,
+    pre_skip: u16,
+    input_sample_rate: u32,
+    output_gain: i16,
+    mapping_family: u8,
+    stream_count: u8,
+    coupled_count: u8,
+    mapping: Vec<u8>,
+}
+
+impl OpusHead {
+    pub fn parse(packet: &[u8]) -> Result<OpusHead, OpusHeaderError> {
+        if !is_opus_head(packet) {
+            return Err(OpusHeaderError::BadMagic);
+        }
+        if packet.len() < 19 {
+            return Err(OpusHeaderError::Truncated);
+        }
+        let version = packet[8];
+        if (version & 0xf0) != 0 {
+            return Err(OpusHeaderError::UnsupportedVersion);
+        }
+        let channels = packet[9];
+        if channels == 0 {
+            return Err(OpusHeaderError::BadChannelCount);
+        }
+        let pre_skip = read_u16_le(packet, 10);
+        let input_sample_rate = read_u32_le(packet, 12);
+        let output_gain = read_u16_le(packet, 16) as i16;
+        let mapping_family = packet[18];
+        let mut mapping: Vec<u8> = Vec::new();
+        if mapping_family == 0 {
+            if channels > 2 {
+                return Err(OpusHeaderError::BadChannelCount);
+            }
+            mapping.push(0);
+            if channels == 2 {
+                mapping.push(1);
+            }
+            return Ok(OpusHead {
+                version: version,
+                channels: channels,
+                pre_skip: pre_skip,
+                input_sample_rate: input_sample_rate,
+                output_gain: output_gain,
+                mapping_family: mapping_family,
+                stream_count: 1,
+                coupled_count: channels - 1,
+                mapping: mapping,
+            });
+        }
+        let table_end = 21 + (channels as usize);
+        if packet.len() < table_end {
+            return Err(OpusHeaderError::Truncated);
+        }
+        if mapping_family == 1 && channels > 8 {
+            return Err(OpusHeaderError::BadChannelCount);
+        }
+        let stream_count = packet[19];
+        let coupled_count = packet[20];
+        if stream_count == 0 || coupled_count > stream_count {
+            return Err(OpusHeaderError::BadMapping);
+        }
+        let decoded = (stream_count as u32) + (coupled_count as u32);
+        if decoded > 255 {
+            return Err(OpusHeaderError::BadMapping);
+        }
+        let mut index: usize = 21;
+        while index < table_end {
+            let entry = packet[index];
+            if entry != 255 && (entry as u32) >= decoded {
+                return Err(OpusHeaderError::BadMapping);
+            }
+            mapping.push(entry);
+            index += 1;
+        }
+        Ok(OpusHead {
+            version: version,
+            channels: channels,
+            pre_skip: pre_skip,
+            input_sample_rate: input_sample_rate,
+            output_gain: output_gain,
+            mapping_family: mapping_family,
+            stream_count: stream_count,
+            coupled_count: coupled_count,
+            mapping: mapping,
+        })
+    }
+
+    pub fn version(&self) -> u8 {
+        self.version
+    }
+
+    pub fn channels(&self) -> u8 {
+        self.channels
+    }
+
+    pub fn pre_skip(&self) -> u16 {
+        self.pre_skip
+    }
+
+    pub fn input_sample_rate(&self) -> u32 {
+        self.input_sample_rate
+    }
+
+    pub fn output_gain(&self) -> i16 {
+        self.output_gain
+    }
+
+    pub fn mapping_family(&self) -> u8 {
+        self.mapping_family
+    }
+
+    pub fn stream_count(&self) -> u8 {
+        self.stream_count
+    }
+
+    pub fn coupled_count(&self) -> u8 {
+        self.coupled_count
+    }
+
+    pub fn mapping(&self) -> &[u8] {
+        self.mapping.as_slice()
+    }
+}
+
+fn upper(byte: u8) -> u8 {
+    if byte >= b'a' && byte <= b'z' {
+        return byte - 32;
+    }
+    byte
+}
+
+fn text_of(data: &[u8], from: usize, to: usize, uppercase: bool) -> Result<String, OpusHeaderError> {
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut index = from;
+    while index < to {
+        if uppercase {
+            bytes.push(upper(data[index]));
+        } else {
+            bytes.push(data[index]);
+        }
+        index += 1;
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(text),
+        Err(_) => Err(OpusHeaderError::BadText),
+    }
+}
+
+#[derive(Drop, Clone, Debug)]
+pub struct OpusTags {
+    vendor: String,
+    names: Vec<String>,
+    values: Vec<String>,
+}
+
+impl OpusTags {
+    pub fn parse(packet: &[u8]) -> Result<OpusTags, OpusHeaderError> {
+        if !is_opus_tags(packet) {
+            return Err(OpusHeaderError::BadMagic);
+        }
+        if packet.len() < 16 {
+            return Err(OpusHeaderError::Truncated);
+        }
+        let vendor_len = read_u32_le(packet, 8) as usize;
+        let vendor_start: usize = 12;
+        if packet.len() - vendor_start < vendor_len {
+            return Err(OpusHeaderError::Truncated);
+        }
+        let vendor_end = vendor_start + vendor_len;
+        let vendor = text_of(packet, vendor_start, vendor_end, false)?;
+        if packet.len() - vendor_end < 4 {
+            return Err(OpusHeaderError::Truncated);
+        }
+        let count = read_u32_le(packet, vendor_end);
+        let mut cursor = vendor_end + 4;
+        let mut names: Vec<String> = Vec::new();
+        let mut values: Vec<String> = Vec::new();
+        let mut read: u32 = 0;
+        while read < count {
+            if packet.len() - cursor < 4 {
+                return Err(OpusHeaderError::Truncated);
+            }
+            let length = read_u32_le(packet, cursor) as usize;
+            cursor += 4;
+            if packet.len() - cursor < length {
+                return Err(OpusHeaderError::Truncated);
+            }
+            let end = cursor + length;
+            let mut split = cursor;
+            while split < end && packet[split] != b'=' {
+                split += 1;
+            }
+            if split < end {
+                let value_start = split + 1;
+                names.push(text_of(packet, cursor, split, true)?);
+                values.push(text_of(packet, value_start, end, false)?);
+            } else {
+                names.push(String::new());
+                values.push(text_of(packet, cursor, end, false)?);
+            }
+            cursor = end;
+            read += 1;
+        }
+        Ok(OpusTags { vendor: vendor, names: names, values: values })
+    }
+
+    pub fn vendor(&self) -> &str {
+        self.vendor.as_str()
+    }
+
+    pub fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    pub fn name(&self, index: usize) -> Option<&str> {
+        if index >= self.names.len() {
+            return None;
+        }
+        Some(self.names[index].as_str())
+    }
+
+    pub fn value(&self, index: usize) -> Option<&str> {
+        if index >= self.values.len() {
+            return None;
+        }
+        Some(self.values[index].as_str())
+    }
+
+    pub fn get(&self, name: &str) -> Option<&str> {
+        let wanted = name.as_bytes();
+        let mut index: usize = 0;
+        while index < self.names.len() {
+            let have = self.names[index].as_bytes();
+            if have.len() == wanted.len() {
+                let mut same = true;
+                let mut at: usize = 0;
+                while at < have.len() {
+                    if have[at] != upper(wanted[at]) {
+                        same = false;
+                    }
+                    at += 1;
+                }
+                if same {
+                    return Some(self.values[index].as_str());
+                }
+            }
+            index += 1;
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_opus_head, is_opus_tags, OpusHead, OpusHeaderError, OpusTags};
+    use std::vec::Vec;
+
+    fn bytes_of(parts: &[&[u8]]) -> Vec<u8> {
+        let mut out: Vec<u8> = Vec::new();
+        let mut part: usize = 0;
+        while part < parts.len() {
+            let mut index: usize = 0;
+            while index < parts[part].len() {
+                out.push(parts[part][index]);
+                index += 1;
+            }
+            part += 1;
+        }
+        out
+    }
+
+    fn same(left: &[u8], right: &[u8]) -> bool {
+        if left.len() != right.len() {
+            return false;
+        }
+        let mut index: usize = 0;
+        while index < left.len() {
+            if left[index] != right[index] {
+                return false;
+            }
+            index += 1;
+        }
+        true
+    }
+
+    #[test]
+    fn head_of_a_stereo_stream() {
+        let packet = bytes_of(&[b"OpusHead", &[1, 2, 0x38, 0x01, 0x80, 0xbb, 0, 0, 0, 0, 0]]);
+        assert!(is_opus_head(packet.as_slice()));
+        let head = OpusHead::parse(packet.as_slice()).unwrap();
+        assert_eq!(head.version(), 1);
+        assert_eq!(head.channels(), 2);
+        assert_eq!(head.pre_skip(), 312);
+        assert_eq!(head.input_sample_rate(), 48000);
+        assert_eq!(head.output_gain(), 0);
+        assert_eq!(head.mapping_family(), 0);
+        assert_eq!(head.stream_count(), 1);
+        assert_eq!(head.coupled_count(), 1);
+        assert!(same(head.mapping(), &[0u8, 1u8]));
+    }
+
+    #[test]
+    fn head_reads_a_negative_gain() {
+        let packet = bytes_of(&[b"OpusHead", &[1, 1, 0, 0, 0x44, 0xac, 0, 0, 0x00, 0xff, 0]]);
+        let head = OpusHead::parse(packet.as_slice()).unwrap();
+        assert_eq!(head.output_gain(), -256);
+        assert_eq!(head.input_sample_rate(), 44100);
+        assert_eq!(head.coupled_count(), 0);
+        assert!(same(head.mapping(), &[0u8]));
+    }
+
+    #[test]
+    fn head_of_a_surround_stream() {
+        let packet = bytes_of(&[
+            b"OpusHead",
+            &[1, 6, 0x38, 0x01, 0x80, 0xbb, 0, 0, 0, 0, 1, 4, 2, 0, 4, 1, 2, 3, 5],
+        ]);
+        let head = OpusHead::parse(packet.as_slice()).unwrap();
+        assert_eq!(head.channels(), 6);
+        assert_eq!(head.mapping_family(), 1);
+        assert_eq!(head.stream_count(), 4);
+        assert_eq!(head.coupled_count(), 2);
+        assert!(same(head.mapping(), &[0u8, 4u8, 1u8, 2u8, 3u8, 5u8]));
+    }
+
+    #[test]
+    fn head_rejects_what_it_cannot_read() {
+        assert_eq!(OpusHead::parse(b"OpusTags").err(), Some(OpusHeaderError::BadMagic));
+        assert_eq!(OpusHead::parse(b"OpusHead").err(), Some(OpusHeaderError::Truncated));
+        let future = bytes_of(&[b"OpusHead", &[16, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]]);
+        assert_eq!(OpusHead::parse(future.as_slice()).err(), Some(OpusHeaderError::UnsupportedVersion));
+        let silent = bytes_of(&[b"OpusHead", &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]);
+        assert_eq!(OpusHead::parse(silent.as_slice()).err(), Some(OpusHeaderError::BadChannelCount));
+        let wide = bytes_of(&[b"OpusHead", &[1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0]]);
+        assert_eq!(OpusHead::parse(wide.as_slice()).err(), Some(OpusHeaderError::BadChannelCount));
+        let short = bytes_of(&[b"OpusHead", &[1, 6, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 2, 0, 4]]);
+        assert_eq!(OpusHead::parse(short.as_slice()).err(), Some(OpusHeaderError::Truncated));
+        let wrong = bytes_of(&[b"OpusHead", &[1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 0, 1, 3]]);
+        assert_eq!(OpusHead::parse(wrong.as_slice()).err(), Some(OpusHeaderError::BadMapping));
+        let coupled = bytes_of(&[b"OpusHead", &[1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 0, 1]]);
+        assert_eq!(OpusHead::parse(coupled.as_slice()).err(), Some(OpusHeaderError::BadMapping));
+    }
+
+    #[test]
+    fn tags_give_the_vendor_and_the_comments() {
+        let packet = bytes_of(&[
+            b"OpusTags",
+            &[7, 0, 0, 0],
+            b"libopus",
+            &[3, 0, 0, 0],
+            &[16, 0, 0, 0],
+            b"title=discord.rt",
+            &[8, 0, 0, 0],
+            b"ARTIST=x",
+            &[5, 0, 0, 0],
+            b"loose",
+        ]);
+        assert!(is_opus_tags(packet.as_slice()));
+        let tags = OpusTags::parse(packet.as_slice()).unwrap();
+        assert_eq!(tags.vendor(), "libopus");
+        assert_eq!(tags.len(), 3);
+        assert_eq!(tags.name(0), Some("TITLE"));
+        assert_eq!(tags.value(0), Some("discord.rt"));
+        assert_eq!(tags.get("title"), Some("discord.rt"));
+        assert_eq!(tags.get("Title"), Some("discord.rt"));
+        assert_eq!(tags.get("artist"), Some("x"));
+        assert_eq!(tags.get("album"), None);
+        assert_eq!(tags.name(2), Some(""));
+        assert_eq!(tags.value(2), Some("loose"));
+        assert_eq!(tags.name(3), None);
+    }
+
+    #[test]
+    fn tags_reject_what_they_cannot_read() {
+        assert_eq!(OpusTags::parse(b"OpusHead").err(), Some(OpusHeaderError::BadMagic));
+        assert_eq!(OpusTags::parse(b"OpusTags").err(), Some(OpusHeaderError::Truncated));
+        let long_vendor = bytes_of(&[b"OpusTags", &[9, 0, 0, 0], b"lib", &[0, 0, 0, 0]]);
+        assert_eq!(OpusTags::parse(long_vendor.as_slice()).err(), Some(OpusHeaderError::Truncated));
+        let missing = bytes_of(&[b"OpusTags", &[3, 0, 0, 0], b"lib", &[2, 0, 0, 0], &[3, 0, 0, 0], b"a=b"]);
+        assert_eq!(OpusTags::parse(missing.as_slice()).err(), Some(OpusHeaderError::Truncated));
+        let cut = bytes_of(&[b"OpusTags", &[3, 0, 0, 0], b"lib", &[1, 0, 0, 0], &[9, 0, 0, 0], b"a=b"]);
+        assert_eq!(OpusTags::parse(cut.as_slice()).err(), Some(OpusHeaderError::Truncated));
+        let text = bytes_of(&[b"OpusTags", &[2, 0, 0, 0], &[0xff, 0xfe], &[0, 0, 0, 0]]);
+        assert_eq!(OpusTags::parse(text.as_slice()).err(), Some(OpusHeaderError::BadText));
+    }
+}

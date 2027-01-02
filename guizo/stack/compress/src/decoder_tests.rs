@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/compress/src/decoder_tests.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
 // Modified by the Guizo project: this note was added, and nothing else changed.
 
 //! Tests of `Decoder` (#1772): every stream is decoded whole, by the old
@@ -9,7 +9,7 @@
 //! must give the same bytes and the same answer.
 
 use crate::decoder::{Decoder, Format};
-use crate::inflate::WINDOW;
+use crate::inflate::{Inflater, WINDOW};
 use crate::{Error, deflate, gunzip, gzip, inflate, reference, unzlib, zlib};
 
 pub(crate) fn hex(s: &str) -> Vec<u8> {
@@ -699,4 +699,25 @@ fn a_short_answer_does_not_keep_the_room_of_a_long_one() {
     assert!(inflate(&long, 1 << 20).unwrap().capacity() <= 66);
     // And the limit bounds the room from the start.
     assert!(inflate(&deflate(b"abc"), 3).unwrap().capacity() <= 66);
+}
+
+/// Reads a raw stream a byte at a time with one `Inflater`: its output, and how often it made the fixed codes.
+fn made_fixed(stream: &str) -> (Vec<u8>, usize) {
+    let mut inflater = Inflater::new();
+    let mut left = 100;
+    for byte in hex(stream) {
+        inflater.run(&mut &[byte][..], &mut left).unwrap();
+    }
+    let mut output = vec![0; inflater.waiting()];
+    inflater.take(&mut output);
+    assert!(inflater.is_end());
+    (output, inflater.made_fixed)
+}
+
+#[test]
+fn the_fixed_codes_stay_until_a_dynamic_block() {
+    // Six blocks with the fixed codes, of one letter each.
+    assert_eq!(made_fixed("4a032813a00a8052014a014c1100"), (b"fixed!".to_vec(), 1));
+    // "a", a dynamic block with "aaa", then "b" and "c" with the fixed codes again.
+    assert_eq!(made_fixed("4a041000070200000000405afd4f804a022c1900"), (b"aaaabc".to_vec(), 2));
 }

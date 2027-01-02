@@ -113,6 +113,11 @@ answers run-proved hello 0 run --proved "$home/examples/hello.rt"
 answers run-status "" 2 run "$home/examples/installments" 10000 0
 answers run-proved-crate "$three" 0 run --proved --release "$home/examples/installments" 10000 3
 
+# The manual came along, and is read with no network.
+if ! guizo guide guide || ! guizo guide-page guide reference || ! grep -q '^# Rattle reference$' "$out/guide-page.out"; then
+  fail "guizo guide printed no manual"
+fi
+
 # The program is written only after its proofs.
 if guizo prove prove -o "$work/split" "$home/examples/installments"; then
   [ "$("$work/split" 10000 3)" = "$three" ] || fail "the proved program did not split 100.00 in three"
@@ -226,6 +231,43 @@ END
 answers run-command $'from the child\nSome(3)' 0 run "$work/starts.rt"
 refused prove-command '`Command` starts another program, which no proof covers yet' prove -o "$work/starts" "$work/starts.rt"
 [ ! -e "$work/starts" ] || fail "a program that starts another one was refused, and was written"
+
+# The formatter and the page writer, on the new program. They need the Python of `guizo test`.
+if env -i PATH=/usr/bin:/bin python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2> /dev/null; then
+  cp -r "$home/new" "$work/page/laid"
+  sed -i 's/    paid - price/      paid-price/' "$work/page/laid/src/main.rt"
+  if guizo fmt-check fmt "$work/page/laid" --check; then
+    fail "guizo fmt --check must end with 1 on a file that is not laid out"
+  fi
+  guizo fmt fmt "$work/page/laid" || fail "guizo fmt did not end well"
+  # Not every system has `cmp`.
+  [ "$(sha256sum < "$home/new/src/main.rt")" = "$(sha256sum < "$work/page/laid/src/main.rt")" ] ||
+    fail "guizo fmt did not lay the file out again"
+  guizo doc doc "$work/page/laid" || fail "guizo doc did not end well"
+  grep -qF 'nothing_is_kept' "$work/page/laid/target/doc/index.html" 2> /dev/null ||
+    grep -qF 'A program with a promise' "$work/page/laid/target/doc/index.html" 2> /dev/null ||
+    fail "guizo doc wrote no page with the comment of the program"
+  # Both ask the language server that is in the archive.
+  for words in 'show change --callers' map; do
+    echo "== ${words%% *}: guizo $words"
+    # shellcheck disable=SC2016 # the script gets the command as $0
+    keep "${words%% *}" /usr/bin:/bin sh -c 'cd laid && exec "$0" "$@"' "$home/bin/guizo" $words ||
+      fail "guizo $words did not end well"
+    grep -qF 'fn change(price: u64, paid: u64) -> u64' "$out/${words%% *}.out" ||
+      fail "guizo $words did not print the function of the program"
+  done
+fi
+
+# The language server, spoken to as an editor does. It needs a Python, which not every system has.
+here=$(cd "$(dirname "$0")" && pwd)
+if env -i PATH=/usr/bin:/bin python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2> /dev/null; then
+  cp -r "$home/new" "$work/page/served"
+  echo "== lsp: the server, as an editor speaks to it"
+  keep lsp /usr/bin:/bin python3 "$here/lsp-try.py" "$work/home/.guizo/bin/guizo" "$work/page/served" ||
+    fail "guizo lsp did not answer as an editor needs"
+else
+  echo "== lsp: not tried, there is no python3 of version 3.10 or later here"
+fi
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures thing(s) went wrong:"

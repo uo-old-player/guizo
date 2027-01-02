@@ -1,0 +1,36 @@
+-- A coordinate in units of 10^(-places). Read the digits left to right.
+-- A point is required exactly when places is positive. It separates
+-- a nonempty whole part from exactly that many fractional digits.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌
+from RattleIntegers.Integer use neg_ℤ, pos, ℤ
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev pub scan : (value left : ℕ) (started point : Bool) → List ℕ → Option ℕ
+scan v left started point [] = cond (started && eqb left 0) (some v) none
+scan v left started point (c ∷ more) =
+    cond (eqb c 46)
+      (cond (started && not point && ltb 0 left) (scan v left true true more) none)
+      (let next = v * 10 + (c - 48) in
+       cond (leb 48 c && leb c 57 && not (point && eqb left 0) && leb next (2 ^ 63))
+         (scan next (cond point (left - 1) left) true point more) none)
+
+abbrev pub signed : Bool → Option ℕ → Option ℤ
+signed _ none = none
+signed true (some v) = some (neg_ℤ (pos v))
+signed false (some v) = cond (ltb v (2 ^ 63)) (some (pos v)) none
+
+abbrev pub fixed : List ℕ → ℕ → Option ℤ
+fixed [] _ = none
+fixed (c ∷ more) places =
+    cond (eqb c 45) (signed true (scan 0 places false false more))
+      (signed false (scan 0 places false false (c ∷ more)))
+
+hundredths : fixed [ 45, 49, 46, 50, 53 ] 2 ≡ some (neg_ℤ (pos 125))
+hundredths = refl
+
+no-rounding : fixed [ 49, 46, 50, 53 ] 1 ≡ none
+no-rounding = refl

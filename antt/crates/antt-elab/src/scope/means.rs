@@ -1,8 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Modified by the Guizo project: correction E269 of guizo/registry/corrections.toml.
 
-// Modified by the Guizo project: corrections R111 and R131 of guizo/registry/corrections.toml.
 //! Where a dotted name begins, and the way down from there: one walk over the graph of names (docs/elaborator/s3-scope-and-resolution.md, §3.5).
 //!
 //! Names form one graph. At the top stand the libraries and `Prim`; under a library its modules; under a module its items; under a data
@@ -23,6 +21,8 @@ enum At {
     Module {
         name: String,
         table: Option<Arc<ModuleExports>>,
+        /// a record or data type sharing this module's spelling when one segment remains
+        beside: Option<GlobalId>,
     },
     /// a record or a data type
     Type(GlobalId),
@@ -58,8 +58,8 @@ pub(super) enum ByTheTree {
 
 /// A step of the walk down a dotted name ([`Scoper::module_below`]).
 enum Step {
-    /// to a module: its whole name, and its table if that is at hand
-    To(String, Option<Arc<ModuleExports>>),
+    /// to a module: its whole name, its table if that is at hand, and any co-named type sharing its spelling when one segment remains
+    To(String, Option<Arc<ModuleExports>>, Option<GlobalId>),
     /// nowhere, and what is left of the name is not for the table either: the next name is a child that this file may not name, or the module's `mod` lines have not been read, or
     /// [`Scoper::sees_one_of_two`] holds
     Short,
@@ -113,8 +113,8 @@ impl std::fmt::Display for Dotted<'_> {
 
 /// What a dotted name begins with ([`Scoper::path_begins`]).
 pub(super) enum Begins<'x> {
-    /// modules: the table of the last of them, as this file sees it, and what is left of the name
-    Modules(Arc<ModuleExports>, &'x str),
+    /// modules: the table of the last of them, as this file sees it, what is left of the name, and any co-named type sharing its spelling when one segment remains
+    Modules(Arc<ModuleExports>, &'x str, Option<GlobalId>),
     /// modules, of which one is not to be had: the whole name of the module at which the walk stopped, and what is left of the name. That module's table is not at hand, or the next name is a
     /// child of it that this file may not name ([`Scoper::not_had`])
     NotHad(String, &'x str),
@@ -193,7 +193,11 @@ impl<'a, 't> Scoper<'a, 't> {
             _ if self.leads_on(&name) => None,
             _ => return None,
         };
-        Some(At::Module { name, table })
+        Some(At::Module {
+            name,
+            table,
+            beside: None,
+        })
     }
 
     /// Notes that a walk ended at `module`, reached by `route`, with no table, if another check could read on: the loader's reason is one to which no file is held ([`WhyNot::a_file_is_held_to_it`]), its native extension is not enabled, or its library is not at hand.
@@ -377,6 +381,7 @@ impl<'a, 't> Scoper<'a, 't> {
         let module = |t: &Arc<ModuleExports>| At::Module {
             name: t.module.clone(),
             table: Some(Arc::clone(t)),
+            beside: None,
         };
         // (In a term that a front end hands over it leads only where a whole path leads there, into the modules that the term's lines name.)
         if rooted {
@@ -444,14 +449,32 @@ impl<'a, 't> Scoper<'a, 't> {
             {
                 return Head::At(At::Type(item), false);
             }
+            let beside = (names.len() == 2
+                && (self.frames.means(first)).is_some_and(|it| !it.own && it.at > HEADER))
+            .then(|| self.type_named(first))
+            .flatten();
             // (a line of the header may bring the child itself under its name: then it is at hand with the header, and is not asked for)
             let brought = self.frames.qualifier(first);
             let is = (self.mounted_as(&child)).map_or(&child, |(_, library)| library);
             return match brought.filter(|t| t.module == *is) {
-                Some(t) => Head::At(module(t), false),
+                Some(t) => Head::At(
+                    At::Module {
+                        name: t.module.clone(),
+                        table: Some(Arc::clone(t)),
+                        beside,
+                    },
+                    false,
+                ),
                 None => {
                     let (name, table) = self.child_at(child.clone(), &child);
-                    Head::At(At::Module { name, table }, false)
+                    Head::At(
+                        At::Module {
+                            name,
+                            table,
+                            beside,
+                        },
+                        false,
+                    )
                 }
             };
         }
@@ -527,7 +550,14 @@ impl<'a, 't> Scoper<'a, 't> {
                     // (the field does not stand in for it: the name is refused at its place)
                     if missed && by_a_star && self.mentioned.is_some() && !self.in_a_probe {
                         let (name, table) = (first.to_string(), None);
-                        return Head::At(At::Module { name, table }, false);
+                        return Head::At(
+                            At::Module {
+                                name,
+                                table,
+                                beside: None,
+                            },
+                            false,
+                        );
                     }
                     Head::Nothing
                 }
@@ -571,9 +601,17 @@ impl<'a, 't> Scoper<'a, 't> {
                 }
                 Head::At(At::Type(item), false)
             }
-            Head::Shared(_, table) => {
+            Head::Shared(item, table) => {
+                let beside = (names.len() == 2).then_some(item);
                 let (name, table) = (table.module.clone(), Some(table));
-                Head::At(At::Module { name, table }, false)
+                Head::At(
+                    At::Module {
+                        name,
+                        table,
+                        beside,
+                    },
+                    false,
+                )
             }
             head => head,
         }
@@ -606,14 +644,30 @@ impl<'a, 't> Scoper<'a, 't> {
         let plain = Unmarked::of(left[0]);
         let name = plain.characters();
         let below = format!("{module}.{name}");
+        let beside_in = |t: &Arc<ModuleExports>| -> Option<GlobalId> {
+            (left.len() == 2)
+                .then(|| match self.asked.named(t, left[0])[..] {
+                    [item] if self.asked.is_namespace(t, item) => Some(item.global),
+                    _ => None,
+                })
+                .flatten()
+        };
         // (A term that a front end hands over has the modules that its lines name, by the paths that they write.)
         if let (None, true, Some(Ok(named))) = (&self.mentioned, whole, self.held(route)) {
-            return Step::To(named.module.clone(), Some(Arc::clone(named)));
+            return Step::To(
+                named.module.clone(),
+                Some(Arc::clone(named)),
+                table.and_then(beside_in),
+            );
         }
         if table.is_none_or(|it| it.file == self.file)
-            && let Some(it) = self.block_below(module, left)
+            && let Some((it, beside)) = self.block_below(module, left)
         {
-            return Step::To(it.module.clone(), Some(it));
+            return Step::To(
+                it.module.clone(),
+                Some(it),
+                beside.or_else(|| table.and_then(beside_in)),
+            );
         }
         let a_block = table.is_some_and(|it| it.block_in > 0);
         match if a_block {
@@ -628,7 +682,7 @@ impl<'a, 't> Scoper<'a, 't> {
                 if let Some(from) = table {
                     child = child.map(|it| self.behind_the_terms_of(from, it));
                 }
-                return Step::To(name, child);
+                return Step::To(name, child, table.and_then(beside_in));
             }
             // (It is asked for all the same: the loader then has the reason, or reads the lines.)
             ByTheTree::Barred(_) | ByTheTree::NotRead => {
@@ -674,7 +728,7 @@ impl<'a, 't> Scoper<'a, 't> {
                 self.named.came_by_a_row.set(true);
                 let seen = self.as_seen_behind_a_row(&row.table);
                 let seen = seen.map(|seen| self.behind_the_row(t, row, seen));
-                Step::To(row.table.module.clone(), seen)
+                Step::To(row.table.module.clone(), seen, beside_in(t))
             }
             // (The table has nothing so spelled: the name was meant for a module below, and the loader is asked, for its reason. Not in a term that a front end hands over, behind a name
             // that its header brings: no way leads down there. So too if the item has no members: a child may come beside it, and the table stay as it is.)
@@ -687,25 +741,6 @@ impl<'a, 't> Scoper<'a, 't> {
             }
             None => Step::NoModule,
         }
-    }
-
-    /// Whether the dotted `name` means a member of an item, and that is another thing than what `row` denotes: a row, of the same name, of the module that shares the item's spelling
-    /// ([`Self::covers`]).
-    pub(super) fn is_a_member_that_covers(&self, name: Dotted<'_>, row: &Import) -> bool {
-        let names: Vec<&str> = name.names.split('.').collect();
-        // (Not by the walk, which would count the line that brings the item as used.)
-        if names.len() == 2 {
-            return match self.head(name.rooted, &names, false) {
-                Head::Shared(item, _) | Head::At(At::Type(item), _) => self.covers(item, row),
-                _ => false,
-            };
-        }
-        let Begins::Modules(table, rest) = self.path_begins(name) else {
-            return false;
-        };
-        rest.split_once('.').is_some_and(|(item, _)| {
-            (self.asked.named(&table, item).iter()).any(|it| self.covers(it.global, row))
-        })
     }
 
     /// Whether `table` is that of a named block of this text.
@@ -830,7 +865,7 @@ impl<'a, 't> Scoper<'a, 't> {
             format!("is written `{path}`")
         };
         match self.path_begins_by(Dotted::plain(text), true) {
-            Begins::Modules(table, rest) => {
+            Begins::Modules(table, rest, _) => {
                 let there = rest.split('.').next().unwrap_or(rest);
                 if !self.asked.has_a_row(&table, there) {
                     return None;
@@ -894,6 +929,7 @@ impl<'a, 't> Scoper<'a, 't> {
                 At::Module {
                     mut name,
                     mut table,
+                    mut beside,
                 },
                 whole,
             ) => {
@@ -932,6 +968,16 @@ impl<'a, 't> Scoper<'a, 't> {
                     && let Some((below, more)) = self.below_a_mount(&way)
                     && let Some(more) = more.checked_sub(route.split('.').count())
                 {
+                    beside = (more == 1 && 1 + more + 1 == names.len())
+                        .then(|| {
+                            table
+                                .as_ref()
+                                .and_then(|t| match self.asked.named(t, names[1])[..] {
+                                    [item] if self.asked.is_namespace(t, item) => Some(item.global),
+                                    _ => None,
+                                })
+                        })
+                        .flatten();
                     (name, taken) = (first_name(&below).to_string(), 1 + more);
                     self.asked.asks_for(&name);
                     let from = table;
@@ -945,8 +991,8 @@ impl<'a, 't> Scoper<'a, 't> {
                     let next = format!("{route}.{}", Unmarked::of(names[taken]));
                     let at = (name.as_str(), next.as_str());
                     match self.module_below(at, table.as_ref(), &names[taken..], whole) {
-                        Step::To(n, t) => {
-                            (name, table, taken, route) = (n, t, taken + 1, next);
+                        Step::To(n, t, b) => {
+                            (name, table, beside, taken, route) = (n, t, b, taken + 1, next);
                             if table.is_some() {
                                 self.asked.steps_into(&name);
                             }
@@ -988,7 +1034,9 @@ impl<'a, 't> Scoper<'a, 't> {
                         Begins::NotHad(route.clone(), &text[from(taken)..])
                     }
                     (true, _) => Begins::Nothing,
-                    (false, Some(prim)) => Begins::Modules(Arc::clone(prim), &text[from(1)..]),
+                    (false, Some(prim)) => {
+                        Begins::Modules(Arc::clone(prim), &text[from(1)..], None)
+                    }
                     (false, None) => Begins::NotHad(module, &text[from(taken)..]),
                 };
                 // (Where the way stops short, or ends at a module whose table is not at hand, nothing is to be had.)
@@ -1022,7 +1070,7 @@ impl<'a, 't> Scoper<'a, 't> {
                         return Begins::NotHad(name, &text[from(taken)..]);
                     }
                 }
-                Begins::Modules(table, &text[from(taken)..])
+                Begins::Modules(table, &text[from(taken)..], beside)
             }
         }
     }
@@ -1034,7 +1082,7 @@ impl<'a, 't> Scoper<'a, 't> {
         name: Dotted<'x>,
     ) -> Option<(Arc<ModuleExports>, &'x str)> {
         match self.path_begins(name) {
-            Begins::Modules(table, rest) => Some((table, rest)),
+            Begins::Modules(table, rest, _) => Some((table, rest)),
             _ => None,
         }
     }

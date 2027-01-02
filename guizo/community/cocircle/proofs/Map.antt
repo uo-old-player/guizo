@@ -1,0 +1,63 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Map ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌/◌, ◌+◌
+from Rattle.cocircle.crate.needs use map-circle-returns-goal, map-height-returns-goal
+from Rattle.cocircle.specs use circle, sign
+from Rattle.cocircle.specs.Internal use lift, minor
+from Rattle.cocircle.specs.Lemmas.Ring use casts, int-injective
+from Rattle.cocircle.types use Point
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleIntegers.Integer use negative_part, positive_part, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+abbrev expansion : (a b c d : Point) (i j k l : ℤ) → ℤ
+expansion a b c d i j k l =
+    (minor a b *ℤ (k -ℤ l) +ℤ minor b c *ℤ (i -ℤ l) +ℤ minor c a *ℤ (j -ℤ l))
+    -ℤ (minor d a *ℤ (j -ℤ k) +ℤ minor d b *ℤ (k -ℤ i) +ℤ minor d c *ℤ (i -ℤ j))
+
+expanded : (a b c d : Point) → expansion a b c d (lift a) (lift b) (lift c) (lift d) ≡ circle a b c d
+expanded a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+doubled : (a b c d : Point) (i j k l : ℤ)
+    → expansion a b c d i j k l +ℤ expansion a b c d i j k l
+      ≡ expansion a b c d (i +ℤ i) (j +ℤ j) (k +ℤ k) (l +ℤ l)
+doubled a b c d i j k l = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+same-sign : (n : ℤ) → sign n ≡ sign (n +ℤ n)
+same-sign n = grind (integers)
+
+pub map-circle-returns {𝓁} : map-circle-returns-goal {𝓁}
+map-circle-returns known =
+    let a = known.args.a in
+    let b = known.args.b in
+    let c = known.args.c in
+    let d = known.args.d in
+    rw (known.compare.ensures.value, known.left.is, known.right.is,
+        known.term.ensures.value, known.term-2.ensures.value, known.term-3.ensures.value,
+        known.term-4.ensures.value, known.term-5.ensures.value, known.term-6.ensures.value)
+      (same-sign _ ∙ ap sign (
+        doubled a b c d known.height.result known.height-2.result known.height-3.result known.height-4.result
+          ∙ rw (known.height.ensures.value, known.height-2.ensures.value,
+                known.height-3.ensures.value, known.height-4.ensures.value) (expanded a b c d)))
+
+paired : (n h : ℤ) → (n ≡ h +ℤ h) ⊎ (n +ℤ pos 1 ≡ (h +ℤ pos 1) +ℤ (h +ℤ pos 1))
+    → (k : ℤ) × (n *ℤ (n +ℤ pos 1) ≡ k +ℤ k)
+paired n h parity =
+    elim parity [
+      | inl even ↦ (h *ℤ (n +ℤ pos 1), rw even (int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))))
+      | inr odd ↦ (n *ℤ (h +ℤ pos 1), rw odd (int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))))
+    ]
+
+consecutive : (n : ℤ) → (k : ℤ) × (n *ℤ (n +ℤ pos 1) ≡ k +ℤ k)
+consecutive n =
+    let h = pos (positive_part n / 2) -ℤ pos ((negative_part n + 1) / 2) in
+    paired n h (grind integers)
+
+pub map-height-returns {𝓁} : map-height-returns-goal {𝓁}
+map-height-returns known =
+    let (_, x) = consecutive known.args.p.x in
+    let (_, y) = consecutive known.args.p.y in
+    omega (integers, x, y, known.prove, known.x.is, known.y.is)

@@ -1,0 +1,13 @@
+[package]
+name = "tables"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+hashbrown_0_15 = { package = "hashbrown", version = "=0.15.5", default-features = false, features = ["default-hasher", "equivalent", "inline-more"] }
+hashbrown_0_16 = { package = "hashbrown", version = "=0.16.1", default-features = false, features = ["default-hasher", "equivalent", "inline-more"] }
+hashbrown_0_17 = { package = "hashbrown", version = "=0.17.1", default-features = false, features = ["default-hasher", "equivalent", "inline-more"] }
+indexmap = { version = "=2.14.2" }
+lru = { version = "=0.18.5" }

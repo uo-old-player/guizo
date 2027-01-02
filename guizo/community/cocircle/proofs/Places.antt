@@ -1,0 +1,123 @@
+-- Numbers written by their digits to the base 2^43: how far the later digits reach, and when they cannot change the sign.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.cocircle.specs use Small, five, sign
+from Rattle.cocircle.specs.Lemmas.Ring use casts, int-injective
+from Rattle.cocircle.types use Sign
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleIntegers.Integer use pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+abbrev base : ℤ
+base = pos (2 ^ 43)
+
+pub three : (h m l : ℤ) → five (pos 0) (pos 0) h m l ≡ (h *ℤ base +ℤ m) *ℤ base +ℤ l
+three h m l = omega integers
+
+pub minus : (b h m l i n k : ℤ)
+    → ((h -ℤ i) *ℤ b +ℤ (m -ℤ n)) *ℤ b +ℤ (l -ℤ k)
+      ≡ ((h *ℤ b +ℤ m) *ℤ b +ℤ l) -ℤ ((i *ℤ b +ℤ n) *ℤ b +ℤ k)
+minus b h m l i n k = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub plus : (b h m l i n k : ℤ)
+    → ((h +ℤ i) *ℤ b +ℤ (m +ℤ n)) *ℤ b +ℤ (l +ℤ k)
+      ≡ ((h *ℤ b +ℤ m) *ℤ b +ℤ l) +ℤ ((i *ℤ b +ℤ n) *ℤ b +ℤ k)
+plus b h m l i n k = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub products : (b h m l i n k : ℤ)
+    → ((((h *ℤ i) *ℤ b +ℤ (h *ℤ n +ℤ m *ℤ i)) *ℤ b +ℤ (h *ℤ k +ℤ m *ℤ n +ℤ l *ℤ i)) *ℤ b
+            +ℤ (m *ℤ k +ℤ l *ℤ n))
+          *ℤ b
+        +ℤ l *ℤ k
+      ≡ ((h *ℤ b +ℤ m) *ℤ b +ℤ l) *ℤ ((i *ℤ b +ℤ n) *ℤ b +ℤ k)
+products b h m l i n k = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub plus-five : (b a4 a3 a2 a1 a0 c4 c3 c2 c1 c0 : ℤ)
+    → ((((a4 +ℤ c4) *ℤ b +ℤ (a3 +ℤ c3)) *ℤ b +ℤ (a2 +ℤ c2)) *ℤ b +ℤ (a1 +ℤ c1)) *ℤ b +ℤ (a0 +ℤ c0)
+      ≡ ((((a4 *ℤ b +ℤ a3) *ℤ b +ℤ a2) *ℤ b +ℤ a1) *ℤ b +ℤ a0)
+        +ℤ ((((c4 *ℤ b +ℤ c3) *ℤ b +ℤ c2) *ℤ b +ℤ c1) *ℤ b +ℤ c0)
+plus-five b a4 a3 a2 a1 a0 c4 c3 c2 c1 c0 =
+    int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- ---- The leading digit apart from the rest
+
+apart-4 : (b top c3 c2 c1 c0 : ℤ)
+    → (((top *ℤ b +ℤ c3) *ℤ b +ℤ c2) *ℤ b +ℤ c1) *ℤ b +ℤ c0
+      ≡ top *ℤ (b *ℤ (b *ℤ b *ℤ b)) +ℤ (((c3 *ℤ b +ℤ c2) *ℤ b +ℤ c1) *ℤ b +ℤ c0)
+apart-4 b top c3 c2 c1 c0 = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+apart-3 : (b top c2 c1 c0 : ℤ)
+    → ((top *ℤ b +ℤ c2) *ℤ b +ℤ c1) *ℤ b +ℤ c0
+      ≡ top *ℤ (b *ℤ (b *ℤ b)) +ℤ ((c2 *ℤ b +ℤ c1) *ℤ b +ℤ c0)
+apart-3 b top c2 c1 c0 = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+apart-2 : (b top c1 c0 : ℤ) → (top *ℤ b +ℤ c1) *ℤ b +ℤ c0 ≡ top *ℤ (b *ℤ b) +ℤ (c1 *ℤ b +ℤ c0)
+apart-2 b top c1 c0 = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- ---- The size of the rest
+
+longer : (most : ℕ) (n digit : ℤ)
+    → Small most n
+    → Small (2 ^ 92) digit
+    → Small (most * 2 ^ 43 + 2 ^ 92) (n *ℤ base +ℤ digit)
+longer most n digit small next = (omega (integers, small, next), omega (integers, small, next))
+
+outweighed : (most unit : ℕ) (rest : ℤ)
+    → most < 2 ^ 93 * unit
+    → Small most rest
+    → (pos 0 -ℤ pos (2 ^ 93 * unit) <ℤ rest) × (rest <ℤ pos (2 ^ 93 * unit))
+outweighed most unit rest less small = (omega (integers, small), omega (integers, small))
+
+-- ---- The sign, once a leading part decides it
+
+-- What `settle` says of the sign that it returns, at any place of the leading part.
+abbrev pub Decides : (top : ℤ) (it : Sign) → Type 0
+Decides top it =
+    (unit : ℕ) (rest : ℤ)
+    → pos 0 -ℤ pos (2 ^ 93 * unit) <ℤ rest
+    → rest <ℤ pos (2 ^ 93 * unit)
+    → sign (top *ℤ pos (2 ^ 43 * unit) +ℤ rest) ≡ it
+
+outweighs : (top rest : ℤ) (it : Sign) (most unit : ℕ)
+    → Decides top it
+    → most < 2 ^ 93 * unit
+    → Small most rest
+    → sign (top *ℤ pos (2 ^ 43 * unit) +ℤ rest) ≡ it
+outweighs top rest it most unit decides less small =
+    let bounds = outweighed most unit rest less small in decides unit rest bounds.0 bounds.1
+
+pub decided-4 : (top c3 c2 c1 c0 : ℤ) (it : Sign)
+    → Small (2 ^ 92) c3
+    → Small (2 ^ 92) c2
+    → Small (2 ^ 92) c1
+    → Small (2 ^ 92) c0
+    → Decides top it
+    → it ≡ sign (five top c3 c2 c1 c0)
+decided-4 top c3 c2 c1 c0 it s3 s2 s1 s0 decides = sym (
+    ap sign (apart-4 base top c3 c2 c1 c0)
+    ∙ outweighs top _ it _ (2 ^ 129) decides omega
+        (longer _ _ c0 (longer _ _ c1 (longer _ c3 c2 s3 s2) s1) s0))
+
+pub decided-3 : (top c2 c1 c0 : ℤ) (it : Sign)
+    → Small (2 ^ 92) c2
+    → Small (2 ^ 92) c1
+    → Small (2 ^ 92) c0
+    → Decides top it
+    → it ≡ sign (((top *ℤ base +ℤ c2) *ℤ base +ℤ c1) *ℤ base +ℤ c0)
+decided-3 top c2 c1 c0 it s2 s1 s0 decides = sym (
+    ap sign (apart-3 base top c2 c1 c0)
+    ∙ outweighs top _ it _ (2 ^ 86) decides omega (longer _ _ c0 (longer _ c2 c1 s2 s1) s0))
+
+pub decided-2 : (top c1 c0 : ℤ) (it : Sign)
+    → Small (2 ^ 92) c1
+    → Small (2 ^ 92) c0
+    → Decides top it
+    → it ≡ sign ((top *ℤ base +ℤ c1) *ℤ base +ℤ c0)
+decided-2 top c1 c0 it s1 s0 decides = sym (
+    ap sign (apart-2 base top c1 c0)
+    ∙ outweighs top _ it _ (2 ^ 43) decides omega (longer _ c1 c0 s1 s0))
+
+pub decided-1 :
+    (top c0 : ℤ) (it : Sign) → Small (2 ^ 92) c0 → Decides top it → it ≡ sign (top *ℤ base +ℤ c0)
+decided-1 top c0 it s0 decides = sym (outweighs top c0 it _ 1 decides omega s0)

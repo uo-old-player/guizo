@@ -1,0 +1,56 @@
+-- The Gregorian calendar as ISO 8601 uses it: also before 1582, and with a year 0. A year has up to four digits here.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- Every fourth year is a leap year, but not every hundredth, but every four hundredth.
+abbrev pub is_leap : ℕ → Bool
+is_leap year = cond (eqb (year % 400) 0) true (cond (eqb (year % 100) 0) false (eqb (year % 4) 0))
+
+abbrev pub month_length : (year month : ℕ) → ℕ
+month_length year month = cond (eqb month 2) (cond (is_leap year) 29 28) (
+    cond (eqb month 4) 30
+      (cond (eqb month 6) 30 (cond (eqb month 9) 30 (cond (eqb month 11) 30 31))))
+
+abbrev pub IsDate : (year month day : ℕ) → Type 0
+IsDate year month day =
+    (year ≤ 9999) × (1 ≤ month) × (month ≤ 12) × (1 ≤ day) × (day ≤ month_length year month)
+
+-- ---- Counting days
+
+-- The days of the years before this one.
+abbrev pub years : ℕ → ℕ
+years zero = 0
+years (suc year) = years year + cond (is_leap year) 366 365
+
+-- The days of this many months of a year.
+abbrev pub months : (year count : ℕ) → ℕ
+months year zero = 0
+months year (suc count) = months year count + month_length year (suc count)
+
+-- How many days a date is after the first of January of the year 0.
+abbrev pub number : (year month day : ℕ) → ℕ
+number year month day = years year + months year (month - 1) + (day - 1)
+
+-- The weekday of a day with this number, where 1 is Monday and 7 is Sunday, as in ISO 8601.
+abbrev pub weekday : ℕ → ℕ
+weekday n = (n + 5) % 7 + 1
+
+-- The date of the day after. That it has the next number shows that `number` counts days.
+abbrev pub next : (year month day : ℕ) → ℕ × ℕ × ℕ
+next year month day =
+    cond (ltb day (month_length year month)) (year, month, day + 1)
+      (cond (ltb month 12) (year, month + 1, 1) (year + 1, 1, 1))
+
+-- ---- Text
+
+-- The digits of a number below 100. 48 is the digit 0.
+abbrev pub two : ℕ → List ℕ
+two n = [ n / 10 + 48, n % 10 + 48 ]
+
+-- The extended format of ISO 8601, like 2026-12-19. 45 is the hyphen.
+abbrev pub write : (year month day : ℕ) → List ℕ
+write year month day =
+    two (year / 100) ++ two (year % 100) ++ [ 45 ] ++ two month ++ [ 45 ] ++ two day

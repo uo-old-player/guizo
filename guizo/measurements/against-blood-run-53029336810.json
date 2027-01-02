@@ -1,0 +1,2902 @@
+{
+ "machine": {
+  "processor": "Intel(R) Xeon(R) 6975P-C",
+  "memory_mb": 15701,
+  "kernel": "7.0.0-1018-aws",
+  "container": "Ubuntu 24.04, 4 processors, 6 GB, no network",
+  "load_before_speed_compile_safety_and_after": [
+   "2.12 0.86 0.32",
+   "1.01 0.98 0.54",
+   "5.14 2.55 1.19",
+   "3.00 2.65 1.38"
+  ],
+  "times_utc": [
+   "2026-12-31T19:59:27Z",
+   "2026-12-31T20:04:51Z",
+   "2026-12-31T20:07:28Z",
+   "2026-12-31T20:09:15Z"
+  ]
+ },
+ "versions": {
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "blood": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)",
+  "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+  "guizo": [
+   "version: v0.1.0-alpha.7",
+   "commit: 32fe62499dc17eb15aa1ca14955532ff43c97a64"
+  ]
+ },
+ "speed": {
+  "rounds": 10,
+  "programs": {
+   "nbody": {
+    "build": {
+     "rust": {
+      "wall": 0.0837,
+      "user": 0.0607,
+      "sys": 0.0331,
+      "rss_kb": 112212,
+      "exit": 0
+     },
+     "rust-checked": {
+      "wall": 0.0927,
+      "user": 0.0801,
+      "sys": 0.023,
+      "rss_kb": 113680,
+      "exit": 0
+     },
+     "guizo": {
+      "wall": 0.1458,
+      "user": 0.1601,
+      "sys": 0.0387,
+      "rss_kb": 85720,
+      "exit": 0
+     },
+     "guizo-whole": {
+      "wall": 0.1419,
+      "user": 0.1599,
+      "sys": 0.029,
+      "rss_kb": 81336,
+      "exit": 0
+     },
+     "blood": {
+      "wall": 0.5826,
+      "user": 0.535,
+      "sys": 0.1171,
+      "rss_kb": 188212,
+      "exit": 0
+     },
+     "blood-o3-lto": {
+      "wall": 1.8925,
+      "user": 2.507,
+      "sys": 0.2355,
+      "rss_kb": 97796,
+      "exit": 0
+     }
+    },
+    "size": {
+     "rust": 4498168,
+     "rust-checked": 4497784,
+     "guizo": 91032,
+     "guizo-whole": 94920,
+     "blood": 108568,
+     "blood-o3-lto": 115096
+    },
+    "stripped": {
+     "rust": 342984,
+     "rust-checked": 342600,
+     "guizo": 80136,
+     "guizo-whole": 84232,
+     "blood": 108560,
+     "blood-o3-lto": 115088
+    },
+    "sha256": {
+     "rust": "39f97f4acafbbb13e5d5e4ea44f984629b211ef76419227c51ba33c4f4b0bf23",
+     "rust-checked": "39f97f4acafbbb13e5d5e4ea44f984629b211ef76419227c51ba33c4f4b0bf23",
+     "guizo": "39f97f4acafbbb13e5d5e4ea44f984629b211ef76419227c51ba33c4f4b0bf23",
+     "guizo-whole": "39f97f4acafbbb13e5d5e4ea44f984629b211ef76419227c51ba33c4f4b0bf23",
+     "blood": "39f97f4acafbbb13e5d5e4ea44f984629b211ef76419227c51ba33c4f4b0bf23",
+     "blood-o3-lto": "39f97f4acafbbb13e5d5e4ea44f984629b211ef76419227c51ba33c4f4b0bf23"
+    },
+    "median": {
+     "rust": {
+      "cpu": 0.6909,
+      "cpu_low": 0.688,
+      "cpu_high": 0.6933,
+      "wall": 0.6914,
+      "wall_low": 0.6882,
+      "wall_high": 0.6938,
+      "rss_kb": 2086.0
+     },
+     "rust-checked": {
+      "cpu": 0.8447,
+      "cpu_low": 0.8431,
+      "cpu_high": 0.8471,
+      "wall": 0.8452,
+      "wall_low": 0.8435,
+      "wall_high": 0.8475,
+      "rss_kb": 2192.0
+     },
+     "guizo": {
+      "cpu": 0.9222,
+      "cpu_low": 0.9191,
+      "cpu_high": 0.9272,
+      "wall": 0.9225,
+      "wall_low": 0.9194,
+      "wall_high": 0.9276,
+      "rss_kb": 360.0
+     },
+     "guizo-whole": {
+      "cpu": 0.923,
+      "cpu_low": 0.9182,
+      "cpu_high": 0.9243,
+      "wall": 0.9234,
+      "wall_low": 0.9185,
+      "wall_high": 0.9249,
+      "rss_kb": 360.0
+     },
+     "blood": {
+      "cpu": 0.6364,
+      "cpu_low": 0.6344,
+      "cpu_high": 0.64,
+      "wall": 0.6367,
+      "wall_low": 0.6347,
+      "wall_high": 0.6406,
+      "rss_kb": 1562.0
+     },
+     "blood-o3-lto": {
+      "cpu": 0.6391,
+      "cpu_low": 0.6358,
+      "cpu_high": 0.6406,
+      "wall": 0.6394,
+      "wall_low": 0.6361,
+      "wall_high": 0.6412,
+      "rss_kb": 1512.0
+     }
+    }
+   },
+   "spectral": {
+    "build": {
+     "rust": {
+      "wall": 0.0759,
+      "user": 0.0647,
+      "sys": 0.0218,
+      "rss_kb": 117904,
+      "exit": 0
+     },
+     "rust-checked": {
+      "wall": 0.0775,
+      "user": 0.0582,
+      "sys": 0.0287,
+      "rss_kb": 119172,
+      "exit": 0
+     },
+     "guizo": {
+      "wall": 0.1829,
+      "user": 0.3226,
+      "sys": 0.0524,
+      "rss_kb": 95036,
+      "exit": 0
+     },
+     "guizo-whole": {
+      "wall": 0.172,
+      "user": 0.3081,
+      "sys": 0.0383,
+      "rss_kb": 90904,
+      "exit": 0
+     },
+     "blood": {
+      "wall": 0.2357,
+      "user": 0.2584,
+      "sys": 0.0849,
+      "rss_kb": 181548,
+      "exit": 0
+     },
+     "blood-o3-lto": {
+      "wall": 0.7904,
+      "user": 1.3503,
+      "sys": 0.0798,
+      "rss_kb": 94628,
+      "exit": 0
+     }
+    },
+    "size": {
+     "rust": 4494072,
+     "rust-checked": 4495112,
+     "guizo": 136480,
+     "guizo-whole": 139808,
+     "blood": 114848,
+     "blood-o3-lto": 122464
+    },
+    "stripped": {
+     "rust": 338888,
+     "rust-checked": 339832,
+     "guizo": 121256,
+     "guizo-whole": 125352,
+     "blood": 114840,
+     "blood-o3-lto": 122456
+    },
+    "sha256": {
+     "rust": "b2adf8dbfa8bc4b0abd96ed74b1c4ce0ba44fc00c33fc5914d242d4da369c30a",
+     "rust-checked": "b2adf8dbfa8bc4b0abd96ed74b1c4ce0ba44fc00c33fc5914d242d4da369c30a",
+     "guizo": "b2adf8dbfa8bc4b0abd96ed74b1c4ce0ba44fc00c33fc5914d242d4da369c30a",
+     "guizo-whole": "b2adf8dbfa8bc4b0abd96ed74b1c4ce0ba44fc00c33fc5914d242d4da369c30a",
+     "blood": "b2adf8dbfa8bc4b0abd96ed74b1c4ce0ba44fc00c33fc5914d242d4da369c30a",
+     "blood-o3-lto": "b2adf8dbfa8bc4b0abd96ed74b1c4ce0ba44fc00c33fc5914d242d4da369c30a"
+    },
+    "median": {
+     "rust": {
+      "cpu": 0.3767,
+      "cpu_low": 0.3751,
+      "cpu_high": 0.3782,
+      "wall": 0.377,
+      "wall_low": 0.3754,
+      "wall_high": 0.3784,
+      "rss_kb": 2240.0
+     },
+     "rust-checked": {
+      "cpu": 0.4068,
+      "cpu_low": 0.4056,
+      "cpu_high": 0.4085,
+      "wall": 0.407,
+      "wall_low": 0.4059,
+      "wall_high": 0.4088,
+      "rss_kb": 2230.0
+     },
+     "guizo": {
+      "cpu": 0.4754,
+      "cpu_low": 0.4737,
+      "cpu_high": 0.4771,
+      "wall": 0.4757,
+      "wall_low": 0.4739,
+      "wall_high": 0.4773,
+      "rss_kb": 356.0
+     },
+     "guizo-whole": {
+      "cpu": 0.475,
+      "cpu_low": 0.4736,
+      "cpu_high": 0.4761,
+      "wall": 0.4754,
+      "wall_low": 0.4739,
+      "wall_high": 0.4763,
+      "rss_kb": 328.0
+     },
+     "blood": {
+      "cpu": 0.4531,
+      "cpu_low": 0.4513,
+      "cpu_high": 0.454,
+      "wall": 0.4534,
+      "wall_low": 0.4515,
+      "wall_high": 0.4542,
+      "rss_kb": 1970.0
+     },
+     "blood-o3-lto": {
+      "cpu": 0.4103,
+      "cpu_low": 0.409,
+      "cpu_high": 0.4129,
+      "wall": 0.4106,
+      "wall_low": 0.4093,
+      "wall_high": 0.4131,
+      "rss_kb": 1974.0
+     }
+    }
+   },
+   "fannkuch": {
+    "build": {
+     "rust": {
+      "wall": 0.0648,
+      "user": 0.0517,
+      "sys": 0.0228,
+      "rss_kb": 105820,
+      "exit": 0
+     },
+     "rust-checked": {
+      "wall": 0.0685,
+      "user": 0.0494,
+      "sys": 0.0293,
+      "rss_kb": 107388,
+      "exit": 0
+     },
+     "guizo": {
+      "wall": 0.1362,
+      "user": 0.1566,
+      "sys": 0.0294,
+      "rss_kb": 83024,
+      "exit": 0
+     },
+     "guizo-whole": {
+      "wall": 0.1262,
+      "user": 0.1396,
+      "sys": 0.0298,
+      "rss_kb": 77716,
+      "exit": 0
+     },
+     "blood": {
+      "wall": 0.2246,
+      "user": 0.2499,
+      "sys": 0.0665,
+      "rss_kb": 177584,
+      "exit": 0
+     },
+     "blood-o3-lto": {
+      "wall": 0.9208,
+      "user": 1.5608,
+      "sys": 0.0935,
+      "rss_kb": 96724,
+      "exit": 0
+     }
+    },
+    "size": {
+     "rust": 4494368,
+     "rust-checked": 4495312,
+     "guizo": 91104,
+     "guizo-whole": 90888,
+     "blood": 109464,
+     "blood-o3-lto": 115992
+    },
+    "stripped": {
+     "rust": 339048,
+     "rust-checked": 339792,
+     "guizo": 80136,
+     "guizo-whole": 80136,
+     "blood": 109456,
+     "blood-o3-lto": 115984
+    },
+    "sha256": {
+     "rust": "e7f684752de794837cb9ff6569c0f004d150335f8854a8cb334e6dfce1f85ddf",
+     "rust-checked": "e7f684752de794837cb9ff6569c0f004d150335f8854a8cb334e6dfce1f85ddf",
+     "guizo": "e7f684752de794837cb9ff6569c0f004d150335f8854a8cb334e6dfce1f85ddf",
+     "guizo-whole": "e7f684752de794837cb9ff6569c0f004d150335f8854a8cb334e6dfce1f85ddf",
+     "blood": "e7f684752de794837cb9ff6569c0f004d150335f8854a8cb334e6dfce1f85ddf",
+     "blood-o3-lto": "e7f684752de794837cb9ff6569c0f004d150335f8854a8cb334e6dfce1f85ddf"
+    },
+    "median": {
+     "rust": {
+      "cpu": 1.7276,
+      "cpu_low": 1.7181,
+      "cpu_high": 1.7627,
+      "wall": 1.7279,
+      "wall_low": 1.7184,
+      "wall_high": 1.763,
+      "rss_kb": 2092.0
+     },
+     "rust-checked": {
+      "cpu": 1.9032,
+      "cpu_low": 1.8797,
+      "cpu_high": 1.975,
+      "wall": 1.9035,
+      "wall_low": 1.88,
+      "wall_high": 1.9753,
+      "rss_kb": 2080.0
+     },
+     "guizo": {
+      "cpu": 1.6456,
+      "cpu_low": 1.6402,
+      "cpu_high": 1.6577,
+      "wall": 1.646,
+      "wall_low": 1.6405,
+      "wall_high": 1.6581,
+      "rss_kb": 360.0
+     },
+     "guizo-whole": {
+      "cpu": 1.6395,
+      "cpu_low": 1.632,
+      "cpu_high": 1.6493,
+      "wall": 1.6399,
+      "wall_low": 1.6322,
+      "wall_high": 1.6497,
+      "rss_kb": 360.0
+     },
+     "blood": {
+      "cpu": 1.8487,
+      "cpu_low": 1.8395,
+      "cpu_high": 1.8963,
+      "wall": 1.8491,
+      "wall_low": 1.8399,
+      "wall_high": 1.8968,
+      "rss_kb": 1546.0
+     },
+     "blood-o3-lto": {
+      "cpu": 1.8428,
+      "cpu_low": 1.8325,
+      "cpu_high": 1.9035,
+      "wall": 1.8431,
+      "wall_low": 1.8329,
+      "wall_high": 1.9039,
+      "rss_kb": 1522.0
+     }
+    }
+   },
+   "matmul": {
+    "build": {
+     "rust": {
+      "wall": 0.0771,
+      "user": 0.0603,
+      "sys": 0.0269,
+      "rss_kb": 118608,
+      "exit": 0
+     },
+     "rust-checked": {
+      "wall": 0.0784,
+      "user": 0.057,
+      "sys": 0.0314,
+      "rss_kb": 119872,
+      "exit": 0
+     },
+     "guizo": {
+      "wall": 0.1797,
+      "user": 0.3242,
+      "sys": 0.042,
+      "rss_kb": 94628,
+      "exit": 0
+     },
+     "guizo-whole": {
+      "wall": 0.1624,
+      "user": 0.2915,
+      "sys": 0.0465,
+      "rss_kb": 93020,
+      "exit": 0
+     },
+     "blood": {
+      "wall": 0.2245,
+      "user": 0.2453,
+      "sys": 0.0745,
+      "rss_kb": 180172,
+      "exit": 0
+     },
+     "blood-o3-lto": {
+      "wall": 0.8767,
+      "user": 1.5208,
+      "sys": 0.0792,
+      "rss_kb": 97196,
+      "exit": 0
+     }
+    },
+    "size": {
+     "rust": 4494368,
+     "rust-checked": 4494592,
+     "guizo": 136440,
+     "guizo-whole": 135680,
+     "blood": 116640,
+     "blood-o3-lto": 123872
+    },
+    "stripped": {
+     "rust": 338872,
+     "rust-checked": 339096,
+     "guizo": 121256,
+     "guizo-whole": 121256,
+     "blood": 116632,
+     "blood-o3-lto": 123864
+    },
+    "sha256": {
+     "rust": "5cf4f3299f8335bc79f6376fe5bad8894e68cdd49febec1f0cc8d9298ca5d5e0",
+     "rust-checked": "5cf4f3299f8335bc79f6376fe5bad8894e68cdd49febec1f0cc8d9298ca5d5e0",
+     "guizo": "5cf4f3299f8335bc79f6376fe5bad8894e68cdd49febec1f0cc8d9298ca5d5e0",
+     "guizo-whole": "5cf4f3299f8335bc79f6376fe5bad8894e68cdd49febec1f0cc8d9298ca5d5e0",
+     "blood": "5cf4f3299f8335bc79f6376fe5bad8894e68cdd49febec1f0cc8d9298ca5d5e0",
+     "blood-o3-lto": "5cf4f3299f8335bc79f6376fe5bad8894e68cdd49febec1f0cc8d9298ca5d5e0"
+    },
+    "median": {
+     "rust": {
+      "cpu": 0.2882,
+      "cpu_low": 0.2862,
+      "cpu_high": 0.2903,
+      "wall": 0.2884,
+      "wall_low": 0.2864,
+      "wall_high": 0.2905,
+      "rss_kb": 25550.0
+     },
+     "rust-checked": {
+      "cpu": 0.2878,
+      "cpu_low": 0.2864,
+      "cpu_high": 0.2889,
+      "wall": 0.2882,
+      "wall_low": 0.2867,
+      "wall_high": 0.2893,
+      "rss_kb": 25572.0
+     },
+     "guizo": {
+      "cpu": 0.2873,
+      "cpu_low": 0.2868,
+      "cpu_high": 0.289,
+      "wall": 0.2875,
+      "wall_low": 0.2869,
+      "wall_high": 0.2893,
+      "rss_kb": 23424.0
+     },
+     "guizo-whole": {
+      "cpu": 0.2873,
+      "cpu_low": 0.287,
+      "cpu_high": 0.29,
+      "wall": 0.2875,
+      "wall_low": 0.2873,
+      "wall_high": 0.2903,
+      "rss_kb": 23424.0
+     },
+     "blood": {
+      "cpu": 0.2874,
+      "cpu_low": 0.2869,
+      "cpu_high": 0.2876,
+      "wall": 0.2877,
+      "wall_low": 0.2871,
+      "wall_high": 0.288,
+      "rss_kb": 25276.0
+     },
+     "blood-o3-lto": {
+      "cpu": 0.2872,
+      "cpu_low": 0.286,
+      "cpu_high": 0.2882,
+      "wall": 0.2874,
+      "wall_low": 0.2864,
+      "wall_high": 0.2885,
+      "rss_kb": 25276.0
+     }
+    }
+   },
+   "sort": {
+    "build": {
+     "rust": {
+      "wall": 0.1348,
+      "user": 0.1146,
+      "sys": 0.0307,
+      "rss_kb": 122384,
+      "exit": 0
+     },
+     "rust-checked": {
+      "wall": 0.1367,
+      "user": 0.1224,
+      "sys": 0.0246,
+      "rss_kb": 123464,
+      "exit": 0
+     },
+     "guizo": {
+      "wall": 0.1769,
+      "user": 0.2986,
+      "sys": 0.0471,
+      "rss_kb": 96208,
+      "exit": 0
+     },
+     "guizo-whole": {
+      "wall": 0.1619,
+      "user": 0.2955,
+      "sys": 0.0406,
+      "rss_kb": 90908,
+      "exit": 0
+     },
+     "blood": {
+      "wall": 0.5586,
+      "user": 0.7693,
+      "sys": 0.1111,
+      "rss_kb": 204324,
+      "exit": 0
+     },
+     "blood-o3-lto": {
+      "wall": 2.5047,
+      "user": 3.7191,
+      "sys": 0.2415,
+      "rss_kb": 99144,
+      "exit": 0
+     }
+    },
+    "size": {
+     "rust": 4497776,
+     "rust-checked": 4498192,
+     "guizo": 132200,
+     "guizo-whole": 135664,
+     "blood": 145112,
+     "blood-o3-lto": 153176
+    },
+    "stripped": {
+     "rust": 341704,
+     "rust-checked": 342120,
+     "guizo": 117160,
+     "guizo-whole": 121256,
+     "blood": 145104,
+     "blood-o3-lto": 153168
+    },
+    "sha256": {
+     "rust": "4c4cd0bf08cce74b89173efeb1fb5c5c97a0211358ccf4c062ebdc033de18f02",
+     "rust-checked": "4c4cd0bf08cce74b89173efeb1fb5c5c97a0211358ccf4c062ebdc033de18f02",
+     "guizo": "4c4cd0bf08cce74b89173efeb1fb5c5c97a0211358ccf4c062ebdc033de18f02",
+     "guizo-whole": "4c4cd0bf08cce74b89173efeb1fb5c5c97a0211358ccf4c062ebdc033de18f02",
+     "blood": "4c4cd0bf08cce74b89173efeb1fb5c5c97a0211358ccf4c062ebdc033de18f02",
+     "blood-o3-lto": "4c4cd0bf08cce74b89173efeb1fb5c5c97a0211358ccf4c062ebdc033de18f02"
+    },
+    "median": {
+     "rust": {
+      "cpu": 0.119,
+      "cpu_low": 0.1172,
+      "cpu_high": 0.1204,
+      "wall": 0.1192,
+      "wall_low": 0.1175,
+      "wall_high": 0.1208,
+      "rss_kb": 41186.0
+     },
+     "rust-checked": {
+      "cpu": 0.1203,
+      "cpu_low": 0.1176,
+      "cpu_high": 0.1227,
+      "wall": 0.1205,
+      "wall_low": 0.1179,
+      "wall_high": 0.1229,
+      "rss_kb": 41124.0
+     },
+     "guizo": {
+      "cpu": 0.116,
+      "cpu_low": 0.1139,
+      "cpu_high": 0.1184,
+      "wall": 0.1164,
+      "wall_low": 0.1141,
+      "wall_high": 0.1187,
+      "rss_kb": 39040.0
+     },
+     "guizo-whole": {
+      "cpu": 0.1167,
+      "cpu_low": 0.1146,
+      "cpu_high": 0.118,
+      "wall": 0.1169,
+      "wall_low": 0.1149,
+      "wall_high": 0.1183,
+      "rss_kb": 39040.0
+     },
+     "blood": {
+      "cpu": 0.0946,
+      "cpu_low": 0.0907,
+      "cpu_high": 0.0987,
+      "wall": 0.0948,
+      "wall_low": 0.0909,
+      "wall_high": 0.099,
+      "rss_kb": 40882.0
+     },
+     "blood-o3-lto": {
+      "cpu": 0.0963,
+      "cpu_low": 0.0942,
+      "cpu_high": 0.0983,
+      "wall": 0.0966,
+      "wall_low": 0.0946,
+      "wall_high": 0.0986,
+      "rss_kb": 40884.0
+     }
+    }
+   },
+   "words": {
+    "build": {
+     "rust": {
+      "wall": 0.2185,
+      "user": 0.3023,
+      "sys": 0.0392,
+      "rss_kb": 142100,
+      "exit": 0
+     },
+     "rust-checked": {
+      "wall": 0.2206,
+      "user": 0.3171,
+      "sys": 0.0288,
+      "rss_kb": 144104,
+      "exit": 0
+     },
+     "guizo": {
+      "wall": 0.2632,
+      "user": 0.6,
+      "sys": 0.0713,
+      "rss_kb": 117844,
+      "exit": 0
+     },
+     "guizo-whole": {
+      "wall": 0.2436,
+      "user": 0.5799,
+      "sys": 0.0491,
+      "rss_kb": 114932,
+      "exit": 0
+     },
+     "blood": {
+      "wall": 0.4558,
+      "user": 0.7869,
+      "sys": 0.1284,
+      "rss_kb": 209204,
+      "exit": 0
+     },
+     "blood-o3-lto": {
+      "wall": 1.8486,
+      "user": 2.8944,
+      "sys": 0.2014,
+      "rss_kb": 95636,
+      "exit": 0
+     }
+    },
+    "size": {
+     "rust": 4539952,
+     "rust-checked": 4540408,
+     "guizo": 238152,
+     "guizo-whole": 235960,
+     "blood": 154512,
+     "blood-o3-lto": 161016
+    },
+    "stripped": {
+     "rust": 368968,
+     "rust-checked": 369328,
+     "guizo": 212344,
+     "guizo-whole": 212248,
+     "blood": 154504,
+     "blood-o3-lto": 161008
+    },
+    "sha256": {
+     "rust": "d17602d6726e3ed1cc01f1ed582caeb5baaea5bd9fb163e9f6b2643777f396f4",
+     "rust-checked": "d17602d6726e3ed1cc01f1ed582caeb5baaea5bd9fb163e9f6b2643777f396f4",
+     "guizo": "d17602d6726e3ed1cc01f1ed582caeb5baaea5bd9fb163e9f6b2643777f396f4",
+     "guizo-whole": "d17602d6726e3ed1cc01f1ed582caeb5baaea5bd9fb163e9f6b2643777f396f4",
+     "blood": "d17602d6726e3ed1cc01f1ed582caeb5baaea5bd9fb163e9f6b2643777f396f4",
+     "blood-o3-lto": "d17602d6726e3ed1cc01f1ed582caeb5baaea5bd9fb163e9f6b2643777f396f4"
+    },
+    "median": {
+     "rust": {
+      "cpu": 0.5873,
+      "cpu_low": 0.5508,
+      "cpu_high": 0.6054,
+      "wall": 0.5875,
+      "wall_low": 0.5511,
+      "wall_high": 0.6057,
+      "rss_kb": 107048.0
+     },
+     "rust-checked": {
+      "cpu": 0.5756,
+      "cpu_low": 0.5381,
+      "cpu_high": 0.5884,
+      "wall": 0.5759,
+      "wall_low": 0.5384,
+      "wall_high": 0.5887,
+      "rss_kb": 107068.0
+     },
+     "guizo": {
+      "cpu": 0.3569,
+      "cpu_low": 0.3411,
+      "cpu_high": 0.3728,
+      "wall": 0.3571,
+      "wall_low": 0.3415,
+      "wall_high": 0.3731,
+      "rss_kb": 102832.0
+     },
+     "guizo-whole": {
+      "cpu": 0.3663,
+      "cpu_low": 0.3543,
+      "cpu_high": 0.3765,
+      "wall": 0.3666,
+      "wall_low": 0.3546,
+      "wall_high": 0.3768,
+      "rss_kb": 102832.0
+     },
+     "blood": {
+      "cpu": 0.5228,
+      "cpu_low": 0.5049,
+      "cpu_high": 0.5388,
+      "wall": 0.5231,
+      "wall_low": 0.5056,
+      "wall_high": 0.5393,
+      "rss_kb": 102690.0
+     },
+     "blood-o3-lto": {
+      "cpu": 0.5123,
+      "cpu_low": 0.4972,
+      "cpu_high": 0.5403,
+      "wall": 0.5127,
+      "wall_low": 0.4976,
+      "wall_high": 0.5407,
+      "rss_kb": 102684.0
+     }
+    }
+   },
+   "words_secure": {
+    "build": {
+     "rust": {
+      "wall": 0.2184,
+      "user": 0.3069,
+      "sys": 0.0349,
+      "rss_kb": 142376,
+      "exit": 0
+     },
+     "rust-checked": {
+      "wall": 0.221,
+      "user": 0.3071,
+      "sys": 0.0384,
+      "rss_kb": 144004,
+      "exit": 0
+     },
+     "guizo": {
+      "wall": 0.2542,
+      "user": 0.5974,
+      "sys": 0.0588,
+      "rss_kb": 116024,
+      "exit": 0
+     },
+     "guizo-whole": {
+      "wall": 0.2503,
+      "user": 0.5766,
+      "sys": 0.054,
+      "rss_kb": 116320,
+      "exit": 0
+     },
+     "blood": {
+      "wall": 0.5972,
+      "user": 0.9063,
+      "sys": 0.1,
+      "rss_kb": 204864,
+      "exit": 0
+     },
+     "blood-o3-lto": {
+      "wall": 1.8038,
+      "user": 2.8004,
+      "sys": 0.1873,
+      "rss_kb": 97964,
+      "exit": 0
+     }
+    },
+    "size": {
+     "rust": 4539952,
+     "rust-checked": 4540408,
+     "guizo": 238152,
+     "guizo-whole": 235976,
+     "blood": 157848,
+     "blood-o3-lto": 162880
+    },
+    "stripped": {
+     "rust": 368968,
+     "rust-checked": 369328,
+     "guizo": 212344,
+     "guizo-whole": 212248,
+     "blood": 157840,
+     "blood-o3-lto": 162872
+    },
+    "sha256": {
+     "rust": "d17602d6726e3ed1cc01f1ed582caeb5baaea5bd9fb163e9f6b2643777f396f4",
+     "rust-checked": "d17602d6726e3ed1cc01f1ed582caeb5baaea5bd9fb163e9f6b2643777f396f4",
+     "guizo": "d17602d6726e3ed1cc01f1ed582caeb5baaea5bd9fb163e9f6b2643777f396f4",
+     "guizo-whole": "d17602d6726e3ed1cc01f1ed582caeb5baaea5bd9fb163e9f6b2643777f396f4",
+     "blood": "d17602d6726e3ed1cc01f1ed582caeb5baaea5bd9fb163e9f6b2643777f396f4",
+     "blood-o3-lto": "d17602d6726e3ed1cc01f1ed582caeb5baaea5bd9fb163e9f6b2643777f396f4"
+    },
+    "median": {
+     "rust": {
+      "cpu": 0.5699,
+      "cpu_low": 0.5439,
+      "cpu_high": 0.5867,
+      "wall": 0.5701,
+      "wall_low": 0.5441,
+      "wall_high": 0.5871,
+      "rss_kb": 107082.0
+     },
+     "rust-checked": {
+      "cpu": 0.5827,
+      "cpu_low": 0.5516,
+      "cpu_high": 0.6049,
+      "wall": 0.583,
+      "wall_low": 0.552,
+      "wall_high": 0.6052,
+      "rss_kb": 107052.0
+     },
+     "guizo": {
+      "cpu": 0.3577,
+      "cpu_low": 0.3454,
+      "cpu_high": 0.3692,
+      "wall": 0.358,
+      "wall_low": 0.3457,
+      "wall_high": 0.3695,
+      "rss_kb": 102832.0
+     },
+     "guizo-whole": {
+      "cpu": 0.3574,
+      "cpu_low": 0.3473,
+      "cpu_high": 0.3777,
+      "wall": 0.3577,
+      "wall_low": 0.3476,
+      "wall_high": 0.3779,
+      "rss_kb": 102832.0
+     },
+     "blood": {
+      "cpu": 0.6543,
+      "cpu_low": 0.6321,
+      "cpu_high": 0.6793,
+      "wall": 0.6547,
+      "wall_low": 0.6324,
+      "wall_high": 0.6795,
+      "rss_kb": 106520.0
+     },
+     "blood-o3-lto": {
+      "cpu": 0.6622,
+      "cpu_low": 0.6427,
+      "cpu_high": 0.6877,
+      "wall": 0.6623,
+      "wall_low": 0.6429,
+      "wall_high": 0.688,
+      "rss_kb": 106576.0
+     }
+    }
+   },
+   "json": {
+    "build": {
+     "rust": {
+      "wall": 0.15,
+      "user": 0.1363,
+      "sys": 0.0237,
+      "rss_kb": 124624,
+      "exit": 0
+     },
+     "rust-checked": {
+      "wall": 0.1519,
+      "user": 0.1322,
+      "sys": 0.03,
+      "rss_kb": 126232,
+      "exit": 0
+     },
+     "guizo": {
+      "wall": 0.2135,
+      "user": 0.4341,
+      "sys": 0.0475,
+      "rss_kb": 106260,
+      "exit": 0
+     },
+     "guizo-whole": {
+      "wall": 0.187,
+      "user": 0.4088,
+      "sys": 0.0423,
+      "rss_kb": 104760,
+      "exit": 0
+     },
+     "blood": {
+      "wall": 0.347,
+      "user": 0.413,
+      "sys": 0.0994,
+      "rss_kb": 192948,
+      "exit": 0
+     },
+     "blood-o3-lto": {
+      "wall": 1.4244,
+      "user": 2.2474,
+      "sys": 0.1706,
+      "rss_kb": 97884,
+      "exit": 0
+     }
+    },
+    "size": {
+     "rust": 4511440,
+     "rust-checked": 4512672,
+     "guizo": 197720,
+     "guizo-whole": 199824,
+     "blood": 136400,
+     "blood-o3-lto": 142008
+    },
+    "stripped": {
+     "rust": 353248,
+     "rust-checked": 354176,
+     "guizo": 179176,
+     "guizo-whole": 183224,
+     "blood": 136392,
+     "blood-o3-lto": 142000
+    },
+    "sha256": {
+     "rust": "f1796928eb7139bf9d7a5f201eb616ffa894f69a1bdffd81bc44276b5cbc2686",
+     "rust-checked": "f1796928eb7139bf9d7a5f201eb616ffa894f69a1bdffd81bc44276b5cbc2686",
+     "guizo": "f1796928eb7139bf9d7a5f201eb616ffa894f69a1bdffd81bc44276b5cbc2686",
+     "guizo-whole": "f1796928eb7139bf9d7a5f201eb616ffa894f69a1bdffd81bc44276b5cbc2686",
+     "blood": "f1796928eb7139bf9d7a5f201eb616ffa894f69a1bdffd81bc44276b5cbc2686",
+     "blood-o3-lto": "f1796928eb7139bf9d7a5f201eb616ffa894f69a1bdffd81bc44276b5cbc2686"
+    },
+    "median": {
+     "rust": {
+      "cpu": 0.1861,
+      "cpu_low": 0.1832,
+      "cpu_high": 0.1913,
+      "wall": 0.1864,
+      "wall_low": 0.1835,
+      "wall_high": 0.1916,
+      "rss_kb": 172660.0
+     },
+     "rust-checked": {
+      "cpu": 0.1885,
+      "cpu_low": 0.1795,
+      "cpu_high": 0.1927,
+      "wall": 0.189,
+      "wall_low": 0.1798,
+      "wall_high": 0.193,
+      "rss_kb": 172598.0
+     },
+     "guizo": {
+      "cpu": 0.1274,
+      "cpu_low": 0.1263,
+      "cpu_high": 0.1281,
+      "wall": 0.1277,
+      "wall_low": 0.1266,
+      "wall_high": 0.1285,
+      "rss_kb": 151018.0
+     },
+     "guizo-whole": {
+      "cpu": 0.1258,
+      "cpu_low": 0.1243,
+      "cpu_high": 0.1279,
+      "wall": 0.126,
+      "wall_low": 0.1245,
+      "wall_high": 0.1284,
+      "rss_kb": 152994.0
+     },
+     "blood": {
+      "cpu": 0.1969,
+      "cpu_low": 0.194,
+      "cpu_high": 0.1991,
+      "wall": 0.1973,
+      "wall_low": 0.1943,
+      "wall_high": 0.1994,
+      "rss_kb": 184642.0
+     },
+     "blood-o3-lto": {
+      "cpu": 0.1924,
+      "cpu_low": 0.1875,
+      "cpu_high": 0.1932,
+      "wall": 0.1926,
+      "wall_low": 0.1878,
+      "wall_high": 0.1935,
+      "rss_kb": 184622.0
+     }
+    }
+   }
+  }
+ },
+ "compile": {
+  "rounds": 10,
+  "rounds_of_guizo_check": 10,
+  "lines": {
+   "small": {
+    "rust": 69,
+    "blood": 56
+   },
+   "large": {
+    "rust": 5884,
+    "blood": 5886
+   }
+  },
+  "median": {
+   "small build from-nothing rust": {
+    "wall": 0.069,
+    "low": 0.066,
+    "high": 0.07,
+    "cpu": 0.08,
+    "rss_kb": 117962.0,
+    "rounds": 10
+   },
+   "small build after-one-line rust": {
+    "wall": 0.067,
+    "low": 0.064,
+    "high": 0.07,
+    "cpu": 0.07,
+    "rss_kb": 111584.0,
+    "rounds": 10
+   },
+   "small build-dev from-nothing rust": {
+    "wall": 0.05,
+    "low": 0.048,
+    "high": 0.054,
+    "cpu": 0.06,
+    "rss_kb": 116174.0,
+    "rounds": 10
+   },
+   "small build-dev after-one-line rust": {
+    "wall": 0.048,
+    "low": 0.043,
+    "high": 0.05,
+    "cpu": 0.05,
+    "rss_kb": 110894.0,
+    "rounds": 10
+   },
+   "small check from-nothing rust": {
+    "wall": 0.018,
+    "low": 0.017,
+    "high": 0.02,
+    "cpu": 0.0,
+    "rss_kb": 88848.0,
+    "rounds": 10
+   },
+   "small check after-one-line rust": {
+    "wall": 0.018,
+    "low": 0.016,
+    "high": 0.018,
+    "cpu": 0.0,
+    "rss_kb": 88456.0,
+    "rounds": 10
+   },
+   "small build from-nothing blood": {
+    "wall": 0.479,
+    "low": 0.46,
+    "high": 0.489,
+    "cpu": 0.63,
+    "rss_kb": 186466.0,
+    "rounds": 10
+   },
+   "small build after-one-line blood": {
+    "wall": 0.147,
+    "low": 0.142,
+    "high": 0.156,
+    "cpu": 0.15,
+    "rss_kb": 135520.0,
+    "rounds": 10
+   },
+   "small build-dev from-nothing blood": {
+    "wall": 0.283,
+    "low": 0.272,
+    "high": 0.305,
+    "cpu": 0.38,
+    "rss_kb": 173406.0,
+    "rounds": 10
+   },
+   "small build-dev after-one-line blood": {
+    "wall": 0.129,
+    "low": 0.123,
+    "high": 0.135,
+    "cpu": 0.13,
+    "rss_kb": 130936.0,
+    "rounds": 10
+   },
+   "small check from-nothing blood": {
+    "wall": 0.033,
+    "low": 0.032,
+    "high": 0.036,
+    "cpu": 0.02,
+    "rss_kb": 60198.0,
+    "rounds": 10
+   },
+   "small check after-one-line blood": {
+    "wall": 0.016,
+    "low": 0.015,
+    "high": 0.016,
+    "cpu": 0.0,
+    "rss_kb": 46460.0,
+    "rounds": 10
+   },
+   "small build from-nothing guizo": {
+    "wall": 0.145,
+    "low": 0.14,
+    "high": 0.153,
+    "cpu": 0.185,
+    "rss_kb": 83418.0,
+    "rounds": 10
+   },
+   "small build after-one-line guizo": {
+    "wall": 0.147,
+    "low": 0.139,
+    "high": 0.155,
+    "cpu": 0.19,
+    "rss_kb": 83406.0,
+    "rounds": 10
+   },
+   "small build-dev from-nothing guizo": {
+    "wall": 0.031,
+    "low": 0.031,
+    "high": 0.032,
+    "cpu": 0.03,
+    "rss_kb": 34728.0,
+    "rounds": 10
+   },
+   "small build-dev after-one-line guizo": {
+    "wall": 0.031,
+    "low": 0.03,
+    "high": 0.032,
+    "cpu": 0.03,
+    "rss_kb": 34728.0,
+    "rounds": 10
+   },
+   "small check from-nothing guizo": {
+    "wall": 1.409,
+    "low": 1.357,
+    "high": 1.528,
+    "cpu": 3.015,
+    "rss_kb": 688306.0,
+    "rounds": 10
+   },
+   "small check after-one-line guizo": {
+    "wall": 1.453,
+    "low": 1.405,
+    "high": 1.527,
+    "cpu": 2.78,
+    "rss_kb": 676264.0,
+    "rounds": 10
+   },
+   "large build from-nothing rust": {
+    "wall": 0.317,
+    "low": 0.313,
+    "high": 0.321,
+    "cpu": 0.33,
+    "rss_kb": 135604.0,
+    "rounds": 10
+   },
+   "large build after-one-line rust": {
+    "wall": 0.234,
+    "low": 0.233,
+    "high": 0.24,
+    "cpu": 0.24,
+    "rss_kb": 127904.0,
+    "rounds": 10
+   },
+   "large build-dev from-nothing rust": {
+    "wall": 0.178,
+    "low": 0.174,
+    "high": 0.181,
+    "cpu": 0.19,
+    "rss_kb": 136734.0,
+    "rounds": 10
+   },
+   "large build-dev after-one-line rust": {
+    "wall": 0.107,
+    "low": 0.103,
+    "high": 0.11,
+    "cpu": 0.11,
+    "rss_kb": 128188.0,
+    "rounds": 10
+   },
+   "large check from-nothing rust": {
+    "wall": 0.104,
+    "low": 0.102,
+    "high": 0.105,
+    "cpu": 0.09,
+    "rss_kb": 107280.0,
+    "rounds": 10
+   },
+   "large check after-one-line rust": {
+    "wall": 0.046,
+    "low": 0.045,
+    "high": 0.047,
+    "cpu": 0.03,
+    "rss_kb": 98772.0,
+    "rounds": 10
+   },
+   "large build from-nothing blood": {
+    "wall": 0.913,
+    "low": 0.897,
+    "high": 1.055,
+    "cpu": 2.47,
+    "rss_kb": 225180.0,
+    "rounds": 10
+   },
+   "large build after-one-line blood": {
+    "wall": 0.273,
+    "low": 0.268,
+    "high": 0.278,
+    "cpu": 0.285,
+    "rss_kb": 144286.0,
+    "rounds": 10
+   },
+   "large build-dev from-nothing blood": {
+    "wall": 0.481,
+    "low": 0.474,
+    "high": 0.496,
+    "cpu": 0.835,
+    "rss_kb": 208602.0,
+    "rounds": 10
+   },
+   "large build-dev after-one-line blood": {
+    "wall": 0.167,
+    "low": 0.164,
+    "high": 0.171,
+    "cpu": 0.18,
+    "rss_kb": 138240.0,
+    "rounds": 10
+   },
+   "large check from-nothing blood": {
+    "wall": 0.149,
+    "low": 0.147,
+    "high": 0.154,
+    "cpu": 0.27,
+    "rss_kb": 84220.0,
+    "rounds": 10
+   },
+   "large check after-one-line blood": {
+    "wall": 0.038,
+    "low": 0.036,
+    "high": 0.038,
+    "cpu": 0.03,
+    "rss_kb": 52700.0,
+    "rounds": 10
+   },
+   "large build from-nothing guizo": {
+    "wall": 0.168,
+    "low": 0.162,
+    "high": 0.175,
+    "cpu": 0.29,
+    "rss_kb": 117356.0,
+    "rounds": 10
+   },
+   "large build after-one-line guizo": {
+    "wall": 0.167,
+    "low": 0.16,
+    "high": 0.177,
+    "cpu": 0.29,
+    "rss_kb": 116576.0,
+    "rounds": 10
+   },
+   "large build-dev from-nothing guizo": {
+    "wall": 0.043,
+    "low": 0.042,
+    "high": 0.044,
+    "cpu": 0.06,
+    "rss_kb": 47228.0,
+    "rounds": 10
+   },
+   "large build-dev after-one-line guizo": {
+    "wall": 0.044,
+    "low": 0.042,
+    "high": 0.045,
+    "cpu": 0.06,
+    "rss_kb": 47252.0,
+    "rounds": 10
+   },
+   "large check from-nothing guizo": {
+    "wall": 5.32,
+    "low": 5.253,
+    "high": 5.414,
+    "cpu": 17.37,
+    "rss_kb": 1015502.0,
+    "rounds": 10
+   },
+   "large check after-one-line guizo": {
+    "wall": 2.33,
+    "low": 2.271,
+    "high": 2.379,
+    "cpu": 5.46,
+    "rss_kb": 844682.0,
+    "rounds": 10
+   }
+  }
+ },
+ "safety": {
+  "01_use_after_free": {
+   "bad": {
+    "blood": {
+     "check": {
+      "exit": 1,
+      "says": "[access] rejected use_after_move: use of moved value `words` (moved at expr 9) — `.clone()` `words` before moving it (app:app.main) at main.blood:13:39 (expr 23)\n  --> main.blood:13:39\n   |\n13 |     std.sys.Stdio.write_out(\"$count ${words[0]}\\n\")?\n at main.blood:12:30 (expr 9): `words` moved here\n  --> main.blood:12:30\n   |\n12 |     let count = consume(move words)\nerror: 1 definition(s) refused"
+     },
+     "build": {
+      "exit": 1,
+      "says": "[access] rejected use_after_move: use of moved value `words` (moved at expr 9) — `.clone()` `words` before moving it (app:app.main) at main.blood:13:39 (expr 23)\n  --> main.blood:13:39\n   |\n13 |     std.sys.Stdio.write_out(\"$count ${words[0]}\\n\")?\n at main.blood:12:30 (expr 9): `words` moved here\n  --> main.blood:12:30\n   |\n12 |     let count = consume(move words)\nerror: 1 definition(s) refused"
+     },
+     "runs": []
+    },
+    "rust": {
+     "build": {
+      "exit": 1,
+      "says": "error[E0382]: borrow of moved value: `words`\n  --> /bench/work/safety/01_use_after_free/bad/main.rs:13:30\n   |\n10 |     let mut words: Vec<String> = Vec::new();\n   |         --------- move occurs because `words` has type `Vec<String>`, which does not implement the `Copy` trait\n11 |     words.push(String::from(\"a word that is long enough to live on the heap\"));\n12 |     let count = consume(words);\n   |                         ----- value moved here\n13 |     println!(\"{} {}\", count, words[0]);\n   |                              ^^^^^ value borrowed here after move\n   |\nnote: consider changing this parameter type in function `consume` to borrow instead if owning the value isn't necessary\n  --> /bench/work/safety/01_use_after_free/bad/main.rs:5:19\n   |\n 5 | fn consume(words: Vec<String>) -> usize {\n   |    -------        ^^^^^^^^^^^ this parameter takes ownership of the value\n   |    |\n   |    in this function\nhelp: consider cloning the value if the performance cost is acceptable\n   |\n12 |     let count = consume(words.clone());\n   |                              ++++++++\n\nerror: aborting due to 1 previous error\n\nFor more information about this error, try `rustc --explain E0382`."
+     },
+     "runs": []
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 1,
+      "says": "error: this value may have been moved\n  --> /bench/work/safety/01_use_after_free/bad/main.rs:13:30\n   |\n13 |     println!(\"{} {}\", count, words[0]);\n   |                              ^^^^^\nnote: the move is at /bench/work/safety/01_use_after_free/bad/main.rs:12:17\n   |\n12 |     let count = consume(words);\n   |                 ^^^^^^^^^^^^^^\n\nfound 1 error\nguizo: dialect does not compile"
+     },
+     "build": {
+      "exit": 1,
+      "says": "error: this value may have been moved\n  --> /bench/work/safety/01_use_after_free/bad/main.rs:13:30\n   |\n13 |     println!(\"{} {}\", count, words[0]);\n   |                              ^^^^^\nnote: the move is at /bench/work/safety/01_use_after_free/bad/main.rs:12:17\n   |\n12 |     let count = consume(words);\n   |                 ^^^^^^^^^^^^^^\n\nfound 1 error\nguizo: dialect does not compile"
+     },
+     "runs": []
+    },
+    "guizo": {
+     "prove": {
+      "exit": 1,
+      "says": "error: this value may have been moved\n  --> /bench/work/safety/01_use_after_free/bad/guizo/src/main.rt:17:30\n   |\n17 |     println!(\"{} {}\", count, words.first().unwrap());\n   |                              ^^^^^\nnote: the move is at /bench/work/safety/01_use_after_free/bad/guizo/src/main.rt:16:17\n   |\n16 |     let count = consume(words);\n   |                 ^^^^^^^^^^^^^^\n\nfound 1 error\nguizo: guizo does not compile"
+     },
+     "runs": []
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 1,
+      "says": "error: this value may have been moved\n  --> /bench/work/safety/01_use_after_free/bad/guizo/src/main.rt:17:30\n   |\n17 |     println!(\"{} {}\", count, words.first().unwrap());\n   |                              ^^^^^\nnote: the move is at /bench/work/safety/01_use_after_free/bad/guizo/src/main.rt:16:17\n   |\n16 |     let count = consume(words);\n   |                 ^^^^^^^^^^^^^^\n\nfound 1 error\nguizo: guizo does not compile"
+     },
+     "runs": []
+    }
+   },
+   "good": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/01_use_after_free/good/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "1 a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_monitor.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_handlers.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 145] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_value.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_diag.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 47] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_report_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/l"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "1 a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "1 a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/01_use_after_free/good/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "1 a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 0,
+      "says": "guizo: guizo is proved\n/bench/work/safety/01_use_after_free/good/program.guizo"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "1 a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/01_use_after_free/good/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "1 a word that is long enough to live on the heap"
+      }
+     ]
+    }
+   }
+  },
+  "02_view_outlives_owner": {
+   "bad": {
+    "blood": {
+     "check": {
+      "exit": 1,
+      "says": "[access] rejected view_escapes: borrowed view (borrowed at expr 8) (app:app.hold) at main.blood:12:5 (expr 7)\n  --> main.blood:12:5\n   |\n12 |     Holder { word: words[0] }\n at main.blood:12:20 (expr 8): borrows `words` here\n  --> main.blood:12:20\n   |\n12 |     Holder { word: words[0] }\n  hint: the view borrows local `words` past its scope: keep an owned copy (`.to_owned()` on a `view`, `.to_vec()` on a `[T]` slice, or `.clone()` on a `str` slice or borrowed value; a local cannot escape via `from`), or `move` `words` if it is owned\nerror: 1 definition(s) refused"
+     },
+     "build": {
+      "exit": 1,
+      "says": "[access] rejected view_escapes: borrowed view (borrowed at expr 8) (app:app.hold) at main.blood:12:5 (expr 7)\n  --> main.blood:12:5\n   |\n12 |     Holder { word: words[0] }\n at main.blood:12:20 (expr 8): borrows `words` here\n  --> main.blood:12:20\n   |\n12 |     Holder { word: words[0] }\n  hint: the view borrows local `words` past its scope: keep an owned copy (`.to_owned()` on a `view`, `.to_vec()` on a `[T]` slice, or `.clone()` on a `str` slice or borrowed value; a local cannot escape via `from`), or `move` `words` if it is owned\nerror: 1 definition(s) refused"
+     },
+     "runs": []
+    },
+    "rust": {
+     "build": {
+      "exit": 1,
+      "says": "error[E0597]: `words` does not live long enough\n  --> /bench/work/safety/02_view_outlives_owner/bad/main.rs:9:17\n   |\n 8 |         let words = vec![String::from(\"a word that is long enough to live on the heap\")];\n   |             ----- binding `words` declared here\n 9 |         first = words.first().unwrap();\n   |                 ^^^^^ borrowed value does not live long enough\n10 |     }\n   |     - `words` dropped here while still borrowed\n11 |     println!(\"{}\", first);\n   |                    ----- borrow later used here\n\nerror: aborting due to 1 previous error\n\nFor more information about this error, try `rustc --explain E0597`."
+     },
+     "runs": []
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 1,
+      "says": "error: a value is dropped while it is borrowed\n  --> /bench/work/safety/02_view_outlives_owner/bad/main.rs:10:5\n   |\n10 |     }\n   |     ^\nnote: the borrow is at /bench/work/safety/02_view_outlives_owner/bad/main.rs:9:17\n  |\n9 |         first = words.first().unwrap();\n  |                 ^^^^^\n\nfound 1 error\nguizo: dialect does not compile"
+     },
+     "build": {
+      "exit": 1,
+      "says": "error: a value is dropped while it is borrowed\n  --> /bench/work/safety/02_view_outlives_owner/bad/main.rs:10:5\n   |\n10 |     }\n   |     ^\nnote: the borrow is at /bench/work/safety/02_view_outlives_owner/bad/main.rs:9:17\n  |\n9 |         first = words.first().unwrap();\n  |                 ^^^^^\n\nfound 1 error\nguizo: dialect does not compile"
+     },
+     "runs": []
+    },
+    "guizo": {
+     "prove": {
+      "exit": 1,
+      "says": "error: a value is dropped while it is borrowed\n  --> /bench/work/safety/02_view_outlives_owner/bad/guizo/src/main.rt:14:5\n   |\n14 |     }\n   |     ^\nnote: the borrow is at /bench/work/safety/02_view_outlives_owner/bad/guizo/src/main.rt:13:17\n   |\n13 |         first = words.first().unwrap();\n   |                 ^^^^^\n\nfound 1 error\nguizo: guizo does not compile"
+     },
+     "runs": []
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 1,
+      "says": "error: a value is dropped while it is borrowed\n  --> /bench/work/safety/02_view_outlives_owner/bad/guizo/src/main.rt:14:5\n   |\n14 |     }\n   |     ^\nnote: the borrow is at /bench/work/safety/02_view_outlives_owner/bad/guizo/src/main.rt:13:17\n   |\n13 |         first = words.first().unwrap();\n   |                 ^^^^^\n\nfound 1 error\nguizo: guizo does not compile"
+     },
+     "runs": []
+    }
+   },
+   "good": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/02_view_outlives_owner/good/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_value.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_diag.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 47] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_monitor.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_linux.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_handlers.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 145] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 184] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_report_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclan"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/02_view_outlives_owner/good/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 0,
+      "says": "guizo: guizo is proved\n/bench/work/safety/02_view_outlives_owner/good/program.guizo"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/02_view_outlives_owner/good/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "a word that is long enough to live on the heap"
+      }
+     ]
+    }
+   }
+  },
+  "03_view_while_growing": {
+   "bad": {
+    "blood": {
+     "check": {
+      "exit": 1,
+      "says": "[access] rejected live_view: cannot mutate or move `words` while view `first` borrows it (borrowed at expr 8) — finish using `first` first or `.clone()` it (app:app.main) at main.blood:11:24 (expr 15)\n  --> main.blood:11:24\n   |\n11 |     for _ in 0..1000 { words.push(\"one more word that is long enough\".clone()) }\n at main.blood:10:17 (expr 8): `first` borrows `words` here\n  --> main.blood:10:17\n   |\n10 |     let first = words[0]\nerror: 1 definition(s) refused"
+     },
+     "build": {
+      "exit": 1,
+      "says": "[access] rejected live_view: cannot mutate or move `words` while view `first` borrows it (borrowed at expr 8) — finish using `first` first or `.clone()` it (app:app.main) at main.blood:11:24 (expr 15)\n  --> main.blood:11:24\n   |\n11 |     for _ in 0..1000 { words.push(\"one more word that is long enough\".clone()) }\n at main.blood:10:17 (expr 8): `first` borrows `words` here\n  --> main.blood:10:17\n   |\n10 |     let first = words[0]\nerror: 1 definition(s) refused"
+     },
+     "runs": []
+    },
+    "rust": {
+     "build": {
+      "exit": 1,
+      "says": "error[E0502]: cannot borrow `words` as mutable because it is also borrowed as immutable\n  --> /bench/work/safety/03_view_while_growing/bad/main.rs:10:9\n   |\n 8 |     let first = words.first().unwrap();\n   |                 ----- immutable borrow occurs here\n 9 |     for _ in 0..1000u32 {\n10 |         words.push(String::from(\"one more word that is long enough\"));\n   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ mutable borrow occurs here\n11 |     }\n12 |     println!(\"{}\", first);\n   |                    ----- immutable borrow later used here\n\nerror: aborting due to 1 previous error\n\nFor more information about this error, try `rustc --explain E0502`."
+     },
+     "runs": []
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 1,
+      "says": "error: this is mutably borrowed while it is already borrowed\n  --> /bench/work/safety/03_view_while_growing/bad/main.rs:10:9\n   |\n10 |         words.push(String::from(\"one more word that is long enough\"));\n   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nnote: the borrow is at /bench/work/safety/03_view_while_growing/bad/main.rs:8:17\n  |\n8 |     let first = words.first().unwrap();\n  |                 ^^^^^\n\nfound 1 error\nguizo: dialect does not compile"
+     },
+     "build": {
+      "exit": 1,
+      "says": "error: this is mutably borrowed while it is already borrowed\n  --> /bench/work/safety/03_view_while_growing/bad/main.rs:10:9\n   |\n10 |         words.push(String::from(\"one more word that is long enough\"));\n   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nnote: the borrow is at /bench/work/safety/03_view_while_growing/bad/main.rs:8:17\n  |\n8 |     let first = words.first().unwrap();\n  |                 ^^^^^\n\nfound 1 error\nguizo: dialect does not compile"
+     },
+     "runs": []
+    },
+    "guizo": {
+     "prove": {
+      "exit": 1,
+      "says": "error: this is mutably borrowed while it is already borrowed\n  --> /bench/work/safety/03_view_while_growing/bad/guizo/src/main.rt:14:9\n   |\n14 |         words.push(String::from(\"one more word that is long enough\"));\n   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nnote: the borrow is at /bench/work/safety/03_view_while_growing/bad/guizo/src/main.rt:12:17\n   |\n12 |     let first = words.first().unwrap();\n   |                 ^^^^^\n\nfound 1 error\nguizo: guizo does not compile"
+     },
+     "runs": []
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 1,
+      "says": "error: this is mutably borrowed while it is already borrowed\n  --> /bench/work/safety/03_view_while_growing/bad/guizo/src/main.rt:14:9\n   |\n14 |         words.push(String::from(\"one more word that is long enough\"));\n   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nnote: the borrow is at /bench/work/safety/03_view_while_growing/bad/guizo/src/main.rt:12:17\n   |\n12 |     let first = words.first().unwrap();\n   |                 ^^^^^\n\nfound 1 error\nguizo: guizo does not compile"
+     },
+     "runs": []
+    }
+   },
+   "good": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/03_view_while_growing/good/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_monitor.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_handlers.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 145] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_diag.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 47] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_linux.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 184] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_report_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/03_view_while_growing/good/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 0,
+      "says": "guizo: guizo is proved\n/bench/work/safety/03_view_while_growing/good/program.guizo"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "a word that is long enough to live on the heap"
+      }
+     ]
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/03_view_while_growing/good/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "a word that is long enough to live on the heap"
+      }
+     ]
+    }
+   }
+  },
+  "04_data_race": {
+   "bad": {
+    "blood": {
+     "check": {
+      "exit": 1,
+      "says": "[access] rejected worker_violation: cannot mutate `total` of type `u64` in a concurrent task: return the result and update the binding after the task finishes (app:app.main) at main.blood:15:23 (expr 7)\n  --> main.blood:15:23\n   |\n15 |             let one = fork { add(mut total) }\n at main.blood:15:23 (expr 7): `one` borrows `total` here\n  --> main.blood:15:23\n   |\n15 |             let one = fork { add(mut total) }\n at main.blood:15:23 (expr 7): borrows `total` here\n  --> main.blood:15:23\n   |\n15 |             let one = fork { add(mut total) }\n at main.blood:16:23 (expr 11): conflicting argument also uses `total` here\n  --> main.blood:16:23\n   |\n16 |             let two = fork { add(mut total) }\n at main.blood:16:23 (expr 11): `two` borrows `total` here\n  --> main.blood:16:23\n   |\n16 |             let two = fork { add(mut total) }\nerror: 1 definition(s) refused"
+     },
+     "build": {
+      "exit": 1,
+      "says": "[access] rejected worker_violation: cannot mutate `total` of type `u64` in a concurrent task: return the result and update the binding after the task finishes (app:app.main) at main.blood:15:23 (expr 7)\n  --> main.blood:15:23\n   |\n15 |             let one = fork { add(mut total) }\n at main.blood:15:23 (expr 7): `one` borrows `total` here\n  --> main.blood:15:23\n   |\n15 |             let one = fork { add(mut total) }\n at main.blood:15:23 (expr 7): borrows `total` here\n  --> main.blood:15:23\n   |\n15 |             let one = fork { add(mut total) }\n at main.blood:16:23 (expr 11): conflicting argument also uses `total` here\n  --> main.blood:16:23\n   |\n16 |             let two = fork { add(mut total) }\n at main.blood:16:23 (expr 11): `two` borrows `total` here\n  --> main.blood:16:23\n   |\n16 |             let two = fork { add(mut total) }\nerror: 1 definition(s) refused"
+     },
+     "runs": []
+    },
+    "rust": {
+     "build": {
+      "exit": 1,
+      "says": "error[E0499]: cannot borrow `total` as mutable more than once at a time\n  --> /bench/work/safety/04_data_race/bad/main.rs:15:17\n   |\n13 |     std::thread::scope(|s| {\n   |                         - has type `&'1 Scope<'1, '_>`\n14 |         s.spawn(|| add(&mut total));\n   |         ---------------------------\n   |         |       |           |\n   |         |       |           first borrow occurs due to use of `total` in closure\n   |         |       first mutable borrow occurs here\n   |         argument requires that `total` is borrowed for `'1`\n15 |         s.spawn(|| add(&mut total));\n   |                 ^^          ----- second borrow occurs due to use of `total` in closure\n   |                 |\n   |                 second mutable borrow occurs here\n   |\nnote: requirement that the value outlives `'1` introduced here\n  --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/thread/scoped.rs:203:34\n\nerror: aborting due to 1 previous error\n\nFor more information about this error, try `rustc --explain E0499`."
+     },
+     "runs": []
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 1,
+      "says": "error: this is mutably borrowed while it is already borrowed\n  --> /bench/work/safety/04_data_race/bad/main.rs:15:17\n   |\n15 |         s.spawn(|| add(&mut total));\n   |                 ^^^^^^^^^^^^^^^^^^\nnote: the borrow is at /bench/work/safety/04_data_race/bad/main.rs:14:17\n   |\n14 |         s.spawn(|| add(&mut total));\n   |                 ^^^^^^^^^^^^^^^^^^\n\nfound 1 error\nguizo: dialect does not compile"
+     },
+     "build": {
+      "exit": 1,
+      "says": "error: this is mutably borrowed while it is already borrowed\n  --> /bench/work/safety/04_data_race/bad/main.rs:15:17\n   |\n15 |         s.spawn(|| add(&mut total));\n   |                 ^^^^^^^^^^^^^^^^^^\nnote: the borrow is at /bench/work/safety/04_data_race/bad/main.rs:14:17\n   |\n14 |         s.spawn(|| add(&mut total));\n   |                 ^^^^^^^^^^^^^^^^^^\n\nfound 1 error\nguizo: dialect does not compile"
+     },
+     "runs": []
+    },
+    "guizo": {
+     "prove": {
+      "exit": 1,
+      "says": "error: this is mutably borrowed while it is already borrowed\n  --> /bench/work/safety/04_data_race/bad/guizo/src/main.rt:17:43\n   |\n17 |     std::thread::join(|| add(&mut total), || add(&mut total));\n   |                                           ^^^^^^^^^^^^^^^^^^\nnote: the borrow is at /bench/work/safety/04_data_race/bad/guizo/src/main.rt:17:23\n   |\n17 |     std::thread::join(|| add(&mut total), || add(&mut total));\n   |                       ^^^^^^^^^^^^^^^^^^\n\nfound 1 error\nguizo: guizo does not compile"
+     },
+     "runs": []
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 1,
+      "says": "error: this is mutably borrowed while it is already borrowed\n  --> /bench/work/safety/04_data_race/bad/guizo/src/main.rt:17:43\n   |\n17 |     std::thread::join(|| add(&mut total), || add(&mut total));\n   |                                           ^^^^^^^^^^^^^^^^^^\nnote: the borrow is at /bench/work/safety/04_data_race/bad/guizo/src/main.rt:17:23\n   |\n17 |     std::thread::join(|| add(&mut total), || add(&mut total));\n   |                       ^^^^^^^^^^^^^^^^^^\n\nfound 1 error\nguizo: guizo does not compile"
+     },
+     "runs": []
+    }
+   },
+   "good": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/04_data_race/good/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "2000000"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_value.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_monitor.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_handlers.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 145] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_linux.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_diag.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 47] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 184] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "2000000"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "2000000"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/04_data_race/good/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "2000000"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 0,
+      "says": "guizo: guizo is proved\n/bench/work/safety/04_data_race/good/program.guizo"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "2000000"
+      }
+     ]
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/04_data_race/good/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "2000000"
+      }
+     ]
+    }
+   }
+  },
+  "05_index_past_the_end": {
+   "bad": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/05_index_past_the_end/bad/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 101,
+       "says": "blood trap: bounds_check in app:app.main at main.blood:10: index 10 out of bounds for len 3\nbacktrace:\n  #0 0x55942780797e\n  #1 0x559427807bad\n  #2 0x7ff5878741c9\n  #3 0x7ff58787428a\n  #4 0x559427804524"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_value.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_monitor.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_handlers.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 145] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_linux.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_diag.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 47] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_report_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/li"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 101,
+       "says": "blood trap: bounds_check in app:app.main at main.blood:10: index 10 out of bounds for len 3\nbacktrace:\n  #0 app_app.main (0x562170515136)\n  #1 main (0x56217056257d)\n  #2 0x7f3bb9e611c9\n  #3 0x7f3bb9e6128a\n  #4 _start (0x562170444524)"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 101,
+       "says": "thread 'main' (20275) panicked at /bench/work/safety/05_index_past_the_end/bad/main.rs:8:27:\nindex out of bounds: the len is 3 but the index is 10\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/05_index_past_the_end/bad/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": "SIGILL",
+       "says": "panicked at /bench/work/safety/05_index_past_the_end/bad/main.rs:8:20:\nindex out of bounds"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 1,
+      "says": "error: `main` has goals that its tactic doesn't prove\n --> /bench/work/safety/05_index_past_the_end/bad/guizo/src/main.rt:9:1\n  |\n9 | fn main() {\n  | ^\n      this-call : ThisCall\n      lock_limit : main-lock_limit ≤ this-call.lock_limit\n      target : Target\n      target-width : address_space target ≡ 2 ^ usize_bits\n      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }\n      enter_main : { result : ⊤; }\n      vec!from_array-numbers : { result : vec-Vec-Value ℕ alloc-Global-Value; ensures : { value : ⟦result ≡ array⟧ where array = 1 ∷ (2 ∷ (3 ∷ [])), result = vec!from_array-numbers.result; }; range-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 64)) (λ item. NoFact) vec!from_array-numbers.result; }\n      args-1 : { result : env-Args-Value; ensures : { value : ⟦result ≡ specs.env.arguments this-call.ends⟧ where result = args-1.result; }; }\n      count : { result : ℕ; ensures : { value : ⟦specs.iter.Folds Self-Iterator.next_gives (specs.iter.Plain specs.results.Tallies) self tt 0 result⟧ where self = args-1.result, result = count.result; }; range : count.result < (address_space target); }\n      wrapping_add-place : { result : ℕ; ensures : ⟦value : $at usize_bits λ bits. result ≡ (self + other) % 2 ^ bits; low_bits : result % 2 ^ $least ≡ (self + other) % 2 ^ $least; exact : self ≤ result → result ≡ self + other; at_most : result ≤ self + other⟧ where self = count.result, other = 9, result = wrapping_add-place.result; range : wrapping_add-place.result < (address_space target); }\n      println!deref : { result : slice-RefSlice-Value ℕ; ensures : { value : ⟦has_elements self.now result.now⟧ where self = { now = vec!from_array-numbers.result; }, result = println!deref.result; }; range-length : (2 * (length println!deref.result.now)) < (address_space target); range-items : EachItem ℕ (λ item. item < (2 ^ 64)) println!deref.result.now; }\n    goal in_bounds-value, line 12 : wrapping_add-place.result < (length println!deref.result.now)\n    if a goal is false, fix the code, its contract or an invariant\n    otherwise answer each goal in proofs/, like this:\n      from RattleGenerated.Prelude use ThisTarget\n      mod proofs ⦃this_target : ThisTarget⦄ where\n      from Rattle.guizo.crate.needs use main-in_bounds-value-goal\n      pub main-in_bounds-value {𝓁} : main-in_bounds-value-goal {𝓁}\n      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.\n      main-in_bounds-value known = grind_qf\n\nfound 1 error\nguizo: guizo is refused: not every proof holds"
+     },
+     "runs": []
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/05_index_past_the_end/bad/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    }
+   },
+   "good": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/05_index_past_the_end/good/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_value.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_monitor.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_diag.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 47] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_linux.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 184] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_report_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/05_index_past_the_end/good/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 0,
+      "says": "guizo: guizo is proved\n/bench/work/safety/05_index_past_the_end/good/program.guizo"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/05_index_past_the_end/good/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    }
+   }
+  },
+  "06_overflow": {
+   "bad": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/06_overflow/bad/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 101,
+       "says": "blood trap: integer_overflow in app:app.add at main.blood:7\nbacktrace:\n  #0 0x5596b9db89de\n  #1 0x5596b9db8b6d\n  #2 0x7f9ccc5df1c9\n  #3 0x7f9ccc5df28a\n  #4 0x5596b9db5524"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_value.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_handlers.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 145] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_diag.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 47] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_linux.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_monitor.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 184] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 101,
+       "says": "blood trap: integer_overflow in app:app.add at main.blood:7\nbacktrace:\n  #0 app_app.main (0x55a5f39041db)\n  #1 main (0x55a5f39514fd)\n  #2 0x7f19d78ce1c9\n  #3 0x7f19d78ce28a\n  #4 _start (0x55a5f3833524)"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/06_overflow/bad/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": "SIGILL",
+       "says": "panicked at /bench/work/safety/06_overflow/bad/main.rs:6:5:\nattempt to add with overflow"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 1,
+      "says": "error: `add` has goals that its tactic doesn't prove\n --> /bench/work/safety/06_overflow/bad/guizo/src/main.rt:8:1\n  |\n8 | fn add(balance: u32, deposit: u32) -> u32 {\n  | ^\n      this-call : ThisCall\n      args : { balance : ℕ; deposit : ℕ; }\n      ranges : { balance : args.balance < (2 ^ 32); deposit : args.deposit < (2 ^ 32); }\n    goal overflow_add-result, line 9 : (args.balance + args.deposit) < (2 ^ 32)\n      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.\n      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌<◌ (Prim.Native.Nat.◌+◌ known.args.balance known.args.deposit) (Prim.Native.Nat.◌^◌ 2 32)`\n      -- at `known.args.balance` = `4294967295`, `known.args.deposit` = `1`\n    if a goal is false, fix the code, its contract or an invariant\n    otherwise answer each goal in proofs/, like this:\n      from RattleGenerated.Prelude use ThisTarget\n      mod proofs ⦃this_target : ThisTarget⦄ where\n      from Rattle.guizo.crate.needs use add-overflow_add-result-goal\n      pub add-overflow_add-result {𝓁} : add-overflow_add-result-goal {𝓁}\n      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.\n      add-overflow_add-result known = grind_qf\n\nfound 1 error\nguizo: guizo is refused: not every proof holds"
+     },
+     "runs": []
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/06_overflow/bad/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "4294967295"
+      }
+     ]
+    }
+   },
+   "good": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/06_overflow/good/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "4294967295"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_value.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_handlers.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 145] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_diag.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 47] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_monitor.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_linux.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_report_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/l"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "4294967295"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "4294967295"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/06_overflow/good/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "4294967295"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 0,
+      "says": "guizo: guizo is proved\n/bench/work/safety/06_overflow/good/program.guizo"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "4294967295"
+      }
+     ]
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/06_overflow/good/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "4294967295"
+      }
+     ]
+    }
+   }
+  },
+  "07_division_by_zero": {
+   "bad": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/07_division_by_zero/bad/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 101,
+       "says": "blood trap: division_by_zero in app:app.share at main.blood:7\nbacktrace:\n  #0 0x5646bc50e037\n  #1 0x5646bc50e36d\n  #2 0x7ff10490a1c9\n  #3 0x7ff10490a28a\n  #4 0x5646bc50aa24"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_value.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_monitor.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_handlers.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 145] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_diag.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 47] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_report_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 184] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libcla"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 101,
+       "says": "blood trap: division_by_zero in app:app.share at main.blood:7\nbacktrace:\n  #0 app_app.main (0x55ef6d4e9cef)\n  #1 main (0x55ef6d53e3bd)\n  #2 0x7fb46399d1c9\n  #3 0x7fb46399d28a\n  #4 _start (0x55ef6d418e24)"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 101,
+       "says": "thread 'main' (22718) panicked at /bench/work/safety/07_division_by_zero/bad/main.rs:6:5:\nattempt to divide by zero\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/07_division_by_zero/bad/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": "SIGILL",
+       "says": "panicked at /bench/work/safety/07_division_by_zero/bad/main.rs:6:5:\nattempt to divide by zero"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 1,
+      "says": "error: `share` has goals that its tactic doesn't prove\n --> /bench/work/safety/07_division_by_zero/bad/guizo/src/main.rt:8:1\n  |\n8 | fn share(total: u64, people: u64) -> u64 {\n  | ^\n      this-call : ThisCall\n      args : { total : ℕ; people : ℕ; }\n      ranges : { total : args.total < (2 ^ 64); people : args.people < (2 ^ 64); }\n    goal nonzero_div-result, line 9 : 0 < args.people\n      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.\n      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌<◌ 0 known.args.people`, at `known.args.people` = `0`, `known.args.total` = `0`\n    if a goal is false, fix the code, its contract or an invariant\n    otherwise answer each goal in proofs/, like this:\n      from RattleGenerated.Prelude use ThisTarget\n      mod proofs ⦃this_target : ThisTarget⦄ where\n      from Rattle.guizo.crate.needs use share-nonzero_div-result-goal\n      pub share-nonzero_div-result {𝓁} : share-nonzero_div-result-goal {𝓁}\n      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.\n      share-nonzero_div-result known = grind_qf\n\nfound 1 error\nguizo: guizo is refused: not every proof holds"
+     },
+     "runs": []
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/07_division_by_zero/bad/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": "SIGFPE",
+       "says": ""
+      }
+     ]
+    }
+   },
+   "good": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/07_division_by_zero/good/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_value.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_handlers.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 145] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_diag.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 47] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_linux.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 184] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.a"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/07_division_by_zero/good/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 0,
+      "says": "guizo: guizo is proved\n/bench/work/safety/07_division_by_zero/good/program.guizo"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/07_division_by_zero/good/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "0"
+      }
+     ]
+    }
+   }
+  },
+  "08_sort_loses_a_number": {
+   "bad": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/08_sort_loses_a_number/bad/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[1, 2, 3]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 101,
+       "says": "blood blame: callee app:app.put_in_order (expr 0)\nblood trap: ensures_violation in app:app.put_in_order at main.blood:9\nbacktrace:\n  #0 0x55568a68acb7\n  #1 0x55568a68d1ed\n  #2 0x7f0842d951c9\n  #3 0x7f0842d9528a\n  #4 0x55568a687524"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_value.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_monitor.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_handlers.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 145] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_diag.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 47] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_linux.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_report_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/lin"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[1, 2, 3]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 101,
+       "says": "blood blame: callee app:app.put_in_order (expr 0)\nblood trap: ensures_violation in app:app.put_in_order at main.blood:9\nbacktrace:\n  #0 app_app.main (0x55cdbc705ec8)\n  #1 main (0x55cdbc76f47d)\n  #2 0x7f0657e281c9\n  #3 0x7f0657e2828a\n  #4 _start (0x55cdbc634e24)"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[1, 2, 3]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[1, 2, 3]"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/08_sort_loses_a_number/bad/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[1, 2, 3]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": "SIGILL",
+       "says": "panicked at /bench/work/safety/08_sort_loses_a_number/bad/main.rs:10:5:\nassertion `left == right` failed\n  left: 3\n right: 4"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 1,
+      "says": "error: `put_in_order` has goals that its tactic doesn't prove\n --> /bench/work/safety/08_sort_loses_a_number/bad/guizo/src/main.rt:9:1\n  |\n9 | fn put_in_order(numbers: &mut Vec<u64>)\n  | ^\n      this-call : ThisCall\n      args : { numbers : MutValue (vec-Vec-Value ℕ alloc-Global-Value); }\n      target : Target\n      target-width : address_space target ≡ 2 ^ usize_bits\n      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }\n      ranges : { numbers-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 64)) (λ item. NoFact) args.numbers.old; }\n      borrow-deref_mut : { new : vec-Vec-Value ℕ alloc-Global-Value; }\n      deref_mut : { result : slice-MutSlice-Value ℕ; ensures : ⟦before : Self-DerefSlice.has_elements self.old result.old; after : Self-DerefSlice.has_elements self.new result.new⟧ where self = { old = args.numbers.old; new = borrow-deref_mut.new; }, result = deref_mut.result; range-last_length : length deref_mut.result.new ≡ length deref_mut.result.old; range-length : (2 * (length deref_mut.result.old)) < (address_space target); range-items : EachItem ℕ (λ item. item < (2 ^ 64)) deref_mut.result.old; }\n      sort_unstable : { result : ⊤; ensures : ⟦permutes : specs.sort.Permutes self; moves : specs.sort.Moves self; sorts : specs.cmp.IsSorted T-Ord.cmp self.new⟧ where self = deref_mut.result; }\n      ranges-returned-numbers : { numbers-facts; }\n      dedup : { result : ⊤; ensures : { value : ⟦self.new ≡ specs.lists.dedup_onto T-PartialEq.eq [] self.old⟧ where self = { old = borrow-deref_mut.new; new = args.numbers.new; }; }; }\n    goal returns-clause-keeps_all, line 13 : ⟦specs.SameCount numbers.old numbers.new⟧ where numbers = args.numbers\n    if a goal is false, fix the code, its contract or an invariant\n    otherwise answer each goal in proofs/, like this:\n      from RattleGenerated.Prelude use ThisTarget\n      mod proofs ⦃this_target : ThisTarget⦄ where\n      from Rattle.guizo.crate.needs use put_in_order-returns-clause-keeps_all-goal\n      pub put_in_order-returns-clause-keeps_all {𝓁} : put_in_order-returns-clause-keeps_all-goal {𝓁}\n      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.\n      put_in_order-returns-clause-keeps_all known = grind_qf\n\nfound 1 error\nguizo: guizo is refused: not every proof holds"
+     },
+     "runs": []
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/08_sort_loses_a_number/bad/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[1, 2, 3]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[1, 2, 3]"
+      }
+     ]
+    }
+   },
+   "good": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/08_sort_loses_a_number/good/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[1, 2, 3]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[1, 1, 2, 3]"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_value.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_handlers.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 145] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_linux.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_diag.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 47] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_monitor.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 184] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[1, 2, 3]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[1, 1, 2, 3]"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[1, 2, 3]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[1, 1, 2, 3]"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/08_sort_loses_a_number/good/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[1, 2, 3]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[1, 1, 2, 3]"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 0,
+      "says": "guizo: guizo is proved\n/bench/work/safety/08_sort_loses_a_number/good/program.guizo"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[1, 2, 3]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[1, 1, 2, 3]"
+      }
+     ]
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/08_sort_loses_a_number/good/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[1, 2, 3]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[1, 1, 2, 3]"
+      }
+     ]
+    }
+   }
+  },
+  "09_split_loses_a_cent": {
+   "bad": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/09_split_loses_a_cent/bad/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[3000, 3000, 3000]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 101,
+       "says": "blood blame: callee app:app.split (expr 3)\nblood trap: ensures_violation in app:app.split at main.blood:16\nbacktrace:\n  #0 0x562f74c8f4f6\n  #1 0x562f74c8f148\n  #2 0x562f74c8f7ed\n  #3 0x7fb1de4701c9\n  #4 0x7fb1de47028a\n  #5 0x562f74c8bc24"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_value.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_monitor.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_handlers.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 145] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_linux.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 184] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_report_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/l"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[3000, 3000, 3000]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 101,
+       "says": "blood blame: callee app:app.split (expr 3)\nblood trap: ensures_violation in app:app.split at main.blood:16\nbacktrace:\n  #0 app_app.split (0x55608795f649)\n  #1 app_app.main (0x55608795f02d)\n  #2 main (0x5560879b4abd)\n  #3 0x7f726a8a31c9\n  #4 0x7f726a8a328a\n  #5 _start (0x55608788e324)"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[3000, 3000, 3000]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[3333, 3333, 3333]"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/09_split_loses_a_cent/bad/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[3000, 3000, 3000]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": "SIGILL",
+       "says": "panicked at /bench/work/safety/09_split_loses_a_cent/bad/main.rs:13:5:\nassertion `left == right` failed\n  left: 9999\n right: 10000"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 1,
+      "says": "error: `split` has goals that its tactic doesn't prove\n  --> /bench/work/safety/09_split_loses_a_cent/bad/guizo/src/main.rt:10:1\n   |\n10 | fn split(total: u64, count: u64) -> Vec<u64>\n   | ^\n    given loop-i : split-loop-i → Type κ\n      -- split-loop-i is { this-call : ThisCall; args : { total : ℕ; count : ℕ; }; total : ℕ; count : ℕ; least : ℕ; left : ℕ; parts : vec-Vec-Value ℕ alloc-Global-Value; parts-initial : vec-Vec-Value ℕ alloc-Global-Value; i : ℕ; i-initial : ℕ; i-end : ℕ; target : Target; }\n      this-call : ThisCall\n      args : { total : ℕ; count : ℕ; }\n      requires : ⟦0 < count⟧ where count = args.count\n      target : Target\n      target-width : address_space target ≡ 2 ^ usize_bits\n      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }\n      ranges : { total : args.total < (2 ^ 64); count : args.count < (2 ^ 64); }\n      least : { result : ℕ; is : least.result ≡ args.total / args.count; range : least.result < (2 ^ 64); }\n      new-parts : { result : vec-Vec-Value ℕ alloc-Global-Value; ensures : { value : ⟦result ≡ []⟧ where result = new-parts.result; }; range-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 64)) (λ item. NoFact) new-parts.result; }\n      loop-i : { parts : vec-Vec-Value ℕ alloc-Global-Value; i : ℕ; is-between : loop-i.i ≤ args.count; invariant : split.loop-i { this-call = this-call; args = args; total = args.total; count = args.count; least = least.result; left = 0; parts = loop-i.parts; i = loop-i.i; i-end = args.count; parts-initial = new-parts.result; i-initial = 0; target = target; }; }\n      ranges-loop-i : { parts-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 64)) (λ item. NoFact) loop-i.parts; i : loop-i.i < (2 ^ 64); }\n      loop-i-test : { is : loop-i.i < args.count; }\n      if-i-left : { is : loop-i.i < 0; }\n      -- no longer known: if-i-left\n      if-i-left : { part : ℕ; branch :\n      | inl way\n        if-i-left : { is : loop-i.i < 0; }\n        part : { result : ℕ; is : part.result ≡ least.result + 1; range : part.result < (2 ^ 64); }\n        part-is : if-i-left.part ≡ part.result\n      | inr way\n        if-i-left : { is : 0 ≤ loop-i.i; }\n        part-is : if-i-left.part ≡ least.result\n      }\n      ranges-if-i-left : { part : if-i-left.part < (2 ^ 64); }\n      borrow-push : { new : vec-Vec-Value ℕ alloc-Global-Value; }\n      push : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = loop-i.parts; new = borrow-push.new; }, value = if-i-left.part; }; }\n      ranges-returned-parts : { parts-facts; }\n      -- no longer known: loop-i-test, if-i-left, ranges-if-i-left, borrow-push, push, ranges-returned-parts\n      loop-i-test : { is : args.count ≤ loop-i.i; }\n    goal returns-clause-nothing_is_lost, line 21 : ⟦specs.sum result ≡ total⟧ where total = args.total, result = loop-i.parts\n    if a goal is false, fix the code, its contract or an invariant\n    otherwise "
+     },
+     "runs": []
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/09_split_loses_a_cent/bad/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[3000, 3000, 3000]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[3333, 3333, 3333]"
+      }
+     ]
+    }
+   },
+   "good": {
+    "blood": {
+     "check": {
+      "exit": 0,
+      "says": "ok: check"
+     },
+     "build": {
+      "exit": 0,
+      "says": "ok: built app.main -> /bench/work/safety/09_split_loses_a_cent/good/program.blood"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[3000, 3000, 3000]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[3334, 3333, 3333]"
+      }
+     ]
+    },
+    "blood-asan": {
+     "build": {
+      "exit": 0,
+      "says": "ld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_monitor.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 18] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_handlers.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 145] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_init.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_flags.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_mac.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(ubsan_diag.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 47] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_linux.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 33] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_win.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 184] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_unwind_linux_libcdep.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 19] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(lsan_common_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.asan-x86_64.a(sanitizer_symbolizer_report_fuchsia.cpp.o): --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index 4] with sh_link=0 (likely created using objcopy or ld -r)\nld.lld: warning: /usr/lib/llvm-18/lib/clang/18/lib/linux/"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[3000, 3000, 3000]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[3334, 3333, 3333]"
+      }
+     ]
+    },
+    "rust": {
+     "build": {
+      "exit": 0,
+      "says": ""
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[3000, 3000, 3000]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[3334, 3333, 3333]"
+      }
+     ]
+    },
+    "guizo-rust-dialect": {
+     "check": {
+      "exit": 0,
+      "says": "guizo: every proof of dialect that was asked for holds. Only `guizo prove` gives a verdict"
+     },
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: dialect was built, and none of its proofs was checked\n/bench/work/safety/09_split_loses_a_cent/good/program.dialect"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[3000, 3000, 3000]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[3334, 3333, 3333]"
+      }
+     ]
+    },
+    "guizo": {
+     "prove": {
+      "exit": 0,
+      "says": "guizo: guizo is proved\n/bench/work/safety/09_split_loses_a_cent/good/program.guizo"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[3000, 3000, 3000]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[3334, 3333, 3333]"
+      }
+     ]
+    },
+    "guizo-unproved": {
+     "build": {
+      "exit": 0,
+      "says": "note: this build checks no proof, so no theorem covers it\nguizo: guizo was built, and none of its proofs was checked\n/bench/work/safety/09_split_loses_a_cent/good/program.unproved"
+     },
+     "runs": [
+      {
+       "arguments": [],
+       "exit": 0,
+       "says": "[3000, 3000, 3000]"
+      },
+      {
+       "arguments": [
+        "again"
+       ],
+       "exit": 0,
+       "says": "[3334, 3333, 3333]"
+      }
+     ]
+    }
+   }
+  }
+ }
+}

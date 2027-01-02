@@ -12,7 +12,9 @@ rattle_library(
     sliced = True,
     unproved = [
         "error-unproved",
+        "lang-rust-io_errors-unproved",
         "object-unproved",
+        "os-unix-process-command",
         "os-unproved",
         "process-child",
         "process-launch",

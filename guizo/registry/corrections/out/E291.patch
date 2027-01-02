@@ -1,0 +1,13 @@
+diff --git a/antt/crates/antt-elab/src/interface.rs b/antt/crates/antt-elab/src/interface.rs
+index f742f4859..20c759517 100644
+--- a/antt/crates/antt-elab/src/interface.rs
++++ b/antt/crates/antt-elab/src/interface.rs
+@@ -248,7 +248,7 @@ pub(crate) fn of(
+ ) -> Result<Option<Plugins>, String> {
+     let has_a_file = |name: &str| match looked.a_file_of(name, project) {
+         Some(Ok(yes)) => Ok(yes),
+-        Some(Err(why)) => Err(why),
++        Some(Err(_)) => Ok(false),
+         None => Ok(false),
+     };
+     let (mut files, mut absent) = (BTreeMap::new(), BTreeSet::new());

@@ -1,0 +1,11 @@
+#![targets("x86_64-linux")]
+
+use raisedot::Canvas;
+
+#[unconfined] // allows printing
+fn main() {
+    let mut canvas = Canvas::new(8, 4);
+    canvas.line((0, 15), (15, 0));
+    canvas.line((0, 0), (15, 15));
+    print!("{}", canvas.render());
+}

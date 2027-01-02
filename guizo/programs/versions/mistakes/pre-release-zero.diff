@@ -1,0 +1,12 @@
+A mistake: a number of a pre-release may have a zero in front, as in `1.0.0-01`.
+Refused with: `read-is_name` has goals that its tactic doesn't prove
+
+--- a/src/read.rt
++++ b/src/read.rt
+@@ -183,5 +183,5 @@
+             return false;
+         }
+     }
+-    name.len() > 0 && !(is_pre && is_number(name) && !is_plain(name))
++    name.len() > 0
+ }

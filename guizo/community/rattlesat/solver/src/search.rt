@@ -1,0 +1,322 @@
+//! The search: it decides literals, propagates them, and learns a clause from each conflict (conflict-driven clause
+//! learning, from GRASP, Chaff and MiniSat). It runs in rounds, and tidies up between them.
+
+use crate::mode::Mode;
+use crate::restarts::Restarts;
+use crate::tidy::Tidier;
+use engine::{Engine, Finish, Lesson, Outcome, Rephase};
+use kernel::{Full, Refutation};
+
+ghost { from Rattle.engine.specs use IsFalse, State };
+ghost { from Rattle.engine.types use Full, Learned, Refuted };
+ghost { from Rattle.kernel.specs use IsFull };
+ghost { from Rattle.kernel.specs.Proof use IsRefuted };
+
+/// How many conflicts and decisions there are between two looks at what else is to do: whether the search should go on
+/// with several threads, whether another thread is done, or whether there are lines of a proof to write.
+pub const STEPS: u64 = 1000;
+/// The first round ends after this many conflicts, and each later one takes so many more.
+const FIRST_REDUCTION: u64 = 2000;
+const REDUCTION_STEP: u64 = 300;
+/// Learned clauses with at most this glue may be worth telling other workers. How many are told is up to them.
+const SHARED_GLUE: u32 = 10;
+
+/// How far the search is.
+#[derive(Drop)]
+pub enum Progress {
+    /// The value of each variable.
+    Satisfiable(Vec<bool>),
+    Unsatisfiable(Refutation),
+    /// The memory for clauses is full, and this one didn't fit.
+    Full(Full),
+    /// The steps are used up, or a worker has to trade.
+    Paused(Engine),
+}
+
+/// What the search has done so far.
+#[derive(Clone, Copy, Default)]
+pub struct Counts {
+    pub conflicts: u64,
+    pub decisions: u64,
+    /// Literals whose watches were visited.
+    pub propagations: u64,
+    /// Roughly how many cache lines were read. It says how far the search is, whatever the machine does.
+    pub work: u64,
+}
+
+#[derive(Drop)]
+pub struct Search {
+    mode: Mode,
+    restarts: Restarts,
+    pub tidier: Tidier,
+    /// How many conflicts are left in this round, and how many it has in all.
+    until_reduction: u64,
+    reduction: u64,
+    /// Whether there was a conflict since it last went back without one.
+    may_restart: bool,
+    /// The work that wasn't for the search itself. It doesn't count for the turns of the two modes.
+    tidied: u64,
+    /// Whether it works with others on clauses that an earlier search has simplified.
+    is_worker: bool,
+    /// Learned clauses that may be worth telling, by `share_rank`, and how many of the fixed literals the others
+    /// know.
+    best: Vec<u64>,
+    told: usize,
+    pub counts: Counts,
+    ghost alone: { is_worker ≡ false → length best ≡ 0 },
+}
+
+impl Search {
+    /// For a kernel that has only the original clauses.
+    pub fn new(variables: u32) -> Search
+        ensures {
+            (result.reduction ≡ 1700) × (result.until_reduction ≡ 0) × (result.is_worker ≡ false)
+        }
+    {
+        Search {
+            mode: Mode::new(),
+            restarts: Restarts::new(),
+            tidier: Tidier::new(variables),
+            until_reduction: 0,
+            reduction: FIRST_REDUCTION - REDUCTION_STEP,
+            may_restart: false,
+            tidied: 0,
+            is_worker: false,
+            best: Vec::new(),
+            told: 0,
+            counts: Counts::default(),
+        }
+    }
+
+    /// The search of a worker, which goes on from here with so many variables, in one of the two modes or as this one.
+    pub fn for_worker(&self, variables: u32, is_calm: Option<bool>, margin: f64, luby: u64) -> Search
+        ensures { (result.reduction ≡ self.now.reduction) × (result.until_reduction ≡ self.now.until_reduction) }
+    {
+        let mut search = Search {
+            mode: self.mode.clone(),
+            restarts: self.restarts.clone(),
+            tidier: self.tidier.for_worker(variables),
+            until_reduction: self.until_reduction,
+            reduction: self.reduction,
+            may_restart: false,
+            tidied: self.tidied,
+            is_worker: true,
+            best: Vec::new(),
+            told: 0,
+            counts: self.counts,
+        };
+        if let Some(is_calm) = is_calm {
+            search.mode.stay(is_calm);
+        }
+        search.restarts.configure(margin, luby);
+        search
+    }
+
+    /// Searches on for this many conflicts and decisions. A worker also stops when it has to trade. The potential
+    /// goes down until then, whatever `slack` the pace has.
+    pub fn advance(&mut self, mut engine: Engine, steps: u64) -> Progress
+        ensures { specs.IsOnTrack engine.problem result }
+        ensures worker { self.new.is_worker ≡ self.old.is_worker }
+        ensures goes_on {
+            (slack : ℕ) (next : State) → result ≡ types.Paused next → specs.Paced slack self.old engine
+              → specs.Paced slack self.new next
+                × (specs.potential slack self.new next ≤ specs.potential slack self.old engine)
+                × (0 < steps
+                    → (specs.potential slack self.new next < specs.potential slack self.old engine)
+                      ⊎ specs.HasToTrade self.new)
+        }
+    {
+        let mut left = steps;
+        'search: while left > 0 {
+            left -= 1;
+            let start = engine.trail().done();
+            let outcome = engine.propagate();
+            self.counts.work = engine.work();
+            let visited = engine.trail().done().wrapping_sub(start) as u64;
+            self.counts.propagations = self.counts.propagations.wrapping_add(visited);
+            let conflict = if let Outcome::Conflict(clause) = outcome {
+                clause
+            } else if self.until_reduction == 0 {
+                if self.has_to_trade() {
+                    break;
+                }
+                engine.facts();
+                engine = match self.start_round(engine) {
+                    Ok(tidied) => tidied,
+                    Err(refutation) => return Progress::Unsatisfiable(refutation),
+                };
+                engine.facts();
+                continue;
+            } else {
+                self.maintain(&mut engine);
+                self.counts.decisions = self.counts.decisions.wrapping_add(1);
+                if engine.decide_next() {
+                    continue;
+                }
+                match engine.finish() {
+                    Finish::Model(values) => return Progress::Satisfiable(values),
+                    Finish::Decided => continue,
+                    Finish::Missed(clause) => clause,
+                }
+            };
+            prove! { (engine.problem ≡ args.engine.problem) × IsFalse engine.memory engine.values conflict };
+            self.counts.conflicts = self.counts.conflicts.wrapping_add(1);
+            match self.learn(&mut engine, conflict) {
+                Lesson::Learned(_) => {}
+                Lesson::Refuted(refutation) => return Progress::Unsatisfiable(refutation),
+                Lesson::Full(clause) => return Progress::Full(engine.give_up(clause)),
+            }
+        }
+        Progress::Paused(engine)
+    }
+
+    /// Tidies up, and starts a round that is longer than the last. It fails if the formula has no model.
+    fn start_round(&mut self, mut engine: Engine) -> Result<Engine, Refutation>
+        ensures { (it : _) → result ≡ Ok it → it.problem ≡ engine.problem }
+        ensures refuted { (it : _) → result ≡ Err it → IsRefuted engine.problem it.lines }
+        ensures rounds {
+            (self.old.reduction + 300 < 2 ^ 64 → self.new.reduction ≡ self.old.reduction + 300)
+              × (self.new.until_reduction ≡ self.new.reduction)
+              × (self.new.is_worker ≡ self.old.is_worker)
+        }
+    {
+        engine.record_consistent();
+        self.reduction = self.reduction.saturating_add(REDUCTION_STEP);
+        self.until_reduction = self.reduction;
+        let before = engine.work();
+        let engine = self.tidier.tidy(engine, self.counts.conflicts)?;
+        self.tidied = self.tidied.wrapping_add(engine.work().wrapping_sub(before));
+        Ok(engine)
+    }
+
+    /// Switches mode, restarts, or rephases when settled and due (following Kissat's order).
+    #[inline]
+    fn maintain(&mut self, engine: &mut Engine)
+        ensures { (engine.new.problem ≡ engine.old.problem) × (engine.new.memory ≡ engine.old.memory) }
+        ensures pace {
+            (self.new.reduction ≡ self.old.reduction) × (self.new.until_reduction ≡ self.old.until_reduction)
+              × (length self.new.best ≡ length self.old.best) × (self.new.is_worker ≡ self.old.is_worker)
+        }
+        ensures falls {
+            (slack : ℕ) → specs.potential slack self.new engine.new ≤ specs.potential slack self.old engine.old
+        }
+    {
+        engine.facts();
+        if !self.may_restart {
+            return;
+        }
+        let search_work = engine.work().wrapping_sub(self.tidied);
+        if self.mode.is_switch_due(self.counts.conflicts, search_work) {
+            self.may_restart = false;
+            engine.record_consistent();
+            engine.undo(0);
+            self.mode.switch(search_work);
+            self.restarts.reset_mode();
+            engine.change_mode();
+            if let Some(kind) = engine.rephase_due(self.mode.stays()) {
+                self.rephase(engine, kind);
+            }
+        } else if self.restarts.is_due(self.mode.is_calm()) {
+            self.may_restart = false;
+            engine.record_consistent();
+            engine.restart();
+        } else if let Some(kind) = engine.rephase_due(self.mode.stays()) {
+            self.may_restart = false;
+            self.rephase(engine, kind);
+        }
+        engine.facts();
+    }
+
+    /// Rephases in calm mode after recording the consistent trail and backtracking to level 0.
+    fn rephase(&mut self, engine: &mut Engine, kind: Rephase)
+        ensures { (engine.new.problem ≡ engine.old.problem) × (engine.new.memory ≡ engine.old.memory) }
+        ensures pace { specs.SamePace self.old self.new }
+    {
+        engine.record_consistent();
+        engine.undo(0);
+        engine.apply_rephase(kind);
+    }
+
+    /// Learns a clause from the conflict, goes back, and assigns its literal.
+    pub fn learn(&mut self, engine: &mut Engine, conflict: u32) -> Lesson
+        requires { IsFalse engine.old.memory engine.old.values conflict }
+        ensures { engine.new.problem ≡ engine.old.problem }
+        ensures worker { self.new.is_worker ≡ self.old.is_worker }
+        ensures learned {
+            (slack : ℕ) (it : _) → result ≡ Learned it → specs.Paced slack self.old engine.old
+              → specs.Paced slack self.new engine.new
+                × (specs.potential slack self.new engine.new + 2 ^ 32 ≤ specs.potential slack self.old engine.old)
+        }
+        ensures refuted { (it : _) → result ≡ Refuted it → IsRefuted engine.old.problem it.lines }
+        ensures full { (it : _) → result ≡ Full it → IsFull engine.new.memory it }
+    {
+        engine.facts();
+        engine.record();
+        let lesson = engine.learn(conflict);
+        let Lesson::Learned(learned) = lesson else {
+            return lesson;
+        };
+        self.may_restart = true;
+        self.restarts.count(learned.glue, self.mode.is_calm());
+        if self.is_worker && learned.level > 0 && learned.glue <= SHARED_GLUE {
+            let len = match engine.kernel().clause(learned.clause) {
+                Some(literals) => literals.len(),
+                None => 0,
+            };
+            self.best.push(share_rank(learned.glue, len, learned.clause));
+        }
+        engine.note_conflict(self.mode.stays());
+        engine.facts();
+        self.until_reduction = self.until_reduction.saturating_sub(1);
+        Lesson::Learned(learned)
+    }
+
+    /// Whether the clauses to tell are about to be moved or removed.
+    pub fn has_to_trade(&self) -> bool
+        ensures { result ≡ true → specs.HasToTrade self.now }
+        ensures not { result ≡ false → specs.HasToTrade self.now → ⊥ }
+    {
+        self.until_reduction == 0 && self.best.len() > 0
+    }
+
+    /// Whether it makes sense to trade now.
+    pub fn may_trade(&self) -> bool
+        ensures { result ≡ true → specs.MayTrade self.now }
+        ensures not { result ≡ false → specs.MayTrade self.now → ⊥ }
+    {
+        self.may_restart || self.best.len() > 0
+    }
+
+    /// The clauses that may be worth telling, with the best first. The lower half of each number is a place.
+    pub fn best_clauses(&mut self) -> &[u64]
+        ensures { specs.SamePace self.old self.new }
+    {
+        self.best.sort_unstable();
+        &self.best
+    }
+
+    /// The fixed literals that the others may not know.
+    pub fn new_literals<'b>(&self, engine: &'b Engine) -> &'b [u32] {
+        let literals = engine.trail().fixed();
+        if self.told <= literals.len() { &literals[self.told..] } else { &[] }
+    }
+
+    /// Notes that it has told and heard all.
+    pub fn has_traded(&mut self, engine: &Engine)
+        ensures {
+            (self.new.reduction ≡ self.old.reduction) × (self.new.until_reduction ≡ self.old.until_reduction)
+              × (self.new.may_restart ≡ false) × (length self.new.best ≡ 0)
+              × (self.new.is_worker ≡ self.old.is_worker)
+        }
+    {
+        self.best.clear();
+        self.told = engine.trail().fixed().len();
+        self.may_restart = false;
+    }
+}
+
+/// Less glue ranks first, then fewer literals.
+fn share_rank(glue: u32, len: usize, place: u32) -> u64 {
+    let len = if len < 0xffff { len as u64 } else { 0xffff };
+    ((glue as u64 & 0xffff) << 48) | (len << 32) | place as u64
+}

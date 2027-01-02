@@ -65,6 +65,80 @@ fn around<A: ?Sized + AsRef<[u8]>, B>(first: &A, _between: B, last: &A) -> usize
 
 fn one_text_for_all(text: &str) -> usize { around(text, text, text) }
 
+// Beside an impl for every reference, one for a `&str` or a `&[E]` takes the place of one for its target.
+trait Told { fn told(&self) -> u8; }
+
+impl Told for &str { fn told(&self) -> u8 { 4 } }
+
+impl<E> Told for &[E] { fn told(&self) -> u8 { 5 } }
+
+impl<T: ?Sized + Told> Told for &T { fn told(&self) -> u8 { (**self).told() } }
+
+fn told_of<T: ?Sized + Told>(value: &T) -> u8 { value.told() }
+
+fn a_stand_in_for_an_own_trait(text: &str) -> u8 { told_of(text) }
+
+fn a_slice_for_an_own_trait(bytes: &[u8]) -> u8 { told_of(&bytes[1..]) }
+
+struct Teller;
+
+impl Teller { fn tell<T>(&self, _key: &'static str, value: &T) -> u8 where T: ?Sized + Told { value.told() } }
+
+fn a_stand_in_for_a_method(teller: &Teller, text: &str) -> u8 { teller.tell("key", text) }
+
+fn told_and_kept<T: ?Sized + Told>(value: &T) -> &T { value }
+
+// UnsizedArgument
+fn no_stand_in_for_what_returns(text: &str) { told_and_kept(text); }
+
+trait Kin { type Of; fn kin(&self) -> u8; }
+
+impl Kin for &str { type Of = u8; fn kin(&self) -> u8 { 4 } }
+
+impl<T: ?Sized + Kin> Kin for &T { type Of = T::Of; fn kin(&self) -> u8 { (**self).kin() } }
+
+fn kin_of<T: ?Sized + Kin>(value: &T) -> u8 { value.kin() }
+
+// UnsizedArgument
+fn no_stand_in_with_an_associated_type(text: &str) -> u8 { kin_of(text) }
+
+trait Shown { fn shown(&self) -> usize; }
+
+impl<T: ?Sized + AsRef<[u8]>> Shown for T { fn shown(&self) -> usize { self.as_ref().len() } }
+
+fn shown_of<T: ?Sized + Shown>(value: &T) -> usize { value.shown() }
+
+fn a_stand_in_under_a_blanket(text: &str) -> usize { shown_of(text) }
+
+// No impl can have `str` as the argument of such a trait, so it can't tell the two apart.
+trait Lends<Q: ?Sized> { fn is(&self, query: &Q) -> bool; }
+
+impl<T: PartialEq> Lends<T> for T { fn is(&self, query: &T) -> bool { self == query } }
+
+impl Lends<&str> for alloc::boxed::Box<str> { fn is(&self, query: &&str) -> bool { **self == **query } }
+
+trait Finds<K: ?Sized> { fn finds(&self, key: &K) -> bool; }
+
+impl<Q: ?Sized, K: ?Sized + Lends<Q>> Finds<K> for Q { fn finds(&self, key: &K) -> bool { key.is(self) } }
+
+struct Keys<K>(K);
+
+impl<K> Keys<K> { fn has<Q: ?Sized + Finds<K>>(&self, query: &Q) -> bool { query.finds(&self.0) } }
+
+fn a_stand_in_as_an_argument(keys: &Keys<alloc::boxed::Box<str>>, text: &str) -> bool { keys.has(text) }
+
+fn no_need_of_a_stand_in(keys: &Keys<u8>) -> bool { keys.has(&1) }
+
+trait Named { fn named(&self) -> u8; }
+
+impl<T: ?Sized + Name> Named for T { fn named(&self) -> u8 { self.name() } }
+
+fn named_of<T: ?Sized + Named>(value: &T) -> u8 { value.named() }
+
+// rustc runs the impl for `str`, and the stand-in would get the one for `&str`.
+// UnsizedArgument
+fn no_stand_in_under_a_blanket_that_asks_more(text: &str) -> u8 { named_of(text) }
+
 fn beside<A: ?Sized, B>(_first: &A, _value: B, _borrowed: &B) {}
 
 // MismatchedTypes

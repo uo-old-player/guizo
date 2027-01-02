@@ -1,5 +1,6 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: it knows more names that read as a value (guizo/registry/policy.toml).
 
 //! Refuses a pattern that seems to compare with a constant or a literal, but binds a variable.
 

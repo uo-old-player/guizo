@@ -2,15 +2,18 @@
 --
 -- From iluebbe/coilregex, coilregex/proofs/Invariants.antt, commit
 -- 5699f986b129d503f6bdb610dc2fe2850ac99053, under Apache-2.0.
--- Modified by the Guizo project: this note was added, and nothing else changed.
+-- Modified by the Guizo project: it goes with the counts and the signs ^ and $ that this project
+-- added.
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ◌*◌, ◌+◌
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌≤◌
 use Rattle.coilregex.crate.given as given
 from Rattle.coilregex.crate.proofs.LoopLaws use InChoice, InClass, InMatch, InSearch, InSequence
+from Rattle.coilregex.crate.proofs.PlaceLaws use InPrefix, InSuffix
 from Rattle.coilregex.specs.Machine use meaning, size
 from Rattle.coilregex.specs.Meaning use is_within
+from Rattle.coilregex.specs.Reading use digits
 from native.List use length
 from std.List use ◌++◌
 from std.Path use ◌≡◌
@@ -20,6 +23,15 @@ node-Node-impl-Drop-drop-size node = size node
 
 abbrev pub node-impl-Node-copy-size {𝓁} : given.node-impl-Node-copy-size-type {𝓁}
 node-impl-Node-copy-size self = size self.now
+
+abbrev pub node-impl-Node-left_of-size {𝓁} : given.node-impl-Node-left_of-size-type {𝓁}
+node-impl-Node-left_of-size self room = size self.now
+
+abbrev pub node-impl-Node-copies-size {𝓁} : given.node-impl-Node-copies-size-type {𝓁}
+node-impl-Node-copies-size self count = count
+
+abbrev pub node-impl-Node-up_to-size {𝓁} : given.node-impl-Node-up_to-size-type {𝓁}
+node-impl-Node-up_to-size self count = count
 
 abbrev pub node-impl-Node-step-size {𝓁} : given.node-impl-Node-step-size-type {𝓁}
 node-impl-Node-step-size self start byte = size self.old
@@ -55,6 +67,13 @@ parse-sequence = record {
   loop-left-measure = λ now. length now.left;
 }
 
+abbrev pub parse-digits {𝓁} : given.parse-digits-given {𝓁, _}
+parse-digits = record {
+  loop-left =
+      λ now. (now.value ≤ 1000) × (digits 0 now.text.now ≡ digits now.value now.left.now);
+  loop-left-measure = λ now. length now.left;
+}
+
 abbrev pub set-class {𝓁} : given.set-class-given {𝓁, _}
 set-class = record {
   loop-left = λ now. InClass now.text.now now.ranges now.left.now;
@@ -78,7 +97,19 @@ regex-impl-Regex-matches = record {
       λ now. InMatch (meaning now.self.now.node) now.text.now now.byte-iterator now.start now.node;
 }
 
-abbrev pub regex-impl-Regex-find {𝓁} : given.regex-impl-Regex-find-given {𝓁, _}
-regex-impl-Regex-find = record {
+abbrev pub regex-impl-Regex-find_at_start {𝓁} : given.regex-impl-Regex-find_at_start-given {𝓁, _}
+regex-impl-Regex-find_at_start = record {
+  loop-index =
+      λ now.
+        InPrefix (meaning now.self.now.node) now.text.now now.index now.start now.best now.node;
+}
+
+abbrev pub regex-impl-Regex-find_at_end {𝓁} : given.regex-impl-Regex-find_at_end-given {𝓁, _}
+regex-impl-Regex-find_at_end = record {
+  loop-index = λ now. InSuffix (meaning now.self.now.node) now.text.now now.index now.node;
+}
+
+abbrev pub regex-impl-Regex-find_anywhere {𝓁} : given.regex-impl-Regex-find_anywhere-given {𝓁, _}
+regex-impl-Regex-find_anywhere = record {
   loop-index = λ now. InSearch (meaning now.self.now.node) now.text.now now.index now.best now.node;
 }

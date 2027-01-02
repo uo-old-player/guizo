@@ -98,7 +98,7 @@ class Differences(unittest.TestCase):
     def test_a_pattern_that_is_not_refused_is_told(self) -> None:
         self.assertEqual(same_lines.not_refused(list(self.double("strict", "found, status = [], 2"))), [])
         told = same_lines.not_refused(list(self.double("ours", "")))
-        self.assertIn("b'^a' is no pattern, and the program gives 0 and b'a\\n'", told)
+        self.assertIn("b'^a|b' is no pattern, and the program gives 0 and b'a\\n'", told)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,56 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! Enums with fields under `repr(C)`, given to C and back: by value, behind a pointer and in a callback.
+
+use std::mem::size_of;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shape {
+    Circle(f32),
+    Rectangle { width: f32, height: f32 },
+    Nothing,
+}
+
+/// It is too large for registers. The empty array puts the fields of `Key` where those of `Moved` are.
+#[repr(C, u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Event {
+    Moved { x: u64, y: u64 },
+    Key([u64; 0], u8, u16),
+}
+
+unsafe extern "C" {
+    safe fn area(it: Shape) -> f32;
+    safe fn turned(it: Shape) -> Shape;
+    safe fn clear(to: &mut [Shape]);
+    safe fn next(it: Event) -> Event;
+    safe fn applied(to: extern "C" fn(Shape) -> Shape, it: Shape) -> Shape;
+}
+
+extern "C" fn halved(it: Shape) -> Shape {
+    match it {
+        Shape::Circle(radius) => Shape::Circle(radius / 2.0),
+        Shape::Rectangle { width, height } => Shape::Rectangle { width: width / 2.0, height },
+        Shape::Nothing => Shape::Nothing,
+    }
+}
+
+fn main() {
+    assert!(size_of::<Shape>() == 12 && size_of::<Event>() == 24);
+    let wide = Shape::Rectangle { width: 6.0, height: 2.5 };
+    assert!(area(Shape::Circle(2.0)) == 12.0 && area(wide) == 15.0 && area(Shape::Nothing) == 0.0);
+    assert!(turned(wide) == Shape::Rectangle { width: 2.5, height: 6.0 });
+    assert!(turned(Shape::Circle(1.5)) == Shape::Circle(1.5) && turned(Shape::Nothing) == Shape::Nothing);
+
+    let mut row = [Shape::Circle(4.0), wide, Shape::Nothing];
+    clear(&mut row);
+    assert!(row == [Shape::Rectangle { width: 4.0, height: 2.0 }, Shape::Nothing, Shape::Nothing]);
+
+    assert!(next(Event::Moved { x: 7, y: 300 }) == Event::Key([], 7, 300));
+    assert!(next(Event::Key([], 9, 500)) == Event::Moved { x: 500, y: 9 });
+
+    assert!(applied(halved, wide) == Shape::Rectangle { width: 3.0, height: 2.5 });
+    assert!(applied(halved, Shape::Circle(5.0)) == Shape::Circle(2.5));
+}

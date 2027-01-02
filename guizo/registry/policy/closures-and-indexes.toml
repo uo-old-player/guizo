@@ -1,0 +1,107 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/compiler/elaborate/src/context/lang.rt"
+kind = "modified"
+reason = "`impl Index<I>` for `str` and for a slice, with an `I` of one's own, as `winnow` and `toml_edit` write it."
+
+[[divergence]]
+path = "rattle/compiler/elaborate/src/walk/slices.rt"
+kind = "modified"
+reason = "`impl Index<I>` for `str` and for a slice, with an `I` of one's own, as `winnow` and `toml_edit` write it."
+
+[[divergence]]
+path = "rattle/compiler/resolve/src/macros.rt"
+kind = "modified"
+reason = "`impl Index<I>` for `str` and for a slice, with an `I` of one's own, as `winnow` and `toml_edit` write it."
+
+[[divergence]]
+path = "rattle/compiler/traits/src/solver/deducing.rt"
+kind = "modified"
+reason = "A bound that only one impl can meet is decided although the signature of a closure in it is still open, as in `opt(eof).void()`."
+
+[[divergence]]
+path = "rattle/compiler/typeck/src/checker/slices.rt"
+kind = "modified"
+reason = "`impl Index<I>` for `str` and for a slice, with an `I` of one's own, as `winnow` and `toml_edit` write it."
+
+[[divergence]]
+path = "rattle/library/core/src/alloc.rt"
+kind = "modified"
+reason = "`LayoutErr`, the old name of `LayoutError`, which crates still use."
+
+[[divergence]]
+path = "rattle/library/core/src/char/convert.rt"
+kind = "modified"
+reason = "`char::try_from` takes a `u8`, as in Rust."
+
+[[divergence]]
+path = "rattle/library/third_party/rust/std/src/fs/arguments.rt"
+kind = "modified"
+reason = "`fs::write` takes a reference to a `&str` or a `&[u8]`, as in Rust."
+
+[[divergence]]
+path = "rattle/tests/dialect/byte_characters/BUILD.bazel"
+kind = "added"
+reason = "A test of `char::try_from` of a byte."
+
+[[divergence]]
+path = "rattle/tests/dialect/byte_characters/expected.txt"
+kind = "added"
+reason = "A test of `char::try_from` of a byte."
+
+[[divergence]]
+path = "rattle/tests/dialect/byte_characters/src/main.rs"
+kind = "added"
+reason = "A test of `char::try_from` of a byte."
+
+[[divergence]]
+path = "rattle/tests/dialect/combinator_chains/BUILD.bazel"
+kind = "added"
+reason = "A test of chains of functions that take and give closures."
+
+[[divergence]]
+path = "rattle/tests/dialect/combinator_chains/expected.txt"
+kind = "added"
+reason = "A test of chains of functions that take and give closures."
+
+[[divergence]]
+path = "rattle/tests/dialect/combinator_chains/src/main.rs"
+kind = "added"
+reason = "A test of chains of functions that take and give closures."
+
+[[divergence]]
+path = "rattle/tests/dialect/unsized_index/BUILD.bazel"
+kind = "added"
+reason = "A test of an index of one's own on text and on slices."
+
+[[divergence]]
+path = "rattle/tests/dialect/unsized_index/expected.txt"
+kind = "added"
+reason = "A test of an index of one's own on text and on slices."
+
+[[divergence]]
+path = "rattle/tests/dialect/unsized_index/src/main.rs"
+kind = "added"
+reason = "A test of an index of one's own on text and on slices."
+
+[[divergence]]
+path = "rattle/tests/dialect/written_references/BUILD.bazel"
+kind = "added"
+reason = "A test of `fs::write` with a reference to a `&str`."
+
+[[divergence]]
+path = "rattle/tests/dialect/written_references/expected.txt"
+kind = "added"
+reason = "A test of `fs::write` with a reference to a `&str`."
+
+[[divergence]]
+path = "rattle/tests/dialect/written_references/src/main.rs"
+kind = "added"
+reason = "A test of `fs::write` with a reference to a `&str`."
+
+[[divergence]]
+path = "rattle/third_party/rust/compiler/resolve/src/collect.rt"
+kind = "modified"
+reason = "`impl Index<I>` for `str` and for a slice, with an `I` of one's own, as `winnow` and `toml_edit` write it."

@@ -1,0 +1,198 @@
+lru 0.18.5, MIT, https://github.com/jeromefroe/lru-rs.git
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -111,22 +111,22 @@
+ // This type exists to allow a "blanket" Borrow impl for KeyRef without conflicting with the
+ //  stdlib blanket impl
+ #[repr(transparent)]
+-struct KeyWrapper<K: ?Sized>(K);
++struct KeyWrapper<K>(K);
+ 
+-impl<K: ?Sized> KeyWrapper<K> {
++impl<K> KeyWrapper<K> {
+     fn from_ref(key: &K) -> &Self {
+         // safety: KeyWrapper is transparent, so casting the ref like this is allowable
+         unsafe { &*(key as *const K as *const KeyWrapper<K>) }
+     }
+ }
+ 
+-impl<K: ?Sized + Hash> Hash for KeyWrapper<K> {
++impl<K: Hash> Hash for KeyWrapper<K> {
+     fn hash<H: Hasher>(&self, state: &mut H) {
+         self.0.hash(state)
+     }
+ }
+ 
+-impl<K: ?Sized + PartialEq> PartialEq for KeyWrapper<K> {
++impl<K: PartialEq> PartialEq for KeyWrapper<K> {
+     // NB: The unconditional_recursion lint was added in 1.76.0 and can be removed
+     // once the current stable version of Rust is 1.76.0 or higher.
+     #![allow(unknown_lints)]
+@@ -136,12 +136,11 @@
+     }
+ }
+ 
+-impl<K: ?Sized + Eq> Eq for KeyWrapper<K> {}
++impl<K: Eq> Eq for KeyWrapper<K> {}
+ 
+ impl<K, Q> Borrow<KeyWrapper<Q>> for KeyRef<K>
+ where
+     K: Borrow<Q>,
+-    Q: ?Sized,
+ {
+     fn borrow(&self) -> &KeyWrapper<Q> {
+         let key = unsafe { &*self.k }.borrow();
+@@ -149,6 +148,16 @@
+     }
+ }
+ 
++#[cfg(feature = "hashbrown")]
++impl<K, Q: Eq> hashbrown::Keyed<KeyWrapper<Q>> for KeyRef<K>
++where
++    K: Borrow<Q>,
++{
++    fn equals(&self, query: &KeyWrapper<Q>) -> bool {
++        query.0 == *unsafe { &*self.k }.borrow()
++    }
++}
++
+ // Struct used to hold a key value pair. Also contains references to previous and next entries
+ // so we can maintain the entries in a linked list ordered by their use.
+ struct LruEntry<K, V> {
+@@ -460,7 +469,7 @@
+     pub fn get<'a, Q>(&'a mut self, k: &Q) -> Option<&'a V>
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized,
++        Q: Hash + Eq,
+     {
+         if let Some(node) = self.map.get_mut(KeyWrapper::from_ref(k)) {
+             let node_ptr: *mut LruEntry<K, V> = node.as_ptr();
+@@ -496,7 +505,7 @@
+     pub fn get_mut<'a, Q>(&'a mut self, k: &Q) -> Option<&'a mut V>
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized,
++        Q: Hash + Eq,
+     {
+         if let Some(node) = self.map.get_mut(KeyWrapper::from_ref(k)) {
+             let node_ptr: *mut LruEntry<K, V> = node.as_ptr();
+@@ -532,7 +541,7 @@
+     pub fn get_key_value<'a, Q>(&'a mut self, k: &Q) -> Option<(&'a K, &'a V)>
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized,
++        Q: Hash + Eq,
+     {
+         if let Some(node) = self.map.get_mut(KeyWrapper::from_ref(k)) {
+             let node_ptr: *mut LruEntry<K, V> = node.as_ptr();
+@@ -571,7 +580,7 @@
+     pub fn get_key_value_mut<'a, Q>(&'a mut self, k: &Q) -> Option<(&'a K, &'a mut V)>
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized,
++        Q: Hash + Eq,
+     {
+         if let Some(node) = self.map.get_mut(KeyWrapper::from_ref(k)) {
+             let node_ptr: *mut LruEntry<K, V> = node.as_ptr();
+@@ -693,7 +702,7 @@
+     pub fn get_or_insert_ref<'a, Q, F>(&'a mut self, k: &'_ Q, f: F) -> &'a V
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized + alloc::borrow::ToOwned<Owned = K>,
++        Q: Hash + Eq + alloc::borrow::ToOwned<Owned = K>,
+         F: FnOnce() -> V,
+     {
+         if let Some(node) = self.map.get_mut(KeyWrapper::from_ref(k)) {
+@@ -833,7 +842,7 @@
+     pub fn try_get_or_insert_ref<'a, Q, F, E>(&'a mut self, k: &'_ Q, f: F) -> Result<&'a V, E>
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized + alloc::borrow::ToOwned<Owned = K>,
++        Q: Hash + Eq + alloc::borrow::ToOwned<Owned = K>,
+         F: FnOnce() -> Result<V, E>,
+     {
+         if let Some(node) = self.map.get_mut(KeyWrapper::from_ref(k)) {
+@@ -959,7 +968,7 @@
+     pub fn get_or_insert_mut_ref<'a, Q, F>(&'a mut self, k: &'_ Q, f: F) -> &'a mut V
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized + alloc::borrow::ToOwned<Owned = K>,
++        Q: Hash + Eq + alloc::borrow::ToOwned<Owned = K>,
+         F: FnOnce() -> V,
+     {
+         if let Some(node) = self.map.get_mut(KeyWrapper::from_ref(k)) {
+@@ -1106,7 +1115,7 @@
+     ) -> Result<&'a mut V, E>
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized + alloc::borrow::ToOwned<Owned = K>,
++        Q: Hash + Eq + alloc::borrow::ToOwned<Owned = K>,
+         F: FnOnce() -> Result<V, E>,
+     {
+         if let Some(node) = self.map.get_mut(KeyWrapper::from_ref(k)) {
+@@ -1149,7 +1158,7 @@
+     pub fn peek<'a, Q>(&'a self, k: &Q) -> Option<&'a V>
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized,
++        Q: Hash + Eq,
+     {
+         self.map
+             .get(KeyWrapper::from_ref(k))
+@@ -1176,7 +1185,7 @@
+     pub fn peek_mut<'a, Q>(&'a mut self, k: &Q) -> Option<&'a mut V>
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized,
++        Q: Hash + Eq,
+     {
+         match self.map.get_mut(KeyWrapper::from_ref(k)) {
+             None => None,
+@@ -1267,7 +1276,7 @@
+     pub fn contains<Q>(&self, k: &Q) -> bool
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized,
++        Q: Hash + Eq,
+     {
+         self.map.contains_key(KeyWrapper::from_ref(k))
+     }
+@@ -1292,7 +1301,7 @@
+     pub fn pop<Q>(&mut self, k: &Q) -> Option<V>
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized,
++        Q: Hash + Eq,
+     {
+         match self.map.remove(KeyWrapper::from_ref(k)) {
+             None => None,
+@@ -1339,7 +1348,7 @@
+     pub fn pop_entry<Q>(&mut self, k: &Q) -> Option<(K, V)>
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized,
++        Q: Hash + Eq,
+     {
+         match self.map.remove(KeyWrapper::from_ref(k)) {
+             None => None,
+@@ -1439,7 +1448,7 @@
+     pub fn promote<Q>(&mut self, k: &Q) -> bool
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized,
++        Q: Hash + Eq,
+     {
+         if let Some(node) = self.map.get_mut(KeyWrapper::from_ref(k)) {
+             let node_ptr: *mut LruEntry<K, V> = node.as_ptr();
+@@ -1482,7 +1491,7 @@
+     pub fn demote<Q>(&mut self, k: &Q) -> bool
+     where
+         K: Borrow<Q>,
+-        Q: Hash + Eq + ?Sized,
++        Q: Hash + Eq,
+     {
+         if let Some(node) = self.map.get_mut(KeyWrapper::from_ref(k)) {
+             let node_ptr: *mut LruEntry<K, V> = node.as_ptr();

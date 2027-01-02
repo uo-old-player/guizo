@@ -1,0 +1,21 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/library/alloc/proofs/Slot/Laws.antt"
+kind = "modified"
+reason = "The core of Open Rattle replaced this file and left out the copyright line of the one before. It is back."
+
+[[divergence]]
+paths = [
+  "rattle/library/std/tests/system/commands_refused/BUILD.bazel",
+  "rattle/library/std/tests/system/commands_refused/expected.txt",
+  "rattle/library/std/tests/system/commands_refused/src/main.rt",
+]
+kind = "modified"
+reason = "Correction process-command of guizo/registry/corrections.toml: `Command` starts a program here, so this test expects that, and has no run in the interpreter, which starts none."
+
+[[divergence]]
+path = "rattle/compiler/borrowck/tests/fn_param_promotion.stderr"
+kind = "added"
+reason = "The core has this test of a refused program, and no text to compare with."

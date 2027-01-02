@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: MIT
+
+#![dialect(Rust)]
+#![never_panics]
+
+use std::io::{stdout, Write};
+
+use html::Html;
+
+/// A component is a function that writes into a page.
+fn guest(list: &mut Html, name: &str, site: &str) {
+    list.element("li", &[], |item| {
+        item.element_text("a", &[("href", site)], name);
+    });
+}
+
+fn main() {
+    let mut page = Html::new();
+    page.doctype().element("html", &[("lang", "en")], |html| {
+        html.element("head", &[], |head| {
+            head.void("meta", &[("charset", "utf-8")]);
+            head.element_text("title", &[], "Guests");
+        });
+        html.element("body", &[], |body| {
+            body.element("ul", &[], |list| {
+                guest(list, "Ana", "https://example.com");
+                guest(list, "<script>alert(1)</script>", "javascript:alert(1)");
+            });
+        });
+    });
+    let _ = stdout().write_all(page.as_str().as_bytes());
+}

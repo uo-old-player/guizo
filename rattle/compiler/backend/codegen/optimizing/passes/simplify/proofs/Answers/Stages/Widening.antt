@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by the Guizo project: `limit_again` follows `limit_loops`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Widening {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -12,14 +13,24 @@ from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
 from std.Logic use inl, inr
 from std.Path use refl
 
-pub stages-widening-limit_loops-returns : goal.stages-widening-limit_loops-returns-goal
-stages-widening-limit_loops-returns known =
+pub stages-widening-limit_again-returns : goal.stages-widening-limit_again-returns-goal
+stages-widening-limit_again-returns known =
     (Stepped-then known.write_limits.ensures.value.0 (
         Stepped-then known.walk_with_preheaders.ensures.value.0 (
           Stepped-then known.number_with_ranges.ensures.value.0
             (Stepped-then known.rotate_tests.ensures.value known.walk_and_tidy.ensures.value.0))),
       known.walk_and_tidy.ensures.value.1, known.walk_and_tidy.ensures.value.2,
       known.walk_and_tidy.ensures.value.3)
+
+pub stages-widening-limit_loops-returns : goal.stages-widening-limit_loops-returns-goal
+stages-widening-limit_loops-returns known =
+    let V = known.limit_again.ensures.value in
+    (Stepped-then known.write_limits.ensures.value.0 (
+        Stepped-then known.walk_with_preheaders.ensures.value.0 (
+          Stepped-then known.number_with_ranges.ensures.value.0 (
+            Stepped-then known.rotate_tests.ensures.value
+              (Stepped-then known.walk_and_tidy.ensures.value.0 V.0)))),
+      V.1, V.2, V.3)
 
 pub stages-widening-prepare_loops-returns-in_err-limit_loops :
     goal.stages-widening-prepare_loops-returns-in_err-limit_loops-goal

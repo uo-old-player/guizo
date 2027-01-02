@@ -1,0 +1,235 @@
+regex 1.13.1, MIT OR Apache-2.0, https://github.com/rust-lang/regex
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/builders.rs
++++ b/src/builders.rs
+@@ -75,11 +75,11 @@
+             .match_kind(MatchKind::LeftmostFirst)
+             .utf8_empty(true);
+         let syntaxc = self.syntaxc.clone().utf8(true);
+-        let pattern = Arc::from(self.pats[0].as_str());
++        let pattern: Arc<str> = Arc::from(self.pats[0].as_str());
+         meta::Builder::new()
+             .configure(metac)
+             .syntax(syntaxc)
+-            .build(&pattern)
++            .build(&pattern[..])
+             .map(|meta| crate::Regex { meta, pattern })
+             .map_err(Error::from_meta_build_error)
+     }
+@@ -92,11 +92,11 @@
+             .match_kind(MatchKind::LeftmostFirst)
+             .utf8_empty(false);
+         let syntaxc = self.syntaxc.clone().utf8(false);
+-        let pattern = Arc::from(self.pats[0].as_str());
++        let pattern: Arc<str> = Arc::from(self.pats[0].as_str());
+         meta::Builder::new()
+             .configure(metac)
+             .syntax(syntaxc)
+-            .build(&pattern)
++            .build(&pattern[..])
+             .map(|meta| crate::bytes::Regex { meta, pattern })
+             .map_err(Error::from_meta_build_error)
+     }
+@@ -109,11 +109,11 @@
+             .utf8_empty(true)
+             .which_captures(WhichCaptures::None);
+         let syntaxc = self.syntaxc.clone().utf8(true);
+-        let patterns = Arc::from(self.pats.as_slice());
++        let patterns: Arc<[String]> = Arc::from(self.pats.as_slice());
+         meta::Builder::new()
+             .configure(metac)
+             .syntax(syntaxc)
+-            .build_many(&patterns)
++            .build_many(&patterns[..])
+             .map(|meta| crate::RegexSet { meta, patterns })
+             .map_err(Error::from_meta_build_error)
+     }
+@@ -126,11 +126,11 @@
+             .utf8_empty(false)
+             .which_captures(WhichCaptures::None);
+         let syntaxc = self.syntaxc.clone().utf8(false);
+-        let patterns = Arc::from(self.pats.as_slice());
++        let patterns: Arc<[String]> = Arc::from(self.pats.as_slice());
+         meta::Builder::new()
+             .configure(metac)
+             .syntax(syntaxc)
+-            .build_many(&patterns)
++            .build_many(&patterns[..])
+             .map(|meta| crate::bytes::RegexSet { meta, patterns })
+             .map_err(Error::from_meta_build_error)
+     }
+--- a/src/regex/bytes.rs
++++ b/src/regex/bytes.rs
+@@ -2057,17 +2057,7 @@
+ /// # Panics
+ ///
+ /// If there is no matching group at the given index.
+-impl<'h> core::ops::Index<usize> for Captures<'h> {
+-    type Output = [u8];
+ 
+-    // The lifetime is written out to make it clear that the &str returned
+-    // does NOT have a lifetime equivalent to 'h.
+-    fn index<'a>(&'a self, i: usize) -> &'a [u8] {
+-        self.get(i)
+-            .map(|m| m.as_bytes())
+-            .unwrap_or_else(|| panic!("no group at index '{i}'"))
+-    }
+-}
+ 
+ /// Get a matching capture group's haystack substring by name.
+ ///
+@@ -2085,15 +2075,7 @@
+ /// # Panics
+ ///
+ /// If there is no matching group at the given name.
+-impl<'h, 'n> core::ops::Index<&'n str> for Captures<'h> {
+-    type Output = [u8];
+ 
+-    fn index<'a>(&'a self, name: &'n str) -> &'a [u8] {
+-        self.name(name)
+-            .map(|m| m.as_bytes())
+-            .unwrap_or_else(|| panic!("no group named '{name}'"))
+-    }
+-}
+ 
+ /// A low level representation of the byte offsets of each capture group.
+ ///
+@@ -2332,7 +2314,7 @@
+ 
+     #[inline]
+     fn next(&mut self) -> Option<&'h [u8]> {
+-        self.it.next().map(|span| &self.haystack[span])
++        self.it.next().map(|span| &self.haystack[span.range()])
+     }
+ }
+ 
+@@ -2367,7 +2349,7 @@
+ 
+     #[inline]
+     fn next(&mut self) -> Option<&'h [u8]> {
+-        self.it.next().map(|span| &self.haystack[span])
++        self.it.next().map(|span| &self.haystack[span.range()])
+     }
+ 
+     #[inline]
+--- a/src/regex/string.rs
++++ b/src/regex/string.rs
+@@ -1200,7 +1200,7 @@
+         self.meta.search_captures(&input, &mut caps);
+         if caps.is_match() {
+             let static_captures_len = self.static_captures_len();
+-            Some(Captures { haystack, caps, static_captures_len })
++            Some(Captures { haystack, caps, static_captures_len, texts: Texts::new() })
+         } else {
+             None
+         }
+@@ -1692,6 +1692,7 @@
+     haystack: &'h str,
+     caps: captures::Captures,
+     static_captures_len: Option<usize>,
++    texts: Texts,
+ }
+ 
+ impl<'h> Captures<'h> {
+@@ -2062,18 +2063,24 @@
+ /// # Panics
+ ///
+ /// If there is no matching group at the given index.
++///
++/// Here it gives a `String`, which the `Captures` keep, because the compiler takes no `Output` without a size.
+ impl<'h> core::ops::Index<usize> for Captures<'h> {
+-    type Output = str;
++    type Output = String;
+ 
+-    // The lifetime is written out to make it clear that the &str returned
+-    // does NOT have a lifetime equivalent to 'h.
+-    fn index<'a>(&'a self, i: usize) -> &'a str {
+-        self.get(i)
++    fn index<'a>(&'a self, i: usize) -> &'a String {
++        let text = self
++            .get(i)
+             .map(|m| m.as_str())
+-            .unwrap_or_else(|| panic!("no group at index '{i}'"))
++            .unwrap_or_else(|| panic!("no group at index '{i}'"));
++        let texts = self.texts.get_or_init(|| (0..self.len()).map(|_| std::sync::OnceLock::new()).collect());
++        texts[i].get_or_init(|| String::from(text))
+     }
+ }
+ 
++/// The text of each group that was asked for with `[]`.
++type Texts = std::sync::OnceLock<Vec<std::sync::OnceLock<String>>>;
++
+ /// Get a matching capture group's haystack substring by name.
+ ///
+ /// The haystack substring returned can't outlive the `Captures` object if this
+@@ -2091,15 +2098,16 @@
+ ///
+ /// If there is no matching group at the given name.
+ impl<'h, 'n> core::ops::Index<&'n str> for Captures<'h> {
+-    type Output = str;
++    type Output = String;
+ 
+-    fn index<'a>(&'a self, name: &'n str) -> &'a str {
+-        self.name(name)
+-            .map(|m| m.as_str())
+-            .unwrap_or_else(|| panic!("no group named '{name}'"))
++    fn index<'a>(&'a self, name: &'n str) -> &'a String {
++        let found = self.caps.pattern().and_then(|pid| self.caps.group_info().to_index(pid, name));
++        let i = found.filter(|&i| self.get(i).is_some()).unwrap_or_else(|| panic!("no group named '{name}'"));
++        &self[i]
+     }
+ }
+ 
++
+ /// A low level representation of the byte offsets of each capture group.
+ ///
+ /// You can think of this as a lower level [`Captures`], where this type does
+@@ -2295,6 +2303,7 @@
+     fn next(&mut self) -> Option<Captures<'h>> {
+         let static_captures_len = self.it.regex().static_captures_len();
+         self.it.next().map(|caps| Captures {
++            texts: Texts::new(),
+             haystack: self.haystack,
+             caps,
+             static_captures_len,
+@@ -2337,7 +2346,7 @@
+ 
+     #[inline]
+     fn next(&mut self) -> Option<&'h str> {
+-        self.it.next().map(|span| &self.haystack[span])
++        self.it.next().map(|span| &self.haystack[span.range()])
+     }
+ }
+ 
+@@ -2372,7 +2381,7 @@
+ 
+     #[inline]
+     fn next(&mut self) -> Option<&'h str> {
+-        self.it.next().map(|span| &self.haystack[span])
++        self.it.next().map(|span| &self.haystack[span.range()])
+     }
+ 
+     #[inline]
+--- a/src/regexset/bytes.rs
++++ b/src/regexset/bytes.rs
+@@ -365,7 +365,7 @@
+         input.set_start(start);
+         self.meta.which_overlapping_matches(&input, &mut patset);
+         for pid in patset.iter() {
+-            matches[pid] = true;
++            matches[pid.as_usize()] = true;
+         }
+         !patset.is_empty()
+     }
+--- a/src/regexset/string.rs
++++ b/src/regexset/string.rs
+@@ -361,7 +361,7 @@
+         input.set_start(start);
+         self.meta.which_overlapping_matches(&input, &mut patset);
+         for pid in patset.iter() {
+-            matches[pid] = true;
++            matches[pid.as_usize()] = true;
+         }
+         !patset.is_empty()
+     }

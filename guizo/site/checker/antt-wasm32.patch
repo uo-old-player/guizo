@@ -1,12 +1,16 @@
 From rattle-tab (https://github.com/yacinealloul/rattle-tab), by Yacine Alloul, commit
 f4e40b5d5bb717b08b466a4e8f861cec04992873, file patches/antt-wasm32.patch, under Apache-2.0. Below this
-note it has the bytes of the origin. It is a derivative work of Rattle, Copyright 2026 Anthropic PBC.
+note it has the changes of the origin, but for one that was left out: it was in `antt fmt`, which the
+page does not run, and the two checkers write a file in different ways there. It is a derivative work of
+Rattle, Copyright 2026 Anthropic PBC.
+Modified by the Guizo project: the changes are carried onto sources that also build on Windows, where
+WebAssembly is a third case beside Unix and Windows.
 
 It makes the checker, which is written for Unix, run in one WebAssembly instance. build.sh applies it to
 a copy of the sources of a commit: nothing of it is in the folder antt of this repository.
 
 diff --git a/antt/Cargo.lock b/antt/Cargo.lock
-index ea385ff15..b0415aee2 100644
+index d0ec62a..dbd0981 100644
 --- a/antt/Cargo.lock
 +++ b/antt/Cargo.lock
 @@ -32,6 +32,7 @@ dependencies = [
@@ -17,7 +21,7 @@ index ea385ff15..b0415aee2 100644
   "libc",
  ]
  
-@@ -120,6 +121,7 @@ dependencies = [
+@@ -121,6 +122,7 @@ dependencies = [
  name = "antt-judge"
  version = "0.0.0"
  dependencies = [
@@ -25,7 +29,7 @@ index ea385ff15..b0415aee2 100644
   "libc",
   "num-bigint",
  ]
-@@ -153,6 +155,7 @@ dependencies = [
+@@ -157,6 +159,7 @@ dependencies = [
  name = "antt-process-sys"
  version = "0.0.0"
  dependencies = [
@@ -33,7 +37,7 @@ index ea385ff15..b0415aee2 100644
   "libc",
  ]
  
-@@ -234,10 +237,25 @@ name = "antt-values"
+@@ -238,10 +241,25 @@ name = "antt-values"
  version = "0.0.0"
  dependencies = [
   "antt-judge",
@@ -60,7 +64,7 @@ index ea385ff15..b0415aee2 100644
  name = "autocfg"
  version = "1.5.0"
 diff --git a/antt/crates/antt-appendvec/Cargo.toml b/antt/crates/antt-appendvec/Cargo.toml
-index 49b07c72c..bdfd0ff1f 100644
+index d6217bf..08ffdf9 100644
 --- a/antt/crates/antt-appendvec/Cargo.toml
 +++ b/antt/crates/antt-appendvec/Cargo.toml
 @@ -13,3 +13,7 @@ libc.workspace = true
@@ -72,43 +76,40 @@ index 49b07c72c..bdfd0ff1f 100644
 +[target.'cfg(target_family = "wasm")'.dependencies]
 +antt-wasm-sys = { path = "../antt-wasm-sys" }
 diff --git a/antt/crates/antt-appendvec/src/reserve.rs b/antt/crates/antt-appendvec/src/reserve.rs
-index cd1cd25e8..cb9f708f3 100644
+index 1396cf1..70f2034 100644
 --- a/antt/crates/antt-appendvec/src/reserve.rs
 +++ b/antt/crates/antt-appendvec/src/reserve.rs
-@@ -8,6 +8,9 @@
- //! address-space limit (`ulimit -v`) shows HERE, at reservation, as an error the caller reports
- //! and exits on; nothing faults later on that account.
+@@ -111,8 +111,11 @@ pub fn address_space_limit() -> Option<usize> {
+     sys::address_space_limit()
+ }
  
-+#[cfg(target_family = "wasm")]
-+use antt_wasm_sys as libc;
+-#[cfg(unix)]
++#[cfg(any(unix, target_family = "wasm"))]
+ mod sys {
++    #[cfg(target_family = "wasm")]
++    use antt_wasm_sys as libc;
 +
- use std::ptr::NonNull;
- use std::sync::atomic::{AtomicUsize, Ordering};
- 
+     pub(super) fn address_space_limit() -> Option<usize> {
+         let mut rl = libc::rlimit {
+             rlim_cur: 0,
 diff --git a/antt/crates/antt-cli/src/lib.rs b/antt/crates/antt-cli/src/lib.rs
-index 0d3621cc1..7104ee87a 100644
+index 7f7dd7d..ba92e97 100644
 --- a/antt/crates/antt-cli/src/lib.rs
 +++ b/antt/crates/antt-cli/src/lib.rs
-@@ -619,7 +619,7 @@ fn replace(path: &std::path::Path, text: &str) -> std::io::Result<()> {
-     let now = std::time::UNIX_EPOCH
-         .elapsed()
-         .map_or(0, |it| it.as_nanos());
--    beside.push(format!(".{}.{now:x}.fmt", std::process::id()));
-+    beside.push(format!(".{}.{now:x}.fmt", antt_terms::process_id()));
-     let mut new = std::fs::File::create_new(&beside)?;
-     let written = (old.metadata())
-         .and_then(|old| new.set_permissions(old.permissions()))
-@@ -1959,4 +1959,4 @@ fn interface(dir: &str, to: &str, opts: CheckOptions, jobs: &Jobs) -> ExitCode {
+@@ -2218,7 +2218,7 @@ fn interface(dir: &str, to: &str, opts: CheckOptions, jobs: &Jobs) -> ExitCode {
+     let record = antt_elab::interface::record(&root, &bytes, met);
+     // (Each is written beside its place, and both are moved there at the end. A check that has the old file open goes on reading that. And a link in either place is replaced, not written through.)
+     let beside = |at: &str, bytes: &[u8]| {
 -        let new = format!("{at}.{}.new", std::process::id());
 +        let new = format!("{at}.{}.new", antt_terms::process_id());
          // (a run that was killed may have left it)
          let _ = std::fs::remove_file(&new);
          let mut file = std::fs::File::create_new(&new)?;
 diff --git a/antt/crates/antt-elab/build.rs b/antt/crates/antt-elab/build.rs
-index 04cbe56fa..353359f27 100644
+index 43b2790..158052b 100644
 --- a/antt/crates/antt-elab/build.rs
 +++ b/antt/crates/antt-elab/build.rs
-@@ -188,6 +188,18 @@ fn main() {
+@@ -192,6 +192,18 @@ fn main() {
          })
          .collect();
      settings.sort();
@@ -128,10 +129,10 @@ index 04cbe56fa..353359f27 100644
          h.str(k);
          h.bytes(v);
 diff --git a/antt/crates/antt-elab/src/artifact.rs b/antt/crates/antt-elab/src/artifact.rs
-index 49c11bc7a..df7b9b035 100644
+index 48c87f3..da99234 100644
 --- a/antt/crates/antt-elab/src/artifact.rs
 +++ b/antt/crates/antt-elab/src/artifact.rs
-@@ -441,7 +441,7 @@ fn build_stamp() -> &'static (String, Option<String>) {
+@@ -442,7 +442,7 @@ fn build_stamp() -> &'static (String, Option<String>) {
                  let now = std::time::SystemTime::now()
                      .duration_since(std::time::UNIX_EPOCH)
                      .map_or(0, |d| d.as_nanos());
@@ -141,7 +142,7 @@ index 49c11bc7a..df7b9b035 100644
              }
          }
 diff --git a/antt/crates/antt-elab/src/ast.rs b/antt/crates/antt-elab/src/ast.rs
-index f8553d4f0..ce218e925 100644
+index 33cd53b..eb09ed5 100644
 --- a/antt/crates/antt-elab/src/ast.rs
 +++ b/antt/crates/antt-elab/src/ast.rs
 @@ -1303,6 +1303,7 @@ pub(crate) fn over_bounds(passes: &Passes, bounds: &LevelBounds) -> Passes {
@@ -153,7 +154,7 @@ index f8553d4f0..ce218e925 100644
  
  /// Which of a sort's derived definitions a [`Head::Derived`] names.
 diff --git a/antt/crates/antt-elab/src/atomic_write.rs b/antt/crates/antt-elab/src/atomic_write.rs
-index bb35260bb..b25e3a170 100644
+index bb35260..b25e3a1 100644
 --- a/antt/crates/antt-elab/src/atomic_write.rs
 +++ b/antt/crates/antt-elab/src/atomic_write.rs
 @@ -45,7 +45,7 @@ pub(crate) fn write_temporary_beside(
@@ -166,34 +167,33 @@ index bb35260bb..b25e3a170 100644
          tried += 1;
          let made = std::fs::OpenOptions::new()
 diff --git a/antt/crates/antt-elab/src/interface.rs b/antt/crates/antt-elab/src/interface.rs
-index 9c4bfee0f..7791379ac 100644
+index f742f48..0397b5b 100644
 --- a/antt/crates/antt-elab/src/interface.rs
 +++ b/antt/crates/antt-elab/src/interface.rs
-@@ -17,6 +17,9 @@ pub use antt_formats::archive::listed;
+@@ -18,6 +18,8 @@ pub use antt_formats::archive::listed;
  use antt_formats::archive::{AGAIN, places, summed};
  use std::collections::{BTreeMap, BTreeSet};
  use std::io::Read as _;
-+#[cfg(not(unix))]
++#[cfg(target_family = "wasm")]
 +use crate::positional::FileExt as _;
-+#[cfg(unix)]
+ #[cfg(unix)]
  use std::os::unix::fs::FileExt as _;
  use std::path::{Path, PathBuf};
- use std::sync::{Arc, Mutex};
 diff --git a/antt/crates/antt-elab/src/lib.rs b/antt/crates/antt-elab/src/lib.rs
-index d072e5d9d..94db426be 100644
+index 61f2935..3137da9 100644
 --- a/antt/crates/antt-elab/src/lib.rs
 +++ b/antt/crates/antt-elab/src/lib.rs
-@@ -37,6 +37,8 @@
+@@ -38,6 +38,8 @@
  )]
  
  mod appended;
-+#[cfg(not(unix))]
++#[cfg(target_family = "wasm")]
 +mod positional;
  pub mod artifact;
  pub mod ast;
  mod atomic_write;
 diff --git a/antt/crates/antt-elab/src/message.rs b/antt/crates/antt-elab/src/message.rs
-index cfe70ee23..d01dd17fc 100644
+index cfe70ee..d01dd17 100644
 --- a/antt/crates/antt-elab/src/message.rs
 +++ b/antt/crates/antt-elab/src/message.rs
 @@ -1102,6 +1102,7 @@ pub struct MayDo {
@@ -206,7 +206,7 @@ index cfe70ee23..d01dd17fc 100644
  const _: () = assert!(size_of::<Message>() <= 4 * size_of::<usize>());
 diff --git a/antt/crates/antt-elab/src/positional.rs b/antt/crates/antt-elab/src/positional.rs
 new file mode 100644
-index 000000000..6acb05562
+index 0000000..6acb055
 --- /dev/null
 +++ b/antt/crates/antt-elab/src/positional.rs
 @@ -0,0 +1,24 @@
@@ -235,7 +235,7 @@ index 000000000..6acb05562
 +    }
 +}
 diff --git a/antt/crates/antt-elab/src/records.rs b/antt/crates/antt-elab/src/records.rs
-index 70d179a34..b0ecd5e84 100644
+index 70d179a..b0ecd5e 100644
 --- a/antt/crates/antt-elab/src/records.rs
 +++ b/antt/crates/antt-elab/src/records.rs
 @@ -1051,7 +1051,7 @@ mod tests {
@@ -248,27 +248,33 @@ index 70d179a34..b0ecd5e84 100644
      }
  
 diff --git a/antt/crates/antt-elab/src/session/below.rs b/antt/crates/antt-elab/src/session/below.rs
-index 9163ab309..dd88f15f9 100644
+index 56cfa32..e200ada 100644
 --- a/antt/crates/antt-elab/src/session/below.rs
 +++ b/antt/crates/antt-elab/src/session/below.rs
-@@ -367,8 +367,14 @@ impl Lower {
-     /// Whether each of `folders` is still the one at its path. A step replaces its folder by a rename ([`put_the_parts`]), and a new folder cannot take the inode of one that is held open, so
-     /// one that was replaced and made again is seen. `unheld`: the answer for one that could not be held open.
-     pub(crate) fn folders_have_stayed(&self, unheld: bool) -> bool {
--        use std::os::unix::fs::MetadataExt as _;
--        let number = |it: std::fs::Metadata| (it.dev(), it.ino());
-+        #[cfg(unix)]
-+        let number = |it: std::fs::Metadata| {
-+            use std::os::unix::fs::MetadataExt as _;
-+            (it.dev(), it.ino())
-+        };
+@@ -292,7 +292,7 @@ impl Below {
+ /// be able to stop a build). With both, the rename, the removal of the files and of the folder, and a new folder put at the name all go through while the old one is held, and the handle follows
+ /// the folder to its new name. A folder whose file id is not stable ([`antt_process_sys::file_id`]: FAT, exFAT, a network share) is not held: it is as one that could not be opened.
+ /// A link at the path is followed, as a read through the path follows it (`FILE_FLAG_OPEN_REPARSE_POINT` is not set): what is held is the folder that the link leads to.
+-#[cfg(unix)]
++#[cfg(any(unix, target_family = "wasm"))]
+ fn hold_open(path: &std::path::Path) -> Option<std::fs::File> {
+     std::fs::File::open(path).ok()
+ }
+@@ -415,6 +415,13 @@ impl Lower {
+             let now = hold_open(&b.dir.join(CARRIED)).and_then(|it| id(&it));
+             id(open).is_some_and(|held| Some(held) == now)
+         };
 +        // Without inode numbers, a folder is told from its successor by when it was made and changed.
-+        #[cfg(not(unix))]
-+        let number = |it: std::fs::Metadata| (it.created().ok(), it.modified().ok());
++        #[cfg(target_family = "wasm")]
++        let stayed = |b: &Below, open: &std::fs::File| {
++            let number = |it: std::fs::Metadata| (it.created().ok(), it.modified().ok());
++            let now = || std::fs::metadata(b.dir.join(CARRIED)).ok().map(number);
++            (open.metadata()).is_ok_and(|it| Some(number(it)) == now())
++        };
          (self.all.iter().zip(&*self.folders)).all(|(b, folder)| {
-             let now = || std::fs::metadata(b.dir.join(CARRIED)).ok().map(number);
-             let stayed =
-@@ -731,7 +737,7 @@ pub(crate) const CARRIED: &str = "carried";
+             (folder.iter()).all(|it| it.as_ref().map_or(unheld, |open| stayed(b, open)))
+         })
+@@ -774,7 +781,7 @@ pub(crate) const CARRIED: &str = "carried";
  fn beside_the_parts(dir: &std::path::Path, which: &str) -> std::path::PathBuf {
      let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
      let now = now.map_or(0, |since| since.as_nanos());
@@ -278,10 +284,10 @@ index 9163ab309..dd88f15f9 100644
  
  /// Takes the folder of parts out of `dir` by one rename, so that its sum never lies over only some of its files.
 diff --git a/antt/crates/antt-meter/src/lib.rs b/antt/crates/antt-meter/src/lib.rs
-index b7b46467b..d772c77c8 100644
+index f081e1e..08921c3 100644
 --- a/antt/crates/antt-meter/src/lib.rs
 +++ b/antt/crates/antt-meter/src/lib.rs
-@@ -24,7 +24,9 @@ use std::path::Path;
+@@ -37,7 +37,9 @@ use std::path::Path;
  use std::sync::atomic::AtomicU32;
  use std::sync::atomic::{AtomicBool, Ordering};
  use std::sync::{Arc, Mutex, PoisonError};
@@ -292,31 +298,25 @@ index b7b46467b..d772c77c8 100644
  use std::time::{Duration, Instant};
  
  /// The least that a watcher rests between two looks. What the process comes to hold past its limit
-@@ -149,10 +151,23 @@ struct Group {
+@@ -279,6 +281,17 @@ fn said(file: &File, text: &mut [u8]) -> Option<usize> {
+     // (the files are Linux's, so none opens on Windows; this only keeps the crate building there)
+     #[cfg(windows)]
+     return std::os::windows::fs::FileExt::seek_read(file, text, 0).ok();
++    // WebAssembly has no positional read: the cursor is moved to the start and put back.
++    #[cfg(target_family = "wasm")]
++    {
++        use std::io::{Seek, SeekFrom};
++        let mut file = file;
++        let before = file.stream_position().ok()?;
++        file.seek(SeekFrom::Start(0)).ok()?;
++        let read = file.read(text).ok();
++        file.seek(SeekFrom::Start(before)).ok()?;
++        read
++    }
  }
  
- /// Reads `file` from its start into `text`, and says how many bytes came.
-+#[cfg(unix)]
- fn said(file: &File, text: &mut [u8]) -> Option<usize> {
-     std::os::unix::fs::FileExt::read_at(file, text, 0).ok()
- }
- 
-+/// The same without Unix's positional read: the cursor is moved to the start and put back. (Off
-+/// Unix there are no control groups, so the files that this is for never open.)
-+#[cfg(not(unix))]
-+fn said(mut file: &File, text: &mut [u8]) -> Option<usize> {
-+    use std::io::{Read, Seek, SeekFrom};
-+    let before = file.stream_position().ok()?;
-+    file.seek(SeekFrom::Start(0)).ok()?;
-+    let read = file.read(text).ok();
-+    file.seek(SeekFrom::Start(before)).ok()?;
-+    read
-+}
-+
  fn number(file: &File) -> Option<u64> {
-     let mut text = [0u8; 64];
-     let n = said(file, &mut text)?;
-@@ -277,6 +292,21 @@ impl Drop for Wake {
+@@ -407,6 +420,21 @@ impl Drop for Wake {
  /// is to end the process. (If `over` returns, the work is waited for and nothing more is looked at.)
  ///
  /// Until then this thread allocates nothing and takes no lock, so a host's work may `fork`.
@@ -339,7 +339,7 @@ index b7b46467b..d772c77c8 100644
      thread: Builder,
      limit: u64,
 diff --git a/antt/crates/antt-process-sys/Cargo.toml b/antt/crates/antt-process-sys/Cargo.toml
-index 52bd23b8f..55a8f7648 100644
+index 52bd23b..55a8f76 100644
 --- a/antt/crates/antt-process-sys/Cargo.toml
 +++ b/antt/crates/antt-process-sys/Cargo.toml
 @@ -13,3 +13,7 @@ libc.workspace = true
@@ -351,10 +351,10 @@ index 52bd23b8f..55a8f7648 100644
 +[target.'cfg(target_family = "wasm")'.dependencies]
 +antt-wasm-sys = { path = "../antt-wasm-sys" }
 diff --git a/antt/crates/antt-process-sys/src/lib.rs b/antt/crates/antt-process-sys/src/lib.rs
-index b8a2bfef0..ab1ada4be 100644
+index 46eaa5d..9dc91d3 100644
 --- a/antt/crates/antt-process-sys/src/lib.rs
 +++ b/antt/crates/antt-process-sys/src/lib.rs
-@@ -7,6 +7,9 @@
+@@ -9,6 +9,9 @@
  #![allow(unsafe_code)]
  #![deny(unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks)]
  
@@ -364,8 +364,21 @@ index b8a2bfef0..ab1ada4be 100644
  /// End this process NOW with `code`: no destructors, no atexit handlers, no flushing beyond what
  /// the caller did. For a thread that must end the whole process (the watcher of what the process holds).
  pub fn exit_now(code: u8) -> ! {
+@@ -158,6 +161,12 @@ pub fn pid_alive(pid: u32) -> bool {
+     }
+ }
+ 
++/// WebAssembly has no other processes: a module runs alone in the files that its host gives it.
++#[cfg(target_family = "wasm")]
++pub fn pid_alive(_pid: u32) -> bool {
++    false
++}
++
+ /// This process's resident bytes, excluding address space it only reserved.
+ #[cfg(target_os = "macos")]
+ pub fn resident_bytes() -> Option<u64> {
 diff --git a/antt/crates/antt-terms/src/lib.rs b/antt/crates/antt-terms/src/lib.rs
-index e3af5c247..408478251 100644
+index e3af5c2..4084782 100644
 --- a/antt/crates/antt-terms/src/lib.rs
 +++ b/antt/crates/antt-terms/src/lib.rs
 @@ -99,9 +99,30 @@ const _: () = {
@@ -427,7 +440,7 @@ index e3af5c247..408478251 100644
 +    }
  }
 diff --git a/antt/crates/antt-values/Cargo.toml b/antt/crates/antt-values/Cargo.toml
-index 4a67a4df0..863bdd3e6 100644
+index 4a67a4d..863bdd3 100644
 --- a/antt/crates/antt-values/Cargo.toml
 +++ b/antt/crates/antt-values/Cargo.toml
 @@ -27,3 +27,7 @@ path = "tests/places.rs"
@@ -439,7 +452,7 @@ index 4a67a4df0..863bdd3e6 100644
 +[target.'cfg(target_family = "wasm")'.dependencies]
 +antt-wasm-sys = { path = "../antt-wasm-sys" }
 diff --git a/antt/crates/antt-values/src/raw.rs b/antt/crates/antt-values/src/raw.rs
-index 8074822c6..3c5cc7095 100644
+index cf7835f..84a839c 100644
 --- a/antt/crates/antt-values/src/raw.rs
 +++ b/antt/crates/antt-values/src/raw.rs
 @@ -4,6 +4,9 @@
@@ -454,7 +467,7 @@ index 8074822c6..3c5cc7095 100644
  use crate::machine::{Machine, Memory};
 diff --git a/antt/crates/antt-wasm-sys/Cargo.toml b/antt/crates/antt-wasm-sys/Cargo.toml
 new file mode 100644
-index 000000000..a2a15ef32
+index 0000000..a2a15ef
 --- /dev/null
 +++ b/antt/crates/antt-wasm-sys/Cargo.toml
 @@ -0,0 +1,9 @@
@@ -469,7 +482,7 @@ index 000000000..a2a15ef32
 +libc.workspace = true
 diff --git a/antt/crates/antt-wasm-sys/src/lib.rs b/antt/crates/antt-wasm-sys/src/lib.rs
 new file mode 100644
-index 000000000..68a44c6af
+index 0000000..68a44c6
 --- /dev/null
 +++ b/antt/crates/antt-wasm-sys/src/lib.rs
 @@ -0,0 +1,148 @@
@@ -623,7 +636,7 @@ index 000000000..68a44c6af
 +}
 diff --git a/antt/crates/antt-web/Cargo.toml b/antt/crates/antt-web/Cargo.toml
 new file mode 100644
-index 000000000..714ea0429
+index 0000000..714ea04
 --- /dev/null
 +++ b/antt/crates/antt-web/Cargo.toml
 @@ -0,0 +1,13 @@
@@ -642,7 +655,7 @@ index 000000000..714ea0429
 +antt-cli = { path = "../antt-cli" }
 diff --git a/antt/crates/antt-web/src/main.rs b/antt/crates/antt-web/src/main.rs
 new file mode 100644
-index 000000000..b24260457
+index 0000000..b242604
 --- /dev/null
 +++ b/antt/crates/antt-web/src/main.rs
 @@ -0,0 +1,11 @@
@@ -658,7 +671,7 @@ index 000000000..b24260457
 +    antt_cli::run(None)
 +}
 diff --git a/antt/kernels/judge/Cargo.toml b/antt/kernels/judge/Cargo.toml
-index 230de13e3..548c85067 100644
+index 230de13..548c850 100644
 --- a/antt/kernels/judge/Cargo.toml
 +++ b/antt/kernels/judge/Cargo.toml
 @@ -36,3 +36,7 @@ path = "tests/sessions.rs"
@@ -670,12 +683,12 @@ index 230de13e3..548c85067 100644
 +[target.'cfg(target_family = "wasm")'.dependencies]
 +antt-wasm-sys = { path = "../../crates/antt-wasm-sys" }
 diff --git a/antt/kernels/judge/src/raw.rs b/antt/kernels/judge/src/raw.rs
-index 82ede8ca0..ae856253a 100644
+index 48132e8..cf621c6 100644
 --- a/antt/kernels/judge/src/raw.rs
 +++ b/antt/kernels/judge/src/raw.rs
-@@ -3,6 +3,9 @@
- 
- //! The file with the `unsafe` code, four calls of which term.rs answers for: memory that is reserved whole and committed as it is touched.
+@@ -5,6 +5,9 @@
+ //! Where the system charges memory when it is committed (Windows), the machine's heap, tables and code are committed as the machine
+ //! comes to them ([`Cells::new`], [`ensure`]).
  
 +#[cfg(target_family = "wasm")]
 +use antt_wasm_sys as libc;

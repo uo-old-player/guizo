@@ -1,0 +1,73 @@
+//! Read one coordinate on a common fixed point grid.
+
+/// At zero places accept an integer. Otherwise require a dot and
+/// exactly `places` digits after it. The whole part needs at least one
+/// digit. A leading minus and leading zeros are allowed. Return None
+/// for anything else or for a value outside i64. No rounding.
+pub fn parse_fixed(text: &[u8], places: usize) -> Option<i64>
+    ensures { result ≡ specs.fixed text.now places }
+{
+    let (&first, tail) = text.split_first()?;
+    let negative = first == b'-';
+    let magnitude = unsigned(if negative { tail } else { text }, places)?;
+    if negative {
+        Some((-(magnitude as i128)) as i64)
+    } else if magnitude < 1u64 << 63 {
+        Some(magnitude as i64)
+    } else {
+        None
+    }
+}
+
+fn unsigned(text: &[u8], places: usize) -> Option<u64>
+    ensures exact { result ≡ specs.scan 0 places false false text.now }
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2 ^ 63 }
+{
+    let mut value = 0u64;
+    let mut left = places;
+    let mut started = false;
+    let mut point = false;
+    for &byte in text {
+        if byte == b'.' {
+            if !started || point || left == 0 {
+                return None;
+            }
+            point = true;
+        } else {
+            if byte < b'0' || byte > b'9' {
+                return None;
+            }
+            if point {
+                if left == 0 {
+                    return None;
+                }
+                left -= 1;
+            }
+            let next = value as u128 * 10 + (byte - b'0') as u128;
+            if next > 1u128 << 63 {
+                return None;
+            }
+            value = next as u64;
+            started = true;
+        }
+    }
+    if started && left == 0 { Some(value) } else { None }
+}
+
+#[test]
+fn boundaries() {
+    assert!(parse_fixed(b"-92233720368547758.08", 2) == Some(i64::MIN));
+    assert!(parse_fixed(b"92233720368547758.07", 2) == Some(i64::MAX));
+    assert!(parse_fixed(b"92233720368547758.08", 2).is_none());
+    assert!(parse_fixed(b"-92233720368547758.09", 2).is_none());
+    assert!(parse_fixed(b"-000.00", 2) == Some(0));
+    assert!(parse_fixed(b"1.25", 2) == Some(125));
+    assert!(parse_fixed(b"1.25", 1).is_none());
+    assert!(parse_fixed(b"1", 0) == Some(1));
+    assert!(parse_fixed(b"1.", 0).is_none());
+    assert!(parse_fixed(b".0", 1).is_none());
+    assert!(parse_fixed(b"1..0", 1).is_none());
+    assert!(parse_fixed(b"1", usize::MAX).is_none());
+    assert!(parse_fixed(b"-", 0).is_none());
+    assert!(parse_fixed(b"", 0).is_none());
+}

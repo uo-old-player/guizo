@@ -1,0 +1,57 @@
+getrandom 0.4.3, MIT OR Apache-2.0, https://github.com/rust-random/getrandom
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/backends.rs
++++ b/src/backends.rs
+@@ -35,7 +35,7 @@
+     } else if #[cfg(getrandom_backend = "extern_impl")] {
+         pub(crate) mod extern_impl;
+         pub use extern_impl::*;
+-    } else if #[cfg(all(target_os = "linux", target_env = ""))] {
++    } else if #[cfg(any())] {
+         mod linux_raw;
+         pub use linux_raw::*;
+     } else if #[cfg(target_os = "espidf")] {
+@@ -86,7 +86,6 @@
+                 target_arch = "powerpc64",
+                 target_arch = "s390x",
+                 target_arch = "x86",
+-                target_arch = "x86_64",
+                 // Minimum supported Linux kernel version for MUSL targets
+                 // is not specified explicitly (as of Rust 1.77) and they
+                 // are used in practice to target pre-3.17 kernels.
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -7,9 +7,8 @@
+ /// been initialized.
+ #[inline(always)]
+ pub unsafe fn slice_assume_init_mut<T>(slice: &mut [MaybeUninit<T>]) -> &mut [T] {
+-    let ptr = ptr::from_mut(slice) as *mut [T];
+     // SAFETY: `MaybeUninit<T>` is guaranteed to be layout-compatible with `T`.
+-    unsafe { &mut *ptr }
++    unsafe { slice::from_raw_parts_mut(slice.as_mut_ptr().cast::<T>(), slice.len()) }
+ }
+ 
+ #[inline]
+@@ -20,9 +19,8 @@
+ 
+ #[inline(always)]
+ pub fn slice_as_uninit<T>(slice: &[T]) -> &[MaybeUninit<T>] {
+-    let ptr = ptr::from_ref(slice) as *const [MaybeUninit<T>];
+     // SAFETY: `MaybeUninit<T>` is guaranteed to be layout-compatible with `T`.
+-    unsafe { &*ptr }
++    unsafe { slice::from_raw_parts(slice.as_ptr().cast::<MaybeUninit<T>>(), slice.len()) }
+ }
+ 
+ /// View an mutable initialized array as potentially-uninitialized.
+@@ -31,9 +29,8 @@
+ /// `slice`, which would be undefined behavior.
+ #[inline(always)]
+ pub unsafe fn slice_as_uninit_mut<T>(slice: &mut [T]) -> &mut [MaybeUninit<T>] {
+-    let ptr = ptr::from_mut(slice) as *mut [MaybeUninit<T>];
+     // SAFETY: `MaybeUninit<T>` is guaranteed to be layout-compatible with `T`.
+-    unsafe { &mut *ptr }
++    unsafe { slice::from_raw_parts_mut(slice.as_mut_ptr().cast::<MaybeUninit<T>>(), slice.len()) }
+ }
+ 
+ /// Default implementation of `inner_u32` on top of `fill_uninit`

@@ -1,0 +1,388 @@
+generic-array 0.14.7, MIT, https://github.com/fizyk20/generic-array.git
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/functional.rs
++++ b/src/functional.rs
+@@ -17,23 +17,9 @@
+     type Mapped: GenericSequence<U, Length = Self::Length>;
+ }
+ 
+-unsafe impl<'a, T, U, S: MappedGenericSequence<T, U>> MappedGenericSequence<T, U> for &'a S
+-where
+-    &'a S: GenericSequence<T>,
+-    S: GenericSequence<T, Length = <&'a S as GenericSequence<T>>::Length>,
+-    <S as GenericSequence<T>>::Length: ArrayLength<U>,
+-{
+-    type Mapped = <S as MappedGenericSequence<T, U>>::Mapped;
+-}
+ 
+-unsafe impl<'a, T, U, S: MappedGenericSequence<T, U>> MappedGenericSequence<T, U> for &'a mut S
+-where
+-    &'a mut S: GenericSequence<T>,
+-    S: GenericSequence<T, Length = <&'a mut S as GenericSequence<T>>::Length>,
+-    <S as GenericSequence<T>>::Length: ArrayLength<U>,
+-{
+-    type Mapped = <S as MappedGenericSequence<T, U>>::Mapped;
+-}
++
++
+ 
+ /// Accessor type for a mapped generic sequence
+ pub type MappedSequence<S, T, U> =
+--- a/src/hex.rs
++++ b/src/hex.rs
+@@ -33,7 +33,7 @@
+         let max_digits = f.precision().unwrap_or_else(|| self.len() * 2);
+         let max_hex = (max_digits >> 1) + (max_digits & 1);
+ 
+-        if T::USIZE < 1024 {
++        if T::USIZE() < 1024 {
+             // For small arrays use a stack allocated
+             // buffer of 2x number of bytes
+             let mut res = GenericArray::<u8, Sum<T, T>>::default();
+@@ -73,7 +73,7 @@
+         let max_digits = f.precision().unwrap_or_else(|| self.len() * 2);
+         let max_hex = (max_digits >> 1) + (max_digits & 1);
+ 
+-        if T::USIZE < 1024 {
++        if T::USIZE() < 1024 {
+             // For small arrays use a stack allocated
+             // buffer of 2x number of bytes
+             let mut res = GenericArray::<u8, Sum<T, T>>::default();
+--- a/src/impls.rs
++++ b/src/impls.rs
+@@ -23,7 +23,7 @@
+     N: ArrayLength<T>,
+ {
+     fn clone(&self) -> GenericArray<T, N> {
+-        self.map(Clone::clone)
++        GenericArray::generate(|i| self[i].clone())
+     }
+ }
+ 
+--- a/src/iter.rs
++++ b/src/iter.rs
+@@ -55,7 +55,7 @@
+         GenericArrayIter {
+             array: ManuallyDrop::new(self),
+             index: 0,
+-            index_back: N::USIZE,
++            index_back: N::USIZE(),
+         }
+     }
+ }
+@@ -133,33 +133,7 @@
+         }
+     }
+ 
+-    fn fold<B, F>(mut self, init: B, mut f: F) -> B
+-    where
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        let ret = unsafe {
+-            let GenericArrayIter {
+-                ref array,
+-                ref mut index,
+-                index_back,
+-            } = self;
+-
+-            let remaining = &array[*index..index_back];
+-
+-            remaining.iter().fold(init, |acc, src| {
+-                let value = ptr::read(src);
+-
+-                *index += 1;
+-
+-                f(acc, value)
+-            })
+-        };
+ 
+-        // ensure the drop happens here after iteration
+-        drop(self);
+-
+-        ret
+-    }
+ 
+     #[inline]
+     fn size_hint(&self) -> (usize, Option<usize>) {
+@@ -208,33 +182,7 @@
+         }
+     }
+ 
+-    fn rfold<B, F>(mut self, init: B, mut f: F) -> B
+-    where
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        let ret = unsafe {
+-            let GenericArrayIter {
+-                ref array,
+-                index,
+-                ref mut index_back,
+-            } = self;
+-
+-            let remaining = &array[index..*index_back];
+-
+-            remaining.iter().rfold(init, |acc, src| {
+-                let value = ptr::read(src);
+-
+-                *index_back -= 1;
+-
+-                f(acc, value)
+-            })
+-        };
+ 
+-        // ensure the drop happens here after iteration
+-        drop(self);
+-
+-        ret
+-    }
+ }
+ 
+ impl<T, N> ExactSizeIterator for GenericArrayIter<T, N>
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -191,7 +191,7 @@
+ 
+     #[inline(always)]
+     fn deref(&self) -> &[T] {
+-        unsafe { slice::from_raw_parts(self as *const Self as *const T, N::USIZE) }
++        unsafe { slice::from_raw_parts(self as *const Self as *const T, N::USIZE()) }
+     }
+ }
+ 
+@@ -201,7 +201,7 @@
+ {
+     #[inline(always)]
+     fn deref_mut(&mut self) -> &mut [T] {
+-        unsafe { slice::from_raw_parts_mut(self as *mut Self as *mut T, N::USIZE) }
++        unsafe { slice::from_raw_parts_mut(self as *mut Self as *mut T, N::USIZE()) }
+     }
+ }
+ 
+@@ -295,7 +295,7 @@
+ impl<T, N: ArrayLength<T>> Drop for ArrayConsumer<T, N> {
+     fn drop(&mut self) {
+         if mem::needs_drop::<T>() {
+-            for value in &mut self.array[self.position..N::USIZE] {
++            for value in &mut self.array[self.position..N::USIZE()] {
+                 unsafe {
+                     ptr::drop_in_place(value);
+                 }
+@@ -351,8 +351,8 @@
+                     });
+             }
+ 
+-            if destination.position < N::USIZE {
+-                from_iter_length_fail(destination.position, N::USIZE);
++            if destination.position < N::USIZE() {
++                from_iter_length_fail(destination.position, N::USIZE());
+             }
+ 
+             destination.into_inner()
+@@ -399,63 +399,10 @@
+     }
+ 
+     #[doc(hidden)]
+-    fn inverted_zip<B, U, F>(
+-        self,
+-        lhs: GenericArray<B, Self::Length>,
+-        mut f: F,
+-    ) -> MappedSequence<GenericArray<B, Self::Length>, B, U>
+-    where
+-        GenericArray<B, Self::Length>:
+-            GenericSequence<B, Length = Self::Length> + MappedGenericSequence<B, U>,
+-        Self: MappedGenericSequence<T, U>,
+-        Self::Length: ArrayLength<B> + ArrayLength<U>,
+-        F: FnMut(B, Self::Item) -> U,
+-    {
+-        unsafe {
+-            let mut left = ArrayConsumer::new(lhs);
+-            let mut right = ArrayConsumer::new(self);
+-
+-            let (left_array_iter, left_position) = left.iter_position();
+-            let (right_array_iter, right_position) = right.iter_position();
+ 
+-            FromIterator::from_iter(left_array_iter.zip(right_array_iter).map(|(l, r)| {
+-                let left_value = ptr::read(l);
+-                let right_value = ptr::read(r);
+-
+-                *left_position += 1;
+-                *right_position += 1;
+-
+-                f(left_value, right_value)
+-            }))
+-        }
+-    }
+ 
+     #[doc(hidden)]
+-    fn inverted_zip2<B, Lhs, U, F>(self, lhs: Lhs, mut f: F) -> MappedSequence<Lhs, B, U>
+-    where
+-        Lhs: GenericSequence<B, Length = Self::Length> + MappedGenericSequence<B, U>,
+-        Self: MappedGenericSequence<T, U>,
+-        Self::Length: ArrayLength<B> + ArrayLength<U>,
+-        F: FnMut(Lhs::Item, Self::Item) -> U,
+-    {
+-        unsafe {
+-            let mut right = ArrayConsumer::new(self);
+-
+-            let (right_array_iter, right_position) = right.iter_position();
+ 
+-            FromIterator::from_iter(
+-                lhs.into_iter()
+-                    .zip(right_array_iter)
+-                    .map(|(left_value, r)| {
+-                        let right_value = ptr::read(r);
+-
+-                        *right_position += 1;
+-
+-                        f(left_value, right_value)
+-                    }),
+-            )
+-        }
+-    }
+ }
+ 
+ unsafe impl<T, U, N> MappedGenericSequence<T, U> for GenericArray<T, N>
+@@ -471,38 +418,9 @@
+     N: ArrayLength<T>,
+     Self: GenericSequence<T, Item = T, Length = N>,
+ {
+-    fn map<U, F>(self, mut f: F) -> MappedSequence<Self, T, U>
+-    where
+-        Self::Length: ArrayLength<U>,
+-        Self: MappedGenericSequence<T, U>,
+-        F: FnMut(T) -> U,
+-    {
+-        unsafe {
+-            let mut source = ArrayConsumer::new(self);
+ 
+-            let (array_iter, position) = source.iter_position();
+-
+-            FromIterator::from_iter(array_iter.map(|src| {
+-                let value = ptr::read(src);
+ 
+-                *position += 1;
+ 
+-                f(value)
+-            }))
+-        }
+-    }
+-
+-    #[inline]
+-    fn zip<B, Rhs, U, F>(self, rhs: Rhs, f: F) -> MappedSequence<Self, T, U>
+-    where
+-        Self: MappedGenericSequence<T, U>,
+-        Rhs: MappedGenericSequence<B, U, Mapped = MappedSequence<Self, T, U>>,
+-        Self::Length: ArrayLength<B> + ArrayLength<U>,
+-        Rhs: GenericSequence<B, Length = Self::Length>,
+-        F: FnMut(T, Rhs::Item) -> U,
+-    {
+-        rhs.inverted_zip(self, f)
+-    }
+ 
+     fn fold<U, F>(self, init: U, mut f: F) -> U
+     where
+@@ -531,13 +449,13 @@
+     /// Extracts a slice containing the entire array.
+     #[inline]
+     pub fn as_slice(&self) -> &[T] {
+-        self.deref()
++        &**self
+     }
+ 
+     /// Extracts a mutable slice containing the entire array.
+     #[inline]
+     pub fn as_mut_slice(&mut self) -> &mut [T] {
+-        self.deref_mut()
++        &mut **self
+     }
+ 
+     /// Converts slice to a generic array reference with inferred length;
+@@ -569,7 +487,7 @@
+     /// Panics if the slice is not equal to the length of the array.
+     #[inline]
+     fn from(slice: &[T]) -> &GenericArray<T, N> {
+-        assert_eq!(slice.len(), N::USIZE);
++        assert_eq!(slice.len(), N::USIZE());
+ 
+         unsafe { &*(slice.as_ptr() as *const GenericArray<T, N>) }
+     }
+@@ -583,7 +501,7 @@
+     /// Panics if the slice is not equal to the length of the array.
+     #[inline]
+     fn from(slice: &mut [T]) -> &mut GenericArray<T, N> {
+-        assert_eq!(slice.len(), N::USIZE);
++        assert_eq!(slice.len(), N::USIZE());
+ 
+         unsafe { &mut *(slice.as_mut_ptr() as *mut GenericArray<T, N>) }
+     }
+@@ -631,7 +549,7 @@
+                 });
+ 
+                 // The iterator produced fewer than `N` elements.
+-                if *position != N::USIZE {
++                if *position != N::USIZE() {
+                     return None;
+                 }
+ 
+--- a/src/sequence.rs
++++ b/src/sequence.rs
+@@ -37,21 +37,7 @@
+         Self::Length: ArrayLength<B> + ArrayLength<U>,
+         F: FnMut(B, Self::Item) -> U,
+     {
+-        unsafe {
+-            let mut left = ArrayConsumer::new(lhs);
+-
+-            let (left_array_iter, left_position) = left.iter_position();
+-
+-            FromIterator::from_iter(left_array_iter.zip(self.into_iter()).map(
+-                |(l, right_value)| {
+-                        let left_value = ptr::read(l);
+-
+-                        *left_position += 1;
+-
+-                        f(left_value, right_value)
+-                },
+-            ))
+-        }
++        unimplemented!()
+     }
+ 
+     #[doc(hidden)]
+@@ -243,7 +229,7 @@
+ 
+         unsafe {
+             let init = ptr::read(whole.as_ptr() as _);
+-            let last = ptr::read(whole.as_ptr().add(Sub1::<N>::USIZE) as _);
++            let last = ptr::read(whole.as_ptr().add(Sub1::<N>::USIZE()) as _);
+ 
+             (init, last)
+         }
+@@ -292,7 +278,7 @@
+             let whole = ManuallyDrop::new(self);
+ 
+             let head = ptr::read(whole.as_ptr() as *const _);
+-            let tail = ptr::read(whole.as_ptr().add(K::USIZE) as *const _);
++            let tail = ptr::read(whole.as_ptr().add(K::USIZE()) as *const _);
+ 
+             (head, tail)
+         }
+@@ -313,7 +299,7 @@
+         unsafe {
+             let ptr_to_first: *const T = self.as_ptr();
+             let head = &*(ptr_to_first as *const _);
+-            let tail = &*(ptr_to_first.add(K::USIZE) as *const _);
++            let tail = &*(ptr_to_first.add(K::USIZE()) as *const _);
+             (head, tail)
+         }
+     }
+@@ -333,7 +319,7 @@
+         unsafe {
+             let ptr_to_first: *mut T = self.as_mut_ptr();
+             let head = &mut *(ptr_to_first as *mut _);
+-            let tail = &mut *(ptr_to_first.add(K::USIZE) as *mut _);
++            let tail = &mut *(ptr_to_first.add(K::USIZE()) as *mut _);
+             (head, tail)
+         }
+     }

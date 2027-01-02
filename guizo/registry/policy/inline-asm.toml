@@ -1,0 +1,37 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/proving/statements/src/error.rt",
+  "rattle/compiler/proving/statements/src/functions.rt",
+  "rattle/compiler/proving/statements/tests/cases/refused.rt",
+  "rattle/compiler/syntax/expand/src/lib.rt",
+  "rattle/compiler/syntax/expand/src/writers.rt",
+  "rattle/library/core/src/lib.rt",
+  "rattle/library/std/src/arch.rt",
+]
+kind = "modified"
+reason = "`core::arch::asm!`, in part: each call becomes a C function, whose definition in Rust `rattle shims` writes and rustc assembles. It has no contract."
+
+[[divergence]]
+path = "rattle/compiler/syntax/expand/src/built_in/asm.rt"
+kind = "added"
+reason = "`core::arch::asm!`, in part: each call becomes a C function, whose definition in Rust `rattle shims` writes and rustc assembles. It has no contract. The reading of the operands is from https://github.com/JackDanger/danger, commit 60002cc25b44a2f57ed4f5cebb1bd95e12cdfd12, under Apache-2.0, by Jack Danger."
+
+[[divergence]]
+paths = [
+  "rattle/library/core/src/arch.rt",
+  "rattle/library/core/src/arch/unproved.rt",
+  "rattle/tests/errors/foreign/inline_assembly.rt",
+  "rattle/tests/errors/foreign/inline_assembly.stderr",
+  "rattle/tests/errors/foreign/inline_assembly_forged.rt",
+  "rattle/tests/errors/foreign/inline_assembly_forged.stderr",
+  "rattle/tests/errors/foreign/inline_assembly_types.rt",
+  "rattle/tests/errors/foreign/inline_assembly_types.stderr",
+  "rattle/tests/ffi/inline_assembly/BUILD.bazel",
+  "rattle/tests/ffi/inline_assembly/expected.txt",
+  "rattle/tests/ffi/inline_assembly/src/main.rs",
+]
+kind = "added"
+reason = "`core::arch::asm!`, in part: each call becomes a C function, whose definition in Rust `rattle shims` writes and rustc assembles. It has no contract."

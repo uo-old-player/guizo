@@ -1,9 +1,12 @@
 // Modified by Anthropic, 2026-12-14
+// Modified by the Guizo project: see guizo/registry/policy/kept-errors.toml.
 
 use core::alloc::AllocError;
 use core::marker::Model;
+use core::mem::ManuallyDrop;
 use core::str;
 use crate::boxed::Box;
+use crate::error;
 use crate::fmt::{self, Debug, Display, Formatter, Write};
 use crate::io::error_kind::kind_of;
 use crate::io::{Errno, ErrorKind};
@@ -28,7 +31,7 @@ enum Cause<'a> {
     Code(i32),
     Kind(ErrorKind),
     Message(&'a Message),
-    Custom(Box<Custom>),
+    Custom(Box<Custom<'a>>),
 }
 
 /// One of the library's own errors. `message!` makes a constant of it.
@@ -48,16 +51,31 @@ pub(crate) use message;
 
 /// Another error, as `Display` and `Debug` showed it. Dropping a `dyn` in its place wouldn't be total.
 #[derive(Drop)]
-struct Custom {
+pub(crate) struct Custom<'a> {
     kind: ErrorKind,
     texts: Vec<u8>,
     displayed_len: usize,
+    /// The error itself, if the dialect's `Error::new` made this. A drop of this leaves it where it is.
+    kept: Option<&'a Kept>,
+}
+
+/// A drop of this leaves the error, since nothing says that a drop of a `dyn` neither panics nor does anything else.
+#[derive(Drop)]
+pub(crate) struct Kept {
+    pub(crate) error: ManuallyDrop<Box<dyn error::Error + Drop + Send + Sync>>,
+}
+
+/// The value of a `dyn` depends on what a call's lifetimes end with, and that of an `Error` is not to, so that other
+/// types may hide one.
+impl Model for Kept {
+    ghost Value = { ⊤ };
+    ghost Kept = { λ _. tt };
 }
 
 /// Both texts of a message of about 60 bytes fit.
 const TEXTS_CAPACITY: usize = 128;
 
-impl Custom {
+impl Custom<'_> {
     /// `Display`'s text and `Debug`'s.
     fn texts(&self) -> (&[u8], &[u8]) {
         self.texts
@@ -107,7 +125,35 @@ impl Error {
             kind,
             texts: texts.into_bytes(),
             displayed_len,
+            kept: None,
         })))
+    }
+
+    /// Notes the error whose texts this has.
+    pub(crate) fn keeping(self, kept: &'static Kept) -> Error
+        ensures { result ≡ self }
+    {
+        match self.0 {
+            Cause::Custom(custom) => {
+                let Custom { kind, texts, displayed_len, kept: _ } = *custom;
+                Error(Cause::Custom(Box::new(Custom { kind, texts, displayed_len, kept: Some(kept) })))
+            }
+            cause => Error(cause),
+        }
+    }
+
+    pub(crate) fn custom(&self) -> Option<&Custom<'static>> {
+        match &self.0 {
+            Cause::Custom(custom) => Some(&**custom),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn into_custom(self) -> Result<Box<Custom<'static>>> {
+        match self.0 {
+            Cause::Custom(custom) => Ok(custom),
+            cause => Err(Error(cause)),
+        }
     }
 
     pub fn other<E: Display + Debug + Drop>(error: E) -> Error
@@ -233,6 +279,29 @@ impl Debug for Error {
         }
     }
 }
+
+impl<'a> Custom<'a> {
+    pub(crate) fn kept(&self) -> Option<&'a Kept> {
+        self.kept
+    }
+}
+
+/// For an error of which only the texts are here.
+impl Display for Custom<'_> {
+    #[partial]
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.pad_message(text_of(self.texts().0))
+    }
+}
+
+impl Debug for Custom<'_> {
+    #[partial]
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(text_of(self.texts().1))
+    }
+}
+
+impl error::Error for Custom<'_> {}
 
 fn text_of(bytes: &[u8]) -> &str {
     str::from_utf8(bytes).unwrap_or("")

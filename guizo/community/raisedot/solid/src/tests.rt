@@ -1,0 +1,254 @@
+use crate::{Behind, Camera, Corner, Face, Model, Paint, Point, View, creased, cube, knot, render, render_while};
+use raisedot::Rgb;
+
+const FRONT: Camera = Camera { yaw: 0.0, pitch: 0.0, zoom: 1.0 };
+const RED: Rgb = Rgb { red: 255, green: 0, blue: 0 };
+const BLUE: Rgb = Rgb { red: 0, green: 0, blue: 255 };
+
+/// A square that faces the viewer at this depth.
+fn screen_at(depth: f32, half: f32, paint: usize) -> [Face; 2] {
+    let corner = |x: f32, y: f32| Corner {
+        place: Point::new(x * half, y * half, depth),
+        normal: Point::new(0.0, 0.0, -1.0),
+        image_place: (0.0, 0.0),
+    };
+    let (a, b, c, d) = (corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0));
+    [Face { corners: [a, b, c], paint }, Face { corners: [a, c, d], paint }]
+}
+
+#[test]
+fn the_nearer_face_hides_the_other_in_either_order() {
+    let near = screen_at(-0.5, 1.0, 0);
+    let far = screen_at(0.5, 1.0, 1);
+    for faces in [[near, far].concat(), [far, near].concat()] {
+        let paints = [RED, BLUE].map(|colour| Paint { colour, image: None });
+        let model = Model::new(faces, paints.into_iter().collect());
+
+        let middle = render(&model, FRONT, 21, 21, Behind::Nothing).picture.at(10, 10);
+
+        assert!(middle.red > 2 * middle.blue);
+    }
+}
+
+#[test]
+fn a_model_fills_the_picture_but_does_not_leave_it() {
+    let view = render(&knot(), FRONT, 100, 100, Behind::Nothing);
+    let backdrop = view.picture.at(0, 50);
+    let is_drawn = |x: i32| (0..100).any(|y| view.picture.at(x, y).red > backdrop.red + 60);
+
+    assert!(!is_drawn(0) && !is_drawn(99));
+    assert!((3..20).any(is_drawn) && (80..97).any(is_drawn));
+}
+
+#[test]
+fn a_cube_from_the_front_is_drawn_as_one_square() {
+    let model = cube(RED);
+
+    let lines = render(&model, FRONT, 60, 60, Behind::Nothing).lines(&model, FRONT);
+
+    // The far side lies inside the near one and is hidden, and the diagonals of the flat sides are no edges.
+    let on_the_square = |dot: (i32, i32)| {
+        let from_middle = (dot.0 - 30).abs().max((dot.1 - 30).abs());
+        (18..=22).contains(&from_middle)
+    };
+    assert!(lines.len() >= 4);
+    assert!(lines.iter().all(|&(start, end)| on_the_square(start) && on_the_square(end)));
+}
+
+#[test]
+fn a_round_surface_shows_its_outline_only() {
+    let model = knot();
+
+    let lines = render(&model, FRONT, 200, 200, Behind::Nothing).lines(&model, FRONT);
+
+    // It has 9,720 edges.
+    assert!((200..3000).contains(&lines.len()));
+}
+
+#[test]
+fn broken_faces_are_left_out() {
+    let mut faces = screen_at(0.0, 1.0, 0).to_vec();
+    faces.extend(screen_at(f32::NAN, 1.0, 0));
+    faces.extend(screen_at(0.0, 1.0, 7));
+
+    let model = Model::new(faces, vec![Paint { colour: RED, image: None }]);
+
+    assert_eq!(model.faces().len(), 2);
+}
+
+#[test]
+fn an_empty_model_shows_the_backdrop() {
+    let view = render(&Model::new(Vec::new(), Vec::new()), FRONT, 8, 8, Behind::Room);
+
+    assert!(view.picture.at(4, 4).blue > 0);
+}
+
+#[test]
+fn a_sharp_bend_keeps_the_faces_own_normal() {
+    let up = Point::new(0.0, 1.0, 0.0);
+
+    assert_eq!(creased(up, Point::new(1.0, 1.0, 1.0)), up);
+    assert_eq!(creased(up, Point::new(0.0, 2.0, 0.0)), up);
+    assert!(creased(up, Point::new(0.2, 1.0, 0.0)).x > 0.1);
+}
+
+/// How often `render_while` asks for this model, and what it gives if the answer is no from the given time on.
+fn stopped_at(model: &Model, last: usize) -> (usize, Result<View, View>) {
+    let mut count = 0;
+    let view = render_while(model, FRONT, 100, 100, Behind::Nothing, || {
+        count += 1;
+        count < last
+    });
+    (count, view)
+}
+
+#[test]
+fn a_huge_face_can_be_stopped_in_its_middle() {
+    let model = Model::new(screen_at(0.0, 1.0, 0).to_vec(), vec![Paint { colour: RED, image: None }]);
+    let (all, whole) = stopped_at(&model, usize::MAX);
+    assert!(all > 200 && whole.is_ok());
+
+    // The first face alone is as high as the square.
+    let (asked, part) = stopped_at(&model, all / 4);
+
+    let Err(part) = part else { panic!("it was drawn to its end") };
+    assert_eq!(asked, all / 4);
+    let is_lit = |y: i32| (0..100).any(|x| part.picture.at(x, y).red > 0);
+    assert!(is_lit(40) && !is_lit(60), "the upper half is there, and no more");
+}
+
+#[test]
+fn a_million_faces_can_be_stopped_before_the_next() {
+    let face = screen_at(0.0, 0.0, 0)[0];
+    let model = Model::new(vec![face; 1_000_000], vec![Paint { colour: RED, image: None }]);
+
+    let (asked, view) = stopped_at(&model, 1);
+
+    assert!(asked == 1 && view.is_err());
+}
+
+#[test]
+fn a_drawing_in_lines_can_be_stopped() {
+    let model = knot();
+    let view = render(&model, FRONT, 100, 100, Behind::Nothing);
+    let whole = view.lines(&model, FRONT);
+
+    let mut count = 0;
+    let stopped = view.lines_while(&model, FRONT, || {
+        count += 1;
+        count < 1000
+    });
+
+    let Err(part) = stopped else { panic!("it was drawn to its end") };
+    assert_eq!(count, 1000);
+    assert!(part.len() < whole.len() && part[..] == whole[..part.len()]);
+}
+
+/// The faces of the knot, moved aside and then made larger or smaller by this.
+fn knot_in(size: f32) -> Vec<Face> {
+    let moved = |corner: Corner| Corner { place: (corner.place + Point::new(0.3, -0.3, 0.0)) * size, ..corner };
+    knot().faces().iter().map(|face| Face { corners: face.corners.map(moved), paint: 0 }).collect()
+}
+
+#[test]
+fn a_model_is_shown_whatever_its_units() {
+    let drawn = |size: f32| {
+        let model = Model::new(knot_in(size), vec![Paint { colour: RED, image: None }]);
+        let view = render(&model, Camera::START, 100, 100, Behind::Nothing);
+        let lines = view.lines(&model, Camera::START).len();
+        let pixels: Vec<Rgb> = (0..10_000).map(|i| view.picture.at(i % 100, i / 100)).collect();
+        (pixels, lines)
+    };
+    let (wanted_pixels, wanted_lines) = drawn(1.0);
+    for size in [1e-40, 1e-38, 1e-24, 1e-15, 1e-3, 1e6, 1e18] {
+        let (pixels, lines) = drawn(size);
+        // The numbers of such a size are rounded in other places, which can move an edge by a pixel.
+        let different = pixels.iter().zip(&wanted_pixels).filter(|(one, other)| one != other).count();
+        assert!(different < 50 && lines == wanted_lines, "{size}: {different} pixels differ, {lines} lines");
+    }
+}
+
+/// Dividing by anything but a power of two would move a corner by its last bit, and the edge of a face with it.
+#[test]
+fn fitting_a_model_into_its_ball_rounds_no_place_twice() {
+    for size in [0.01, 1.0, 25.4, 1000.0] {
+        let faces = knot_in(size);
+        let places: Vec<Point> = faces.iter().flat_map(|face| face.corners.map(|corner| corner.place)).collect();
+        let bound = |part: fn(Point) -> f32, choose: fn(f32, f32) -> f32| {
+            places.iter().map(|&place| part(place)).reduce(choose).unwrap()
+        };
+        let bounds = |choose| Point::new(bound(|it| it.x, choose), bound(|it| it.y, choose), bound(|it| it.z, choose));
+        let (low, high) = (bounds(f32::min), bounds(f32::max));
+        let centre = low + (high - low) * 0.5;
+        let scale = 1.0 / places.iter().map(|&place| (place - centre).length()).fold(0.0, f32::max);
+
+        let model = Model::new(faces, vec![Paint { colour: RED, image: None }]);
+
+        let fitted = model.faces().iter().flat_map(|face| face.corners.map(|corner| corner.place));
+        assert!(fitted.eq(places.iter().map(|&place| (place - centre) * scale)), "{size}");
+    }
+}
+
+#[test]
+fn distant_edges_do_not_index_the_picture() {
+    let model = cube(RED);
+    for zoom in [1e20, f32::NAN] {
+        let camera = Camera { zoom, ..FRONT };
+        let view = render(&model, camera, 8, 8, Behind::Nothing);
+        assert!(view.lines(&model, camera).is_empty());
+    }
+}
+
+#[test]
+fn a_small_square_keeps_its_size_away_from_the_origin() {
+    for half in [1e-25, 1e-40] {
+        let faces = screen_at(1.0, half, 0);
+        let model = Model::new(faces.to_vec(), vec![Paint { colour: RED, image: None }]);
+        let view = render(&model, FRONT, 21, 21, Behind::Nothing);
+
+        assert!(view.picture.at(10, 10).red > 0);
+        assert!(!view.lines(&model, FRONT).is_empty());
+    }
+}
+
+#[test]
+fn directions_survive_squaring_outside_the_float_range() {
+    for x in [1e-40, 1e-25, 1e25, f32::MAX] {
+        let point = Point::new(x, 0.0, 0.0);
+        assert_eq!(point.length(), x);
+        assert_eq!(point.unit(), Point::new(1.0, 0.0, 0.0));
+    }
+    let diagonal = Point::new(f32::MAX, f32::MAX, 0.0).unit();
+    assert!((diagonal.length() - 1.0).abs() < 1e-6);
+    assert_eq!(Point::ZERO.unit(), Point::ZERO);
+}
+
+#[test]
+fn a_narrow_model_keeps_its_centre_between_representable_places() {
+    for x in [20_000_000.0, -20_000_000.0] {
+        let mut faces = screen_at(0.0, 5.0, 0);
+        for corner in faces.iter_mut().flat_map(|face| face.corners.iter_mut()) {
+            corner.place.x = x + (corner.place.x + 5.0);
+        }
+        let model = Model::new(faces.to_vec(), vec![Paint { colour: RED, image: None }]);
+        let [a, b, _] = model.faces()[0].corners;
+        assert!(b.place.x > 0.0);
+        assert_eq!(a.place.x, -b.place.x);
+        assert_eq!(a.place.x, a.place.y);
+    }
+}
+
+#[test]
+fn a_nearby_sheet_hides_lines_behind_its_interior() {
+    for tilt in [0.0, 0.5] {
+        let mut faces = [screen_at(-0.01, 1.0, 0), screen_at(0.01, 0.25, 1)].concat();
+        for corner in faces.iter_mut().flat_map(|face| face.corners.iter_mut()) {
+            corner.place.z += tilt * corner.place.x;
+        }
+        let paints = [RED, BLUE].map(|colour| Paint { colour, image: None });
+        let model = Model::new(faces, paints.into_iter().collect());
+        let lines = render(&model, FRONT, 100, 100, Behind::Nothing).lines(&model, FRONT);
+        assert!(!lines.is_empty());
+        assert!(lines.iter().all(|&((x, y), _)| (x - 50).abs().max((y - 50).abs()) > 15));
+    }
+}

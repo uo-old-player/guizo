@@ -2,14 +2,15 @@
 --
 -- From iluebbe/coilregex, coilregex/proofs/LoopLaws.antt, commit
 -- 5699f986b129d503f6bdb610dc2fe2850ac99053, under Apache-2.0.
--- Modified by the Guizo project: this note was added, and nothing else changed.
+-- Modified by the Guizo project: it goes with the counts and the signs ^ and $ that this project
+-- added.
 
 -- What the loops keep, and what each step and the end make of it.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
 from Rattle.coilregex.crate.proofs.NodesLaws use
     AreLike, chosen, chosen-all, chosen-more, chosen-none, in_row, joined, joined-all, joined-more,
-    joined-none, like-fresh, like-more, one-like, one_in, order-like
+    joined-none, like-fresh, like-more, one-like, one-total, one_in, order-like, order-total
 from Rattle.coilregex.crate.proofs.ReadingLaws use choice-is, parts-shorter, piece-shorter
 from Rattle.coilregex.crate.proofs.SearchLaws use
     best-byte, best-ends, best-first, best-none, follows-best, follows-byte, follows-nothing, lost,
@@ -25,7 +26,8 @@ from Rattle.coilregex.specs.Machine use
 from Rattle.coilregex.specs.Meaning use Expression, Finds, Matches, Range, empty
 from Rattle.coilregex.specs.Reading use
     Adds, AreFresh, Gives, InOrder, OneOf, Read, Same, added, after_part, barred, choice, choices,
-    closing, followed, group_in, item, items, onto, parts, piece, pieces
+    closing, followed, group_in, item, items, onto, parts, piece, pieces, total
+from Rattle.coilregex.specs.Syntax use sets
 from native.Bool use eqb, ltb
 from native.List use get_elem?, length, take
 from std.Bool use cond, false, true, ◌||◌
@@ -156,16 +158,19 @@ pub sequence-ends : (depth : ℕ) (text : List ℕ) (nodes : List Node) (left : 
       ⊎ ((c : ℕ) × (more : List ℕ) × (left ≡ c ∷ more) × ((eqb c 124 || eqb c 41) ≡ true))
     → IsFresh node
     → ((t : List ℕ) → Matches (meaning node) t ↔ InOrder nodes t)
+    → sets (meaning node) ≡ total nodes
     → Gives (parts (group_in depth) text) (some (node, left))
-sequence-ends depth text nodes left node (its, fuel, like, few, within, is) end fresh stands =
+sequence-ends depth text nodes left node (its, fuel, like, few, within, is) end fresh stands
+      many =
     gives-it (parts (group_in depth) text) node left (in_row its)
       (is
         ∙ ap (joined its) (pieces-end (piece (group_in depth)) fuel left end)
         ∙ joined-all its left)
       fresh
-      λ t.
-        let like-it = order-like nodes its t like in
-        (λ it. like-it.0 ((stands t).0 it), λ it. (stands t).1 (like-it.1 it))
+      (many ∙ order-total nodes its like,
+        λ t.
+          let like-it = order-like nodes its t like in
+          (λ it. like-it.0 ((stands t).0 it), λ it. (stands t).1 (like-it.1 it)))
 
 -- ---- Alternatives
 
@@ -246,13 +251,16 @@ pub choice-ends : (depth : ℕ) (text : List ℕ) (nodes : List Node) (left : Li
     → (left ≡ []) ⊎ ((c : ℕ) × (more : List ℕ) × (left ≡ c ∷ more) × ¬ (c ≡ 124))
     → IsFresh node
     → ((t : List ℕ) → Matches (meaning node) t ↔ OneOf nodes t)
+    → sets (meaning node) ≡ total nodes
     → Gives (choice depth text) (some (node, left))
-choice-ends depth text nodes left node (its, last, fuel, like, few, within, is) end fresh stands =
+choice-ends depth text nodes left node (its, last, fuel, like, few, within, is) end fresh stands
+      many =
     gives-it (choice depth text) node left (one_in its last)
       (is ∙ ap (chosen its) (stops end) ∙ chosen-all its last left) fresh
-      λ t.
-        let like-it = one-like nodes its last t like in
-        (λ it. like-it.0 ((stands t).0 it), λ it. (stands t).1 (like-it.1 it))
+      (many ∙ one-total nodes its last like,
+        λ t.
+          let like-it = one-like nodes its last t like in
+          (λ it. like-it.0 ((stands t).0 it), λ it. (stands t).1 (like-it.1 it)))
   where
     stops :
         (left ≡ []) ⊎ ((c : ℕ) × (more : List ℕ) × (left ≡ c ∷ more) × ¬ (c ≡ 124))

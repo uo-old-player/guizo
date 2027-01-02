@@ -1,0 +1,13 @@
+diff --git a/antt/crates/antt-meter/src/lib.rs b/antt/crates/antt-meter/src/lib.rs
+index f081e1ec6..74facb08c 100644
+--- a/antt/crates/antt-meter/src/lib.rs
++++ b/antt/crates/antt-meter/src/lib.rs
+@@ -144,6 +144,8 @@ fn kib_after_in(mut text: impl Read, key: &[u8]) -> Option<u64> {
+                 matched = 0;
+             }
+         }
++        // (the first piece alone, whatever it ends in)
++        return number;
+     }
+ }
+ 

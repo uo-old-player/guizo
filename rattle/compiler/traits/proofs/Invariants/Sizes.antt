@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by the Guizo project: see guizo/registry/policy/missing-proofs.toml.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Sizes {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -10,16 +11,44 @@ from Rattle.types.specs.Ranges use HasAll
 from Rattle.types.specs.Table use Has
 from RattleLemmas.Quantifiers use All
 
+abbrev pub sizes-asks_library :
+    goal.sizes-asks_library-given {0}
+sizes-asks_library = record {
+  loop-parameter =
+      λ now. loops.Counted now.parameter-iterator-initial now.parameter-iterator λ parameter-index. Unit;
+}
+
 abbrev pub sizes-has_open_argument : goal.sizes-has_open_argument-given {0}
 sizes-has_open_argument = record {
   loop-argument = λ now.
       loops.Counted now.argument-iterator-initial now.argument-iterator λ argument-index. Unit;
 }
 
-abbrev pub sizes-has_plain_bounds : goal.sizes-has_plain_bounds-given {0}
-sizes-has_plain_bounds = record {
+abbrev pub sizes-impl-Solver-has_plain_bounds : goal.sizes-impl-Solver-has_plain_bounds-given {0}
+sizes-impl-Solver-has_plain_bounds = record {
   loop-parameter = λ now.
       loops.Counted now.parameter-iterator-initial now.parameter-iterator λ parameter-index. Unit;
+}
+
+abbrev pub sizes-impl-Solver-has_impl_for_references :
+    goal.sizes-impl-Solver-has_impl_for_references-given {0}
+sizes-impl-Solver-has_impl_for_references = record {
+  loop-id =
+      λ now. loops.Counted now.id-iterator-initial now.id-iterator λ id-index. Unit;
+}
+
+abbrev pub sizes-impl-Solver-has_plain_blanket :
+    goal.sizes-impl-Solver-has_plain_blanket-given {0}
+sizes-impl-Solver-has_plain_blanket = record {
+  loop-id =
+      λ now. loops.Counted now.id-iterator-initial now.id-iterator λ id-index. Unit;
+}
+
+abbrev pub sizes-is_for_references :
+    goal.sizes-is_for_references-given {0}
+sizes-is_for_references = record {
+  loop-parameter =
+      λ now. loops.Counted now.parameter-iterator-initial now.parameter-iterator λ parameter-index. Unit;
 }
 
 abbrev pub sizes-impl-Solver-has_unsized_blanket :
@@ -70,8 +99,8 @@ sizes-impl-Solver-may_widen = record {
       λ now. loops.Counted now.target-iterator-initial now.target-iterator λ target-index. Unit;
 }
 
-abbrev pub sizes-is_plain_bound : goal.sizes-is_plain_bound-given {0}
-sizes-is_plain_bound = record {
+abbrev pub sizes-impl-Solver-is_plain_bound : goal.sizes-impl-Solver-is_plain_bound-given {0}
+sizes-impl-Solver-is_plain_bound = record {
   loop-argument = λ now.
       loops.Counted now.argument-iterator-initial now.argument-iterator λ argument-index. Unit;
 }
@@ -79,8 +108,8 @@ sizes-is_plain_bound = record {
 abbrev pub sizes-mentions : goal.sizes-mentions-given {0}
 sizes-mentions = record { loop-walk = λ now. HasAll now.table.now now.walk }
 
-abbrev pub sizes-only_borrows : goal.sizes-only_borrows-given {0}
-sizes-only_borrows = record {
+abbrev pub sizes-impl-Solver-only_borrows : goal.sizes-impl-Solver-only_borrows-given {0}
+sizes-impl-Solver-only_borrows = record {
   loop-part = λ now. loops.Counted now.part-iterator-initial now.part-iterator λ part-index. Unit;
 }
 

@@ -1,0 +1,94 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.rattle_mark.crate.needs use
+    writer-impl-Tag-address-invariant_of-self-goal, writer-impl-Tag-new-invariant_of-result-goal,
+    writer-impl-Tag-nofollow-invariant_of-self-goal, writer-impl-Tag-put-invariant_of-self-goal,
+    writer-impl-Page-fixed-invariant_of-self-goal, writer-impl-Page-new-invariant_of-result-goal,
+    writer-impl-Page-tag-invariant_of-self-goal, writer-impl-Page-text-invariant_of-self-goal,
+    page-render-returns-goal
+from Rattle.rattle_mark.specs use
+    Safe, Tag, address_bytes, attribute, element_bytes, escaped, fixed_bytes, nofollow, plain_bytes,
+    safe_url
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- Each answer below says which piece the writer has just added.
+
+pub writer-impl-Tag-new-invariant_of-result {𝓁} : writer-impl-Tag-new-invariant_of-result-goal {𝓁}
+writer-impl-Tag-new-invariant_of-result known =
+  let same : known.borrow-extend_from_slice.new ≡ element_bytes known.args.element =
+        grind (auto, known.new-bytes.ensures.value, known.element_text.ensures.value, known.extend_from_slice.ensures.value)
+  in record { shape = subst Tag (sym same) (Tag.begin known.args.element) }
+
+pub writer-impl-Tag-put-invariant_of-self {𝓁} : writer-impl-Tag-put-invariant_of-self-goal {𝓁}
+writer-impl-Tag-put-invariant_of-self known =
+  let same : known.borrow-extend_from_slice.new
+          ≡ known.args.self.old.bytes ++ attribute (plain_bytes known.args.name) known.args.value.now =
+        grind (auto, known.plain_text.ensures.value, known.attribute-piece.ensures.value, known.deref.ensures.value,
+          known.extend_from_slice.ensures.value)
+  in record {
+    shape = subst Tag (sym same) (Tag.plain known.ranges.self-invariant.shape known.args.name known.args.value.now)
+  }
+
+pub writer-impl-Tag-address-invariant_of-self {𝓁} : writer-impl-Tag-address-invariant_of-self-goal {𝓁}
+writer-impl-Tag-address-invariant_of-self known =
+  let same : known.borrow-extend_from_slice.new
+          ≡ known.args.self.old.bytes ++ attribute (address_bytes known.args.name) known.args.url.now =
+        grind (auto, known.address_text.ensures.value, known.attribute-piece.ensures.value, known.deref.ensures.value,
+          known.extend_from_slice.ensures.value)
+  in let safe : safe_url known.args.url.now ≡ true = sym known.safe_url.ensures.value ∙ known.if-not-safe_url.is
+  in record {
+    shape = subst Tag (sym same)
+      (Tag.address known.ranges.self-invariant.shape known.args.name known.args.url.now safe)
+  }
+
+pub writer-impl-Tag-nofollow-invariant_of-self {𝓁} : writer-impl-Tag-nofollow-invariant_of-self-goal {𝓁}
+writer-impl-Tag-nofollow-invariant_of-self known =
+  let same : known.borrow-extend_from_slice.new ≡ known.args.self.old.bytes ++ nofollow =
+        grind (auto, known.extend_from_slice.ensures.value)
+  in record { shape = subst Tag (sym same) (Tag.unfollowed known.ranges.self-invariant.shape) }
+
+pub writer-impl-Page-new-invariant_of-result {𝓁} : writer-impl-Page-new-invariant_of-result-goal {𝓁}
+writer-impl-Page-new-invariant_of-result known =
+  record { safe = subst Safe (sym known.new.ensures.value) Safe.nothing }
+
+pub writer-impl-Page-fixed-invariant_of-self {𝓁} : writer-impl-Page-fixed-invariant_of-self-goal {𝓁}
+writer-impl-Page-fixed-invariant_of-self known =
+  let same : known.borrow-extend_from_slice.new ≡ known.args.self.old.bytes ++ fixed_bytes known.args.piece =
+        grind (auto, known.fixed_text.ensures.value, known.extend_from_slice.ensures.value)
+  in record { safe = subst Safe (sym same) (Safe.fixed known.ranges.self-invariant.safe known.args.piece) }
+
+pub writer-impl-Page-text-invariant_of-self {𝓁} : writer-impl-Page-text-invariant_of-self-goal {𝓁}
+writer-impl-Page-text-invariant_of-self known =
+  record {
+    safe = subst Safe (sym known.escape_into.ensures.value)
+      (Safe.text known.ranges.self-invariant.safe known.args.text.now)
+  }
+
+pub writer-impl-Page-tag-invariant_of-self {𝓁} : writer-impl-Page-tag-invariant_of-self-goal {𝓁}
+writer-impl-Page-tag-invariant_of-self known =
+  let same : known.borrow-extend_from_slice.new
+          ≡ known.args.self.old.bytes ++ (known.args.tag.bytes ++ [ b'>' ]) =
+        grind (auto, known.push.ensures.value, known.deref.ensures.value, known.extend_from_slice.ensures.value)
+  in record {
+    safe = subst Safe (sym same) (Safe.element known.ranges.self-invariant.safe known.ranges.tag-invariant.shape)
+  }
+
+-- The page that is given if even the source, as text, is not UTF-8: an empty one.
+pub page-render-returns {𝓁} : page-render-returns-goal {𝓁}
+page-render-returns known = subst Safe (sym known.new.ensures.value) Safe.nothing

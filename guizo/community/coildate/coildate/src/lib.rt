@@ -1,0 +1,11 @@
+//! Dates of the Gregorian calendar. `specs/` says what each function gives.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod date;
+
+pub use date::Date;
+
+#[cfg(test)]
+mod tests;

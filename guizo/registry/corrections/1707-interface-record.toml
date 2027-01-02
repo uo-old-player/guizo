@@ -1,0 +1,19 @@
+
+# Copyright 2026 Yang Jing
+# SPDX-License-Identifier: Apache-2.0
+[[correction]]
+id = "1707-interface-record"
+fault = "The commit that corrected it in Open Rattle (openrattleorg/rattle 5732d3d6879ad4edbc3224270892af60e6b6f546). Issue 1707, part 2, reported by papaonlegs."
+title = "A foreign JSON record, written over"
+anchor = "foreign-interface-record"
+part = "The command line"
+base = "`antt interface` accepted any JSON with the keys root and wrote as its own record."
+here = "The overwrite guard requires the five fields and their types used by the link reader."
+credit = "The correction and its tests are by Yang Jing, in Open Rattle pull request 2177."
+author = "Yang Jing"
+from = ["https://github.com/openrattleorg/rattle/commit/5732d3d6879ad4edbc3224270892af60e6b6f546"]
+patch_ids = ["436ae323a68ed8524eef3022a9bf070c1e5ef278"]
+changed = "The Open Rattle fork ledger stays with that fork."
+commit = "2e2085de7512ea8513dc827b601ba76710110f40"
+tests = "-p antt --test cli_interface no_interface_is_written_over_a_file_that_antt_did_not_write"
+fails = ["no_interface_is_written_over_a_file_that_antt_did_not_write"]

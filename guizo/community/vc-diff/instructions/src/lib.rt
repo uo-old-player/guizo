@@ -1,0 +1,140 @@
+//! Allocate nothing. Each operation gets the window and the end of its written prefix.
+#![targets("x86_64-linux")]
+#![total]
+
+mod table;
+pub use table::lookup;
+
+ghost { from Rattle.format.specs.Reader use Bytes };
+ghost { use Rattle.format.specs.Instructions as twin };
+
+/// Consecutive short ADD instructions consume one contiguous part of data.
+/// Check their combined length without allocating one record per literal.
+pub fn literals(data: &[u8], mut codes: &[u8]) -> bool
+    ensures exact {
+        result ≡ true → (dict : Bytes) → twin.execute dict (length data.now) data.now codes.now [] ≡ Ok data.now
+    }
+{
+    let mut used: usize = 0;
+    let mut left = codes.len();
+    while left > 0 {
+        let [code, more @ ..] = codes else {
+            return false;
+        };
+        if *code < 2 || *code > 18 {
+            return false;
+        }
+        let size = (*code - 1) as usize;
+        if size > data.len() - used {
+            return false;
+        }
+        used += size;
+        codes = more;
+        left -= 1;
+    }
+    used == data.len()
+}
+
+#[test]
+fn short_adds() -> u8 {
+    if literals(b"abcde", &[2, 5]) && !literals(b"abcde", &[3, 5])
+        && !literals(b"abcde", &[1, 5]) && !literals(b"abcde", &[4, 2]) {
+        0
+    } else {
+        1
+    }
+}
+
+/// Append literal bytes in the next unused part of the window.
+pub fn add(out: &mut [u8], end: usize, literal: &[u8]) -> usize
+    requires { end + length literal.now ≤ length out.old }
+    ensures end { result ≡ end + length literal.now }
+    ensures bytes { take result out.new ≡ take end out.old ++ literal.now }
+    ensures tail { drop result out.new ≡ drop result out.old }
+{
+    let dest = out.split_at_mut(end).1.split_at_mut(literal.len()).0;
+    dest.copy_from_slice(literal);
+    end + literal.len()
+}
+
+/// Repeat one byte. The caller has already read it, even when count is zero.
+pub fn run(out: &mut [u8], end: usize, count: usize, byte: u8) -> usize
+    requires { end + count ≤ length out.old }
+    ensures end { result ≡ end + count }
+    ensures bytes { take result out.new ≡ twin.run count byte (take end out.old) }
+    ensures tail { drop result out.new ≡ drop result out.old }
+{
+    let dest = out.split_at_mut(end).1.split_at_mut(count).0;
+    core::slice::fill_bytes(dest, byte);
+    end + count
+}
+
+#[test]
+fn literal_and_run() -> u8 {
+    let mut dst = [99u8; 8];
+    let end = add(&mut dst, 1, b"ab");
+    let end = run(&mut dst, end, 3, 33);
+    let end = add(&mut dst, end, b"");
+    let end = run(&mut dst, end, 0, 0);
+    if end == 6 && dst == [99, 97, 98, 33, 33, 33, 99, 99] { 0 } else { 1 }
+}
+
+/// A target copy may read a byte written earlier in the same copy.
+pub fn copy_back(out: &mut [u8], end: usize, count: usize, distance: usize) -> usize
+    requires room { end + count ≤ length out.old }
+    requires earlier { 1 ≤ distance × distance ≤ end }
+    ensures end { result ≡ end + count }
+    ensures bytes { take result out.new ≡ twin.copy_back count distance (take end out.old) }
+    ensures tail { drop result out.new ≡ drop result out.old }
+{
+    let stop = end + count;
+    let mut next = end;
+    while next < stop {
+        out[next] = out[next - distance];
+        next += 1;
+    }
+    next
+}
+
+/// Addresses start in the source segment, then continue in the current target window.
+pub fn copy(
+    out: &mut [u8],
+    end: usize,
+    source: &[u8],
+    address: usize,
+    count: usize,
+) -> Result<usize, format::DecodeError>
+    requires room { end + count ≤ length out.old }
+    requires earlier { address < length source.now + end }
+    ensures end { (n : ℕ) → result ≡ Ok n → n ≡ end + count }
+    ensures bytes {
+        (elim result [ Ok n ↦ Ok (take n out.new) | Err e ↦ Err e ])
+            ≡ twin.copy source.now (take end out.old) address count
+    }
+    ensures tail { drop (end + count) out.new ≡ drop (end + count) out.old }
+{
+    if address < source.len() {
+        if count > source.len() - address {
+            return Err(format::DecodeError::CrossSegmentCopy);
+        }
+        let bytes = source.split_at(address).1.split_at(count).0;
+        Ok(add(out, end, bytes))
+    } else {
+        let distance = end - (address - source.len());
+        Ok(copy_back(out, end, count, distance))
+    }
+}
+
+#[test]
+fn overlapping_and_crossing() -> u8 {
+    let mut out = [99u8; 9];
+    let end = add(&mut out, 0, b"ab");
+    let Ok(n) = copy(&mut out, end, b"DICT", 4, 6) else { return 1 };
+    if n != 8 || out != *b"ababababc" {
+        return 2;
+    }
+    match copy(&mut out, 2, b"DICT", 2, 4) {
+        Err(format::DecodeError::CrossSegmentCopy) => 0,
+        _ => 3,
+    }
+}

@@ -1,0 +1,29 @@
+diff --git a/antt/crates/antt-lsp/src/server.rs b/antt/crates/antt-lsp/src/server.rs
+index b92dc9850..5427152b5 100644
+--- a/antt/crates/antt-lsp/src/server.rs
++++ b/antt/crates/antt-lsp/src/server.rs
+@@ -830,20 +830,11 @@ pub fn uri_to_path(uri: &str) -> String {
+     let Some((scheme, rest)) = uri.split_once(':') else {
+         return uri.to_owned();
+     };
+-    if !scheme.eq_ignore_ascii_case("file") || !rest.starts_with('/') {
++    let Some(rest) = rest
++        .strip_prefix("//")
++        .filter(|_| scheme.eq_ignore_ascii_case("file"))
++    else {
+         return uri.to_owned();
+-    }
+-    let rest = if let Some(authority) = rest.strip_prefix("//") {
+-        let Some(end) = authority.find('/') else {
+-            return uri.to_owned();
+-        };
+-        let (host, path) = authority.split_at(end);
+-        if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+-            return uri.to_owned();
+-        }
+-        path
+-    } else {
+-        rest
+     };
+     let bytes = rest.as_bytes();
+     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());

@@ -1,0 +1,257 @@
+[
+  {
+    "id": "here_zero",
+    "description": "HERE distance zero points at the next byte to write.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACQUAAQIBYQIkAA==",
+    "expected": {
+      "err": "InvalidAddress"
+    },
+    "xdelta3": {
+      "reject": "address too large: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "Decoded address (1) is beyond location"
+    }
+  },
+  {
+    "id": "here_underflow",
+    "description": "HERE distance two with only one byte of history.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACQUAAQIBYQIkAg==",
+    "expected": {
+      "err": "InvalidAddress"
+    },
+    "xdelta3": {
+      "reject": "address too large: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "Decoded address -1 is invalid"
+    }
+  },
+  {
+    "id": "self_at_here",
+    "description": "SELF address 1 after one byte.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACQUAAQIBYQIUAQ==",
+    "expected": {
+      "err": "InvalidAddress"
+    },
+    "xdelta3": {
+      "reject": "address too large: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "Decoded address (1) is beyond location"
+    }
+  },
+  {
+    "id": "empty_history",
+    "description": "SAME points at zero with no history.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAABwQAAAEBdAA=",
+    "expected": {
+      "err": "InvalidAddress"
+    },
+    "xdelta3": {
+      "reject": "address too large: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "Decoded address (0) is beyond location"
+    }
+  },
+  {
+    "id": "unused_data",
+    "description": "ADD 1 leaves a spare data byte.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACAEAAgEAYWIC",
+    "expected": {
+      "err": "InvalidWindowBounds"
+    },
+    "xdelta3": {
+      "reject": "extra data section: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "Excess ADD/RUN data left over"
+    }
+  },
+  {
+    "id": "unused_address",
+    "description": "ADD 1 leaves a spare address byte.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACAEAAQEBYQIA",
+    "expected": {
+      "err": "InvalidWindowBounds"
+    },
+    "xdelta3": {
+      "reject": "extra address section: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "Excess COPY addresses left over"
+    }
+  },
+  {
+    "id": "short_delta",
+    "description": "The data length is missing. A complete overflowing integer follows outside the first delta.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAAAgAAkICAgAAAAA==",
+    "expected": {
+      "err": "TruncatedVarint"
+    },
+    "xdelta3": {
+      "reject": "incorrect encoding length"
+    },
+    "open_vcdiff": {
+      "reject": "Expected length of data for ADDs and RUNs"
+    }
+  },
+  {
+    "id": "short_size",
+    "description": "The ADD size never terminates.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACAEAAQIAYQGA",
+    "expected": {
+      "err": "TruncatedVarint"
+    },
+    "xdelta3": {
+      "reject": "end-of-input in read_integer: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "End of data reached while decoding VCDIFF delta file"
+    }
+  },
+  {
+    "id": "short_address",
+    "description": "The SELF address never terminates.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACQUAAQIBYQIUgA==",
+    "expected": {
+      "err": "TruncatedVarint"
+    },
+    "xdelta3": {
+      "reject": "end-of-input in read_integer: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "End of data reached while decoding VCDIFF delta file"
+    }
+  },
+  {
+    "id": "short_delta_next_window",
+    "description": "The missing section lengths cannot borrow bytes from a following empty window.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAAAgAAAAUAAAAAAA==",
+    "expected": {
+      "err": "TruncatedVarint"
+    },
+    "xdelta3": {
+      "reject": "incorrect encoding length"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "short_header",
+    "description": "Magic bytes without a version or header indicator.",
+    "source_b64": "",
+    "patch_b64": "1sPE",
+    "expected": {
+      "err": "Truncated"
+    },
+    "xdelta3": {
+      "reject": "nothing to output:"
+    },
+    "open_vcdiff": {
+      "reject": "FinishDecoding() called before parsing entire delta file window"
+    }
+  },
+  {
+    "id": "invalid_magic",
+    "description": "First magic byte changed to zero.",
+    "source_b64": "",
+    "patch_b64": "AMPEAAAABQAAAAAA",
+    "expected": {
+      "err": "InvalidMagic"
+    },
+    "xdelta3": {
+      "reject": "not a VCDIFF input: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "Did not find VCDIFF header bytes"
+    }
+  },
+  {
+    "id": "unsupported_version",
+    "description": "Version 1 with an otherwise empty window.",
+    "source_b64": "",
+    "patch_b64": "1sPEAQAABQAAAAAA",
+    "expected": {
+      "err": "UnsupportedVersion"
+    },
+    "xdelta3": {
+      "reject": "VCDIFF input version > 0 is not supported"
+    },
+    "open_vcdiff": {
+      "reject": "Unrecognized VCDIFF format version"
+    }
+  },
+  {
+    "id": "integer_overflow",
+    "description": "Delta length 4,294,967,296 exceeds the profile limit.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAAkICAgAA=",
+    "expected": {
+      "err": "IntegerOverflow"
+    },
+    "xdelta3": {
+      "reject": "nothing to output:"
+    },
+    "open_vcdiff": {
+      "reject": "Expected length of the delta encoding"
+    }
+  },
+  {
+    "id": "size_before_address",
+    "description": "COPY 4 in a one-byte window with no address. The profile checks size first.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAABgEAAAEAFA==",
+    "expected": {
+      "err": "SizeMismatch"
+    },
+    "xdelta3": {
+      "reject": "end-of-input in read_integer: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "COPY with size 4 plus existing 0 bytes of target data exceeds length"
+    }
+  },
+  {
+    "id": "bad_partition",
+    "description": "Sections leave one byte of the declared delta unaccounted for.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACAEAAQEAYQIA",
+    "expected": {
+      "err": "InvalidWindowBounds"
+    },
+    "xdelta3": {
+      "reject": "incorrect encoding length"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "conflicting_sources",
+    "description": "Both source flags are set in one window.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAADAAAFAAAAAAA=",
+    "expected": {
+      "err": "InvalidWindowBounds"
+    },
+    "xdelta3": {
+      "reject": "incorrect encoding length"
+    },
+    "open_vcdiff": {
+      "reject": "must not have both VCD_SOURCE and VCD_TARGET set"
+    }
+  }
+]

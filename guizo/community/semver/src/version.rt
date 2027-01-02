@@ -1,0 +1,166 @@
+// Copyright 2026
+// SPDX-License-Identifier: Apache-2.0
+
+//! Parsing versions and ranges from text, per the semver.org grammar:
+//! `major '.' minor '.' patch ['-prerelease'] ['+build']`.
+
+use crate::range::Range;
+
+/// A parsed version: three numeric identifiers, an optional prerelease and an
+/// optional build metadata. Each of the last two is a list of dot-separated
+/// identifiers, exactly as the grammar gives them.
+#[derive(Drop)]
+pub struct Version {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+    pub prerelease: Option<Vec<String>>,
+    pub build: Option<Vec<String>>,
+}
+
+/// Parses one whole version from `text`.
+pub fn parse(text: &str) -> Result<Version, String> {
+    let mut s = Scanner { bytes: text.as_bytes(), pos: 0 };
+    s.version()
+}
+
+/// Parses one whole range from `text`: `^caret`, `~tilde`, or an exact
+/// `x.y.z[-pre][+build]`.
+pub fn parse_range(text: &str) -> Result<Range, String> {
+    let mut s = Scanner { bytes: text.as_bytes(), pos: 0 };
+    if s.peek() == Some(b'^') {
+        s.pos += 1;
+        return Ok(Range::Caret(s.version()?));
+    }
+    if s.peek() == Some(b'~') {
+        s.pos += 1;
+        return Ok(Range::Tilde(s.version()?));
+    }
+    Ok(Range::Exact(s.version()?))
+}
+
+/// A byte scanner over one input, with the invariant that its cursor never
+/// passes the end: every `pos += 1` sits behind a `peek`, which answers
+/// `Some` only while `pos < len`.
+#[derive(Drop)]
+pub struct Scanner<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+    ghost in_bounds: { pos ≤ length bytes.now },
+}
+
+impl<'a> Scanner<'a> {
+    fn peek(&self) -> Option<u8>
+        ensures hit { elim result [ Some _ ↦ self.now.pos < length self.now.bytes.now | None ↦ ⊤ ] }
+    {
+        if self.pos < self.bytes.len() {
+            Some(self.bytes[self.pos])
+        } else {
+            None
+        }
+    }
+
+    fn err(&self, msg: &str) -> String {
+        let mut s = String::new();
+        s.push_str(msg);
+        s
+    }
+
+    /// One whole version: `major '.' minor '.' patch ['-prerelease'] ['+build']`,
+    /// and nothing after it.
+    fn version(&mut self) -> Result<Version, String> {
+        let major = self.number()?;
+        match self.peek() {
+            Some(b'.') => self.pos += 1,
+            _ => return Err(self.err("expected '.' after the major number")),
+        }
+        let minor = self.number()?;
+        match self.peek() {
+            Some(b'.') => self.pos += 1,
+            _ => return Err(self.err("expected '.' after the minor number")),
+        }
+        let patch = self.number()?;
+        let mut prerelease = None;
+        if self.peek() == Some(b'-') {
+            self.pos += 1;
+            prerelease = Some(self.dot_list()?);
+        }
+        let mut build = None;
+        if self.peek() == Some(b'+') {
+            self.pos += 1;
+            build = Some(self.dot_list()?);
+        }
+        if self.pos < self.bytes.len() {
+            return Err(self.err("trailing characters"));
+        }
+        Ok(Version { major, minor, patch, prerelease, build })
+    }
+
+    /// One numeric identifier: digits only, and no leading zeros unless the
+    /// identifier is the bare `0`.
+    ///
+    /// The scan and the accumulation are ONE loop, as in std's `parse_digits`:
+    /// the digit value `d` is computed while the byte `b` is still in scope and
+    /// bounded (`48 ≤ b ≤ 57`), which is what keeps `value * 10 + d` inside
+    /// 64 bits. A second loop re-reading the bytes would lose that bound.
+    fn number(&mut self) -> Result<u64, String> {
+        let start = self.pos;
+        let mut value = 0u64;
+        while let Some(b) = self.peek() {
+            if b >= b'0' && b <= b'9' {
+                self.pos += 1;
+                // A byte in `0'..=9'` minus `0'` is its digit value.
+                let d = (b as u64).wrapping_sub(b'0' as u64);
+                // Only a value this large can pass 64 bits with one more digit.
+                if value >= 1_844_674_407_370_955_161 && (value > 1_844_674_407_370_955_161 || d > 5) {
+                    return Err(self.err("number out of range"));
+                }
+                value = value * 10 + d;
+            } else {
+                break;
+            }
+        }
+        if self.pos == start {
+            return Err(self.err("expected a number"));
+        }
+        if self.bytes[start] == b'0' && self.pos > start + 1 {
+            return Err(self.err("a numeric identifier has leading zeros"));
+        }
+        Ok(value)
+    }
+
+    /// Dot-separated identifiers of `[0-9A-Za-z-]+` bytes — the shape of both
+    /// a prerelease and a build metadata.
+    fn dot_list(&mut self) -> Result<Vec<String>, String> {
+        let mut parts = Vec::new();
+        loop {
+            let start = self.pos;
+            let mut out = Vec::new();
+            while let Some(b) = self.peek() {
+                if ident_byte(b) {
+                    out.push(b);
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+            if self.pos == start {
+                return Err(self.err("empty identifier"));
+            }
+            match String::from_utf8(out) {
+                Ok(s) => parts.push(s),
+                Err(_) => return Err(self.err("invalid utf-8 in identifier")),
+            }
+            match self.peek() {
+                Some(b'.') => self.pos += 1,
+                _ => break,
+            }
+        }
+        Ok(parts)
+    }
+}
+
+/// A byte of a prerelease or build identifier: `[0-9A-Za-z-]`.
+fn ident_byte(b: u8) -> bool {
+    (b >= b'0' && b <= b'9') || (b >= b'a' && b <= b'z') || (b >= b'A' && b <= b'Z') || b == b'-'
+}

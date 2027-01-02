@@ -1,0 +1,19 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "unread-statistics"
+fault = "The commit that corrected it in Rattle Community (kawasaki345/rattle-community 5787bd63d1a5855b7536380c165729c4260fb57e). No item of a tracker is known."
+title = "A limit on memory that was not seen"
+anchor = "unread-statistics"
+part = "The checker, in its limit on memory"
+base = "A container can limit the memory of a program, and a file of statistics says how much of it can be given back. Where that file could not be read, the base left the limit out. So it could count on memory that it would not get."
+here = "Without the statistics, only the memory that is unused under the limit is counted."
+credit = "The correction and its test are by kawasaki345, in the repository kawasaki345/rattle-community."
+author = "kawasaki345"
+from = ["https://github.com/kawasaki345/rattle-community/commit/5787bd63d1a5855b7536380c165729c4260fb57e"]
+patch_ids = ["22e20c16de941cc6150c13ba85f11c2137c73c08"]
+changed = "The test stands in a file of its own, so that it stays when the correction is taken out. The note that the commit writes into the source and its pages stay outside."
+commit = "b9d32e7629a3fde3d3c0e8381f5e136c842b0e71"
+tests = "-p antt-meter --lib"
+fails = ["apart::a_group_still_limits_memory_without_readable_statistics"]

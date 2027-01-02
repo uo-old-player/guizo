@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/db/src/lib.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
 // Modified by the Guizo project: this note was added, and nothing else changed.
 
 // Copyright 2026 Open Rattle contributors
@@ -32,10 +32,12 @@
 //!   `sum`, `avg`, `min` and `max` in the SELECT list, HAVING and ORDER
 //!   BY), UPDATE and DELETE; anything else, and anything after the
 //!   statement, is an error;
-//! - SELECT may `[INNER] JOIN ... ON` further tables, each known by its
-//!   alias or its name; a column may be written `t.col`, a plain name that
-//!   two tables have is an error even when no row is read, and the joins are
-//!   bounded in work (`MAX_JOIN_WORK`), width and rows;
+//! - SELECT supports `[INNER] JOIN` and `LEFT [OUTER] JOIN`. If no right
+//!   row satisfies ON, a left join keeps the left row once with NULL in
+//!   every right column. WHERE then filters the result. A column may be
+//!   written `t.col` with the table's alias or name. A plain name that
+//!   two tables have is an error even when no row is read. Joins are
+//!   bounded in work (`MAX_JOIN_WORK`), width and rows.
 //! - values from the program go in only as `?` parameters, one for each,
 //!   and are data however they read;
 //! - typing is strict: a value that does not fit its column, a NULL in a

@@ -1,0 +1,41 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌-◌
+from RattleAssembly.Proofs.Lanes use lane-joined
+from RattleAssembly.Proofs.Running use begin, stored, within
+from RattleAssembly.State use size8
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.wide.crate.assembly as assembly
+from native.List use get_or
+from std.Path use refl
+
+pub copy32-asm-by_hand {𝓁} : assembly.copy32 {𝓁}
+unfolding stored
+copy32-asm-by_hand _ to from valid sizes = record {
+  result = tt;
+  left = (from.now, tt);
+  is_valid = (tt, ((omega, λ i fits. valid.1.0.1 i omega), tt));
+  is_allowed = refl;
+  is_only = λ _ _ _ same. (refl, λ i. (same i, tt));
+  computes = begin omega λ entry known.
+      within 1 0 omega (within 0 0 omega (refl, tt,
+          (λ i fits. grind_qf
+            (lane-joined size8 (i - 0) 32 λ k. get_or from.now (0 + k) 0, valid.1.0.1 i omega),
+          tt)));
+}
+
+pub copy64-asm-by_hand {𝓁} : assembly.copy64 {𝓁}
+unfolding stored
+copy64-asm-by_hand _ to from valid sizes = record {
+  result = tt;
+  left = (from.now, tt);
+  is_valid = (tt, ((omega, λ i fits. valid.1.0.1 i omega), tt));
+  is_allowed = refl;
+  is_only = λ _ _ _ same. (refl, λ i. (same i, tt));
+  computes = begin omega λ entry known.
+      within 1 0 omega (within 0 0 omega (refl, tt,
+          (λ i fits. grind_qf
+            (lane-joined size8 (i - 0) 64 λ k. get_or from.now (0 + k) 0, valid.1.0.1 i omega),
+          tt)));
+}

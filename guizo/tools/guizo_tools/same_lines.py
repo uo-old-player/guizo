@@ -5,8 +5,8 @@
 The program has a proof that it prints what `specs/Lib.antt` says. Nothing proves that a pattern means there what it
 means to others. So this gives the program and `grep` the same patterns and the same texts, byte by byte (LC_ALL=C), and
 compares what they print and their exit statuses. The patterns are of the kinds that both know: `\\d` is only the
-program's here, and `^`, `$` and `{2,5}` are only grep's. A comparison can miss a difference. It is here to find one,
-and not to show that there is none.
+program's here, and a `^` or `$` within a group is only grep's. A comparison can miss a difference. It is here to find
+one, and not to show that there is none.
 """
 
 from __future__ import annotations
@@ -37,14 +37,28 @@ WRITTEN = (
     (b"a\r", b"a\r\na\n"),  # A carriage return is a byte like others.
     (b"x", b"x\n" * 3),  # Lines that are the same are printed each time.
     (b"(a*)*b", b"a" * 2000 + b"\n" + b"a" * 2000 + b"b\n"),
+    (b"^a", b"ab\nba\n"),
+    (b"a$", b"ab\nba\nba"),
+    (b"^$", b"a\n\nb\n"),
+    (b"^", b"a\n\n"),
+    (b"$", b"a\n\n"),
+    (b"^(a|b)c$", b"ac\nbc\nabc\nacb\n"),
+    (b"a\\$", b"a\na$\n"),
+    (b"a{2}", b"a\nba\nbaab\n"),
+    (b"^a{2,3}$", b"a\naa\naaa\naaaa\n"),
+    (b"(ab){2,}c", b"abc\nababc\nabababc\n"),
+    (b"^([0-9]{1,3}\\.){3}[0-9]{1,3}$", b"192.0.2.1\n192.0.2\n1920.0.2.1\n"),
+    (b"x(a{0})y", b"xy\nxay\n"),
+    (b"^a{1000}$", b"a" * 999 + b"\n" + b"a" * 1000 + b"\n" + b"a" * 1001 + b"\n"),
 )
 # None of these is a pattern of the program, so it has to print nothing and end with 2.
-REFUSED = (b"a**", b"(a", b"a)", b"*", b"[]", b"[b-a]", b"a{2}", b"^a", b"a$", b"\\")
+REFUSED = (b"a**", b"(a", b"a)", b"*", b"[]", b"[b-a]", b"a{2,1}", b"a{", b"a{1001}", b"a{2}{3}", b"^a|b", b"(^a)", b"a$b",
+           b"\\")
 
 
 def pattern(draw: random.Random, depth: int = 3) -> bytes:
     """A drawn pattern, of the kinds that both programs know."""
-    kind = draw.randrange(10 if depth else 4)
+    kind = draw.randrange(11 if depth else 4)
     if kind < 2:
         return draw.choice((b"a", b"b"))
     if kind == 2:
@@ -55,7 +69,14 @@ def pattern(draw: random.Random, depth: int = 3) -> bytes:
         return b"".join(pattern(draw, depth - 1) for _ in range(draw.randint(1, 3)))
     if kind == 7:
         return b"(" + pattern(draw, depth - 1) + b"|" + pattern(draw, depth - 1) + b")"
-    return b"(" + pattern(draw, depth - 1) + b")" + draw.choice((b"*", b"+", b"?"))
+    if kind < 10:
+        return b"(" + pattern(draw, depth - 1) + b")" + draw.choice((b"*", b"+", b"?"))
+    return b"(" + pattern(draw, depth - 1) + b")" + draw.choice((b"{2}", b"{1,3}", b"{2,}", b"{0,1}"))
+
+
+def placed(draw: random.Random) -> bytes:
+    """A drawn pattern. Some have to match from the start of a line, or up to its end. No bar is outside of a group."""
+    return draw.choice((b"", b"", b"^")) + pattern(draw) + draw.choice((b"", b"", b"$"))
 
 
 def text(draw: random.Random) -> bytes:
@@ -70,7 +91,7 @@ def drawn(rounds: int, seed: int) -> Iterator[tuple[bytes, bytes]]:
     # Not for a secret: the seed makes a failure repeat.
     draw = random.Random(seed)
     for _ in range(rounds):
-        yield pattern(draw), text(draw)
+        yield placed(draw), text(draw)
 
 
 def questions(rounds: int, seed: int) -> Iterator[tuple[str, Iterable[tuple[bytes, bytes]]]]:

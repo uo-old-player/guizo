@@ -1,0 +1,12 @@
+#![targets("x86_64-linux")]
+
+mod dense;
+mod scatter;
+mod driver;
+const WIDTH: usize = 32;
+use decoder::decode_avx2 as decode;
+
+#[unconfined]
+fn main() -> u8 {
+    driver::main()
+}

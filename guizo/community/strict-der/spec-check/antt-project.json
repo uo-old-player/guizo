@@ -1,0 +1,9 @@
+{
+  "name": "strict_der_specs",
+  "mounts": {
+    "Rattle.strict_der.specs": ".",
+    "std": "../../rattle/antt/lib",
+    "native": "../../rattle/antt/lib/native"
+  },
+  "native-extensions": ["nat"]
+}

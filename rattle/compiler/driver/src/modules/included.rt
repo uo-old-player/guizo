@@ -1,34 +1,74 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-//! The files that a source includes. They are read with it, before any macro is expanded.
+//! The files that a source includes, by `include_str!` or `include_bytes!`. They are read with it,
+//! before any macro is expanded.
 
 use super::paths::{folder_of, within};
-use super::read_source;
+use super::read_text;
 use files::Files;
 use resolve::Surroundings;
-use syntax::TokenKind::{OpenBrace, OpenBracket, OpenParen};
-use syntax::{escapes, token_after};
+use syntax::TokenKind::{Bang, End, Identifier, OpenBrace, OpenBracket, OpenParen, SlashStar};
+use syntax::{escapes, first_token, token_after, trivia_len};
 
-/// `top` is the folder of the crate's root. A file that can't be read is left out, since only a call that
+/// `top` is what `top_of` gives. A file that can't be read is left out, since only a call that
 /// is expanded needs its file.
 pub(super) fn surroundings<F: Files>(files: &F, top: &str, path: &str, text: &str) -> Surroundings {
-    let (mut included, mut included_paths, mut rest) = (Vec::new(), Vec::new(), text);
-    while let Some((before, after)) = rest.split_once('!') {
-        if before.trim_end().ends_with("include_str")
+    let (mut included, mut included_paths) = (Vec::new(), Vec::new());
+    let (mut included_bytes, mut included_bytes_paths) = (Vec::new(), Vec::new());
+    if !text.contains("include_") {
+        return Surroundings {
+            path: String::from(path),
+            included,
+            included_paths,
+            included_bytes,
+            included_bytes_paths,
+        };
+    }
+    let (bytes, mut at) = (text.as_bytes(), 0usize);
+    let mut prev: Option<&str> = None;
+    while at < bytes.len() {
+        let start = at.saturating_add(trivia_len(&bytes[at..]));
+        if start >= bytes.len() {
+            break;
+        }
+        let (kind, len) = first_token(&bytes[start..]);
+        if matches!(kind, End | SlashStar) {
+            break;
+        }
+        let end = start.saturating_add(len.max(1));
+        if kind == Bang
+            && let Some(name) = prev
+            && let Some(after) = text.get(end..)
             && let Some(written) = literal_argument(after)
             && let Some(full) = within(top, folder_of(path), written.as_str())
-            && let Ok(source) = &read_source(files, full.as_str())
         {
-            included.push((written.clone(), String::from(source.as_str())));
-            included_paths.push(full.clone());
+            if name == "include_str" {
+                if let Ok(source) = &read_text(files, full.as_str()) {
+                    included.push((written.clone(), String::from(source.as_str())));
+                    included_paths.push(full.clone());
+                }
+            } else if name == "include_bytes"
+                && let Ok(found) = files.read(full.as_str())
+            {
+                included_bytes.push((written.clone(), found));
+                included_bytes_paths.push(full.clone());
+            }
         }
-        rest = after;
+        prev = if kind == Identifier {
+            text.get(start..end)
+                .filter(|it| matches!(*it, "include_str" | "include_bytes"))
+        } else {
+            None
+        };
+        at = end;
     }
     Surroundings {
         path: String::from(path),
         included,
         included_paths,
+        included_bytes,
+        included_bytes_paths,
     }
 }
 

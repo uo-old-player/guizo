@@ -169,11 +169,11 @@ class Rows(Folder):
         self.assertIn("it must have the texts", self.problems(LOOP, areas=[{"id": "words"}])[0])
         self.assertEqual(features.validate([], RAN, [], self.root)[2], ["the list is not a TOML table"])
 
-    def test_the_table_of_the_page_of_the_repository(self) -> None:
+    def test_the_list_of_the_page_of_the_repository(self) -> None:
         areas, rows, _ = features.validate({"schema": 1, "area": AREAS, "feature": [LOOP, JUMP, MOON]}, RAN, [PORT], self.root)
-        self.assertEqual(features.summary(areas, rows).splitlines()[2:], [
-            "| [**Words and `signs`**](../guizo/docs/FEATURES.md#words-and-signs) | Loops | Jumps | 1 of 2 |",
-            "| [**Reach**](../guizo/docs/FEATURES.md#reach) | Nothing yet | The moon | 0 of 1 |",
+        self.assertEqual(features.summary(areas, rows).splitlines(), [
+            "- [**Words and `signs`**](../guizo/docs/FEATURES.md#words-and-signs): 1 of 2 rows<br>**Works:** Loops<br>**Not there:** Jumps",
+            "- [**Reach**](../guizo/docs/FEATURES.md#reach): 0 of 1 rows<br>**Works:** Nothing yet<br>**Not there:** The moon",
         ])
 
     def test_the_page(self) -> None:
@@ -182,10 +182,10 @@ class Rows(Folder):
         self.assertIn("3 things that you may look for in a language. 1 work, 1 work in part, and 1 are not there yet.", page)
         self.assertEqual(re.findall(r"^\| \[([a-z-]+)\]\(", page, re.M), ["original-tests"], "only the runs that a row names")
         self.assertIn("Of the 1 that work, 1 came with Rattle, which Anthropic wrote, 0 were made here, and 0 came from other projects.", page)
-        self.assertEqual([it for it in page.splitlines() if it.startswith(("| a ", "| Jumps", "| The moon"))], [
-            r"| a \| b | works | [`//tests/loops:loops_test`](../../rattle/tests/loops/src/main.rt) | [Rattle](https://example.org/base) | |",
-            "| Jumps | partly | [JUMPS.md](../../guizo/docs/JUMPS.md) | Guizo | Short ones. |",
-            "| The moon | not yet | [issue 7](https://github.com/cfigueiroa/guizo/issues/7) | | |",
+        self.assertEqual([it for it in page.splitlines() if it.startswith(("- **a ", "- **Jumps", "- **The moon"))], [
+            "- **a | b**: works<br>**Shown by:** [`//tests/loops:loops_test`](../../rattle/tests/loops/src/main.rt)<br>**From:** [Rattle](https://example.org/base)",
+            "- **Jumps**: partly<br>**Shown by:** [JUMPS.md](../../guizo/docs/JUMPS.md)<br>**From:** Guizo<br>Short ones.",
+            f"- **The moon**: not yet<br>**Shown by:** [issue 7]({features.PLACE.issues}/7)",
         ])
 
 
@@ -221,6 +221,45 @@ class Runs(Folder):
     def test_a_record_that_lists_what_passed(self) -> None:
         self.kept |= {"stack-run-6.json": {"passed": ["json", "csv"]}, "stack-run-7.json": {"passed": ["json"]}}
         self.assertEqual(self.read()["stack"], features.Run("stack-run-7.json", "https://example.org/stack-run-7.json", frozenset({"json"})))
+
+    def test_the_linux_arm64_checker(self) -> None:
+        names = [
+            "build (linux)",
+            "tests (linux, elaborator)",
+            "tests (linux, incremental)",
+            "tests (linux, command-1)",
+            "tests (linux, command-2)",
+            "tests (linux, rest)",
+        ]
+        run = {"url": "https://example.org/arm64", "conclusion": "success", "workflowName": "antt-arm64"}
+        jobs = [{"name": name, "conclusion": "success", "labels": ["ubuntu-24.04-arm"]} for name in names]
+        self.kept["antt-arm64-run-6.json"] = {"run": run, "jobs": jobs}
+        self.assertEqual(self.read()["antt-arm64"].tests, set(names))
+
+        rest = jobs[-1]
+        for incomplete in (jobs[:-1], [*jobs[:-1], {**rest, "conclusion": "failure"}],
+                           [*jobs[:-1], {**rest, "labels": ["macos-latest"]}],
+                           [*jobs[:-1], {**rest, "labels": ["ubuntu-24.04"]}]):
+            with self.subTest(jobs=incomplete):
+                self.kept["antt-arm64-run-6.json"] = {"run": run, "jobs": incomplete}
+                with self.assertRaisesRegex(ValueError, r"missing a passing job: tests \(linux, rest\)"):
+                    self.read()
+
+        on_macos = [{**job, "name": job["name"].replace("linux", "macos"), "labels": ["macos-latest"]} for job in jobs]
+        self.kept["antt-arm64-run-6.json"] = {"run": run, "jobs": jobs + on_macos}
+        self.assertEqual(self.read()["antt-arm64"].tests, {job["name"] for job in jobs + on_macos})
+        for incomplete in (on_macos[:-1], [*on_macos[:-1], {**on_macos[-1], "conclusion": "cancelled"}],
+                           [*on_macos[:-1], {**on_macos[-1], "labels": ["ubuntu-24.04-arm"]}]):
+            with self.subTest(macos=incomplete):
+                self.kept["antt-arm64-run-6.json"] = {"run": run, "jobs": jobs + incomplete}
+                with self.assertRaisesRegex(ValueError, r"missing a passing job: tests \(macos, rest\)"):
+                    self.read()
+
+        for wrong_run in ({**run, "conclusion": "failure"}, {**run, "workflowName": "antt-suite"}):
+            with self.subTest(run=wrong_run):
+                self.kept["antt-arm64-run-6.json"] = {"run": wrong_run, "jobs": jobs}
+                with self.assertRaisesRegex(ValueError, "expected a successful antt-arm64 run"):
+                    self.read()
 
     def test_a_test_of_the_checker_failed(self) -> None:
         self.kept["antt-suite-run-3.json"]["suites"]["fork"]["failed"] = 1

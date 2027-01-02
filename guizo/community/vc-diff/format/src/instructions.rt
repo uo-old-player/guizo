@@ -1,0 +1,158 @@
+//! Reference semantics of a single target window.
+
+use crate::DecodeError;
+use crate::code::{Op, lookup};
+use crate::reader::{byte, number, piece};
+ghost { use Rattle.format.specs.Instructions as twin };
+
+#[derive(Drop)]
+struct Cache {
+    near: [usize; 4],
+    same: [usize; 768],
+    slot: usize,
+    ghost valid: { slot < 4 },
+}
+
+fn resolve(
+    mode: usize,
+    here: usize,
+    addresses: &mut &[u8],
+    cache: &mut Cache,
+) -> Result<usize, DecodeError>
+    ensures exact { (elim result [ Ok a ↦ Ok (a, addresses.new.now, cache.new) | Err e ↦ Err e ]) ≡ twin.resolve mode here addresses.old.now cache.old }
+    ensures earlier { (a : ℕ) → result ≡ Ok a → a < here }
+{
+    let address = if mode == 0 {
+        number(addresses)?
+    } else if mode == 1 {
+        let distance = number(addresses)?;
+        if distance > here {
+            return Err(DecodeError::InvalidAddress);
+        }
+        here - distance
+    } else if mode < 6 {
+        let base = cache.near[mode - 2];
+        let delta = number(addresses)?;
+        if base >= here || delta >= here - base {
+            return Err(DecodeError::InvalidAddress);
+        }
+        base + delta
+    } else if mode < 9 {
+        cache.same[(mode - 6) * 256 + byte(addresses)? as usize]
+    } else {
+        return Err(DecodeError::InvalidAddress);
+    };
+    if address >= here {
+        return Err(DecodeError::InvalidAddress);
+    }
+    cache.near[cache.slot] = address;
+    cache.slot = (cache.slot + 1) % 4;
+    cache.same[address % 768] = address;
+    Ok(address)
+}
+
+// Moving forward one byte at a time makes earlier writes visible to the same COPY.
+fn copy(
+    dictionary: &[u8],
+    out: &mut Vec<u8>,
+    address: usize,
+    size: usize,
+) -> Result<(), DecodeError>
+    requires { address < length dictionary.now + length out.old }
+    ensures exact { (elim result [ Ok _ ↦ Ok out.new | Err e ↦ Err e ]) ≡ twin.copy dictionary.now out.old address size }
+{
+    if address < dictionary.len() {
+        if size > dictionary.len() - address {
+            return Err(DecodeError::CrossSegmentCopy);
+        }
+        out.extend_from_slice(dictionary.split_at(address).1.split_at(size).0);
+    } else {
+        let distance = out.len() - (address - dictionary.len());
+        for _ in 0..size {
+            out.push(out[out.len() - distance]);
+        }
+    }
+    Ok(())
+}
+
+fn run(out: &mut Vec<u8>, size: usize, b: u8)
+    ensures exact { out.new ≡ twin.run size b out.old }
+{
+    for _ in 0..size {
+        out.push(b);
+    }
+}
+
+fn apply(
+    op: Op,
+    dictionary: &[u8],
+    target: usize,
+    data: &mut &[u8],
+    instructions: &mut &[u8],
+    addresses: &mut &[u8],
+    cache: &mut Cache,
+    out: &mut Vec<u8>,
+) -> Result<(), DecodeError>
+    ensures exact {
+        (elim result [
+          Ok _ ↦ Ok (twin.state data.new.now instructions.new.now addresses.new.now cache.new out.new)
+          | Err e ↦ Err e ])
+        ≡ twin.apply op dictionary.now target
+            (twin.state data.old.now instructions.old.now addresses.old.now cache.old out.old)
+    }
+    ensures left { length instructions.new.now ≤ length instructions.old.now }
+{
+    let fixed = match op {
+        Op::Nop => return Ok(()),
+        Op::Add(n) => n,
+        Op::Run => 0,
+        Op::Copy(n, _) => n,
+    };
+    let size = if fixed == 0 { number(instructions)? } else { fixed };
+    if out.len() > target || size > target - out.len() {
+        return Err(DecodeError::SizeMismatch);
+    }
+    match op {
+        Op::Nop => (),
+        Op::Add(_) => out.extend_from_slice(piece(data, size)?),
+        Op::Run => {
+            let b = byte(data)?;
+            run(out, size, b);
+        }
+        Op::Copy(_, mode) => {
+            let address = resolve(mode, dictionary.len() + out.len(), addresses, cache)?;
+            copy(dictionary, out, address, size)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn execute(
+    dictionary: &[u8],
+    target: usize,
+    mut data: &[u8],
+    mut instructions: &[u8],
+    mut addresses: &[u8],
+) -> Result<Vec<u8>, DecodeError>
+    ensures exact { result ≡ twin.execute dictionary.now target data.now instructions.now addresses.now }
+{
+    let mut cache = Cache { near: [0; 4], same: [0; 768], slot: 0 };
+    let mut out = Vec::new();
+    let mut left = instructions.len();
+    while left > 0 {
+        if instructions.len() == 0 {
+            break;
+        }
+        left -= 1;
+        let (first, second) = lookup(byte(&mut instructions)?);
+        apply(first, dictionary, target, &mut data, &mut instructions, &mut addresses, &mut cache, &mut out)?;
+        apply(second, dictionary, target, &mut data, &mut instructions, &mut addresses, &mut cache, &mut out)?;
+    }
+    if out.len() != target {
+        return Err(DecodeError::SizeMismatch);
+    }
+    if data.len() != 0 || addresses.len() != 0 {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    Ok(out)
+}

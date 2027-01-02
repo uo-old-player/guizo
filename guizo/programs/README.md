@@ -1,18 +1,18 @@
 # The project's own programs
 
-The code of this project is meant to be written in its own language. Its tools started in Python, because no compiler existed yet ([decision 0004](../docs/DECISIONS/0004-tools-in-python-for-now.md)). This folder holds the ones that have been ported since, each with a contract and a proof, and the first programs of the agent that the project is for. It also holds what other projects wrote and proved: a library and a program for SHA-256, two libraries that read and write bytes and JSON, and one for regular expressions.
+The code of this project is meant to be written in its own language. Its tools started in Python, because no compiler existed yet ([decision 0004](../docs/DECISIONS/0004-tools-in-python-for-now.md)). This folder holds the ones that have been ported since, each with a contract and a proof, and the first programs of the agent that the project is for. It also holds what other projects wrote and proved: a library and a program for SHA-256, two libraries that read and write bytes and JSON, one for regular expressions, and one for version numbers.
 
-| Program | What it does | What it is compared with |
-|---|---|---|
-| [`check_windows_paths`](check_windows_paths/src/main.rt) | Reads a list of paths and names each one that Windows cannot check out | [windows_paths.py](../tools/guizo_tools/windows_paths.py) |
-| [`print_sha256`](print_sha256/src/main.rt) | Prints the SHA-256 of what it reads, in hexadecimal | `hashlib`, which comes with Python |
-| [`report_host`](report_host/src/main.rt) | Prints one line of JSON about the machine: memory, processors, load, start and how many processes | [The crate sysinfo](report_host/original/src/main.rs) |
-| [`report_usage`](report_usage/src/main.rt) | Reads texts of `/proc/stat` and prints how busy the processors were from each one to the next | [The crate sysinfo](report_host/original/src/main.rs) |
-| [`read_to_agent`](read_to_agent/src/main.rt) and [`read_from_agent`](read_from_agent/src/main.rt) | Turn a stream of messages, in the format of Rust's `postcard`, into lines of JSON, and go on after a malformed one | [The crates postcard and serde_json](read_messages/original/src/main.rs) |
-| [`write_to_agent`](write_to_agent/src/main.rt) and [`write_from_agent`](write_from_agent/src/main.rt) | Turn lines of JSON into a stream of messages, and go on after a line that is none | [The same crates](read_messages/original/src/back.rs) |
-| [`run_with_limit`](run_with_limit/src/main.rt) | Runs a command with a time limit, and with `--alone` keeps out a second copy | [`timeout` and `flock`](../tools/guizo_tools/same_limits.py), which come with Linux |
-| [`keep_registry`](keep_registry/src/main.rt) | Keeps what a server knows of its machines in a file, with one line of JSON for each | [The crate serde_json](keep_registry/original/src/main.rs) |
-| [`print_matching_lines`](print_matching_lines/src/main.rt) | Prints each line that has a match for a pattern | [`grep -E`](../tools/guizo_tools/same_lines.py), which comes with Linux |
+<!-- A list, because a table of these cells is wider than a phone. Each item starts with: Program. -->
+
+- **[`check_windows_paths`](check_windows_paths/src/main.rt)**<br>Reads a list of paths and names each one that Windows cannot check out<br>**Compared with:** [windows_paths.py](../tools/guizo_tools/windows_paths.py)
+- **[`print_sha256`](print_sha256/src/main.rt)**<br>Prints the SHA-256 of what it reads, in hexadecimal<br>**Compared with:** `hashlib`, which comes with Python
+- **[`report_host`](report_host/src/main.rt)**<br>Prints one line of JSON about the machine: memory, processors, load, start and how many processes<br>**Compared with:** [The crate sysinfo](report_host/original/src/main.rs)
+- **[`report_usage`](report_usage/src/main.rt)**<br>Reads texts of `/proc/stat` and prints how busy the processors were from each one to the next<br>**Compared with:** [The crate sysinfo](report_host/original/src/main.rs)
+- **[`read_to_agent`](read_to_agent/src/main.rt) and [`read_from_agent`](read_from_agent/src/main.rt)**<br>Turn a stream of messages, in the format of Rust's `postcard`, into lines of JSON, and go on after a malformed one<br>**Compared with:** [The crates postcard and serde_json](read_messages/original/src/main.rs)
+- **[`write_to_agent`](write_to_agent/src/main.rt) and [`write_from_agent`](write_from_agent/src/main.rt)**<br>Turn lines of JSON into a stream of messages, and go on after a line that is none<br>**Compared with:** [The same crates](read_messages/original/src/back.rs)
+- **[`run_with_limit`](run_with_limit/src/main.rt)**<br>Runs a command with a time limit, and with `--alone` keeps out a second copy<br>**Compared with:** [`timeout` and `flock`](../tools/guizo_tools/same_limits.py), which come with Linux
+- **[`keep_registry`](keep_registry/src/main.rt)**<br>Keeps what a server knows of its machines in a file, with one line of JSON for each<br>**Compared with:** [The crate serde_json](keep_registry/original/src/main.rs)
+- **[`print_matching_lines`](print_matching_lines/src/main.rt)**<br>Prints each line that has a match for a pattern<br>**Compared with:** [`grep -E`](../tools/guizo_tools/same_lines.py), which comes with Linux
 
 ```console
 $ printf 'docs/aux.md\0src/main.rs\0' | check_windows_paths
@@ -38,7 +38,11 @@ The four programs for messages use the library [`messages`](messages/README.md).
 
 `keep_registry` uses the library [`machines`](machines/README.md). Its page has the file and how to read it with `jq`, what is proved, and what is left when the program is ended while it saves.
 
-`print_matching_lines` uses the library [`coilregex`](coilregex/README.md), which another project wrote and proved. [Its own page](print_matching_lines/README.md) says what is proved, how it was compared with `grep`, and what it can't do yet.
+`print_matching_lines` uses the library [`coilregex`](coilregex/README.md), which another project wrote and proved, and to which this one added counts, `^` and `$`. [Its own page](print_matching_lines/README.md) says what is proved, how it was compared with `grep`, and what it can't do yet.
+
+No program here uses the library [`versions`](versions/README.md) yet, which reads, writes and compares version numbers. Another project wrote and proved it too. Its page says what is proved.
+
+No program here uses the library [`tickets`](tickets/src/lib.rt) either. It hands out numbers that can be used once each, and the proof says that a key never gives the same one twice. [The page about staged values](../docs/STAGED_VALUES.md) explains it, and says what neither the types nor the proof give.
 
 The rest of this page is about the first two programs.
 

@@ -1,0 +1,13 @@
+A mistake: the counter does not go up, so every ticket has the same number.
+Refused with: `impl-Key-next` has goals that its tactic doesn't prove
+
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -54,7 +54,6 @@
+             return None;
+         }
+         let number = self.next;
+-        self.next += 1;
+         Some(Ticket { number })
+     }
+ }

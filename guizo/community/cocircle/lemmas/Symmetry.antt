@@ -1,0 +1,129 @@
+-- Keep the same rational point when changing the order or origin.
+
+from Rattle.cocircle.specs use InTriangle, OnSegment, SegmentsMeet
+from Rattle.cocircle.specs.Lemmas.Meeting use swapped
+from Rattle.cocircle.specs.Lemmas.Plane use moved
+from Rattle.cocircle.specs.Lemmas.Ring use casts, int-injective
+from Rattle.cocircle.specs.Lemmas.Triangles use turned
+from Rattle.cocircle.types use Point
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleIntegers.Integer use ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from std.Bool use Bool, true
+from std.Logic use ◌↔◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- Turn an equivalence below and the two function contracts into equality of the bits.
+pub same-answer : {P Q : Type 0} (x y : Bool)
+    → (x ≡ true ↔ P) → (y ≡ true ↔ Q) → (P ↔ Q) → x ≡ y
+same-answer x y first second iff =
+    let forward : x ≡ true → y ≡ true = λ h. second.1 (iff.0 (first.0 h)) in
+    let back : y ≡ true → x ≡ true = λ h. first.1 (iff.1 (second.0 h)) in
+    grind_qf only (forward, back)
+
+-- Reverse a segment by replacing the numerator s with m - s.
+backward : (m s a b : ℤ) → m *ℤ b +ℤ (m -ℤ s) *ℤ (a -ℤ b) ≡ m *ℤ a +ℤ s *ℤ (b -ℤ a)
+backward m s a b = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+reverse-point : (p a b : Point) → OnSegment p a b → OnSegment p b a
+reverse-point p a b (m, s, some, lo, hi, x, y) =
+    (m, m -ℤ s, some, omega only (integers, hi), omega only (integers, lo),
+      flip m s p.x a.x b.x x, flip m s p.y a.y b.y y)
+  where
+    flip : (m s n a b : ℤ) → m *ℤ (n -ℤ a) ≡ s *ℤ (b -ℤ a)
+        → m *ℤ (n -ℤ b) ≡ (m -ℤ s) *ℤ (a -ℤ b)
+    flip m s n a b h = omega only (integers, h, backward m s a b, split m n a, split m n b)
+      where
+        split : (m n a : ℤ) → m *ℤ (n -ℤ a) ≡ m *ℤ n -ℤ m *ℤ a
+        split m n a = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub segment-reverse : (p a b : Point) → OnSegment p a b ↔ OnSegment p b a
+segment-reverse p a b = (reverse-point p a b, reverse-point p b a)
+
+reverse-first : (a b c d : Point) → SegmentsMeet a b c d → SegmentsMeet b a c d
+reverse-first a b c d (m, s, t, some, lo, hi, low, high, x, y) =
+    (m, m -ℤ s, t, some, omega only (integers, hi), omega only (integers, lo), low, high,
+      backward m s a.x b.x ∙ x, backward m s a.y b.y ∙ y)
+
+pub meet-reverse : (a b c d : Point) → SegmentsMeet a b c d ↔ SegmentsMeet b a c d
+meet-reverse a b c d = (reverse-first a b c d, reverse-first b a c d)
+
+pub meet-swap : (a b c d : Point) → SegmentsMeet a b c d ↔ SegmentsMeet c d a b
+meet-swap a b c d = (swapped a b c d, swapped c d a b)
+
+pub triangle-cycle : (p a b c : Point) → InTriangle p a b c ↔ InTriangle p b c a
+triangle-cycle p a b c = (λ h. turned p c a b (turned p a b c h), turned p b c a)
+
+exchange : (p a b c : Point) → InTriangle p a b c → InTriangle p b a c
+exchange p a b c (u, v, w, hu, hv, hw, some, x, y) =
+    (v, u, w, hv, hu, hw, omega only (integers, some),
+      flip u v w p.x a.x b.x c.x x, flip u v w p.y a.y b.y c.y y)
+  where
+    flip : (u v w n a b c : ℤ)
+        → (u +ℤ v +ℤ w) *ℤ n ≡ u *ℤ a +ℤ v *ℤ b +ℤ w *ℤ c
+        → (v +ℤ u +ℤ w) *ℤ n ≡ v *ℤ b +ℤ u *ℤ a +ℤ w *ℤ c
+    flip u v w n a b c h =
+        let same : v +ℤ u +ℤ w ≡ u +ℤ v +ℤ w = omega only integers in
+        ap (λ i. i *ℤ n) same ∙ h ∙ reorder (u *ℤ a) (v *ℤ b) (w *ℤ c)
+      where
+        reorder : (i j k : ℤ) → i +ℤ j +ℤ k ≡ j +ℤ i +ℤ k
+        reorder i j k = omega integers
+
+pub triangle-swap : (p a b c : Point) → InTriangle p a b c ↔ InTriangle p b a c
+triangle-swap p a b c = (exchange p a b c, exchange p b a c)
+
+-- Translation leaves coordinate differences alone and adds the same offset to both sides of a mean.
+difference : (v a b : ℤ) → (a +ℤ v) -ℤ (b +ℤ v) ≡ a -ℤ b
+difference v a b = omega integers
+
+pub segment-moved : (v p a b : Point) →
+    OnSegment (moved v p) (moved v a) (moved v b) ↔ OnSegment p a b
+segment-moved v p a b = rw (difference v.x p.x a.x, difference v.x b.x a.x,
+    difference v.y p.y a.y, difference v.y b.y a.y) (λ h. h, λ h. h)
+
+cancel-offset : (i j k : ℤ) → (i +ℤ k ≡ j +ℤ k) ↔ (i ≡ j)
+cancel-offset i j k = (λ h. omega (integers, h), λ h. omega (integers, h))
+
+meet-coordinate : (v m s t a b c d : ℤ) →
+    (m *ℤ (a +ℤ v) +ℤ s *ℤ ((b +ℤ v) -ℤ (a +ℤ v))
+      ≡ m *ℤ (c +ℤ v) +ℤ t *ℤ ((d +ℤ v) -ℤ (c +ℤ v))) ↔
+    (m *ℤ a +ℤ s *ℤ (b -ℤ a) ≡ m *ℤ c +ℤ t *ℤ (d -ℤ c))
+meet-coordinate v m s t a b c d =
+    rw (shift v m s a b, shift v m t c d) (cancel-offset _ _ (m *ℤ v))
+  where
+    shift : (v m s a b : ℤ) → m *ℤ (a +ℤ v) +ℤ s *ℤ ((b +ℤ v) -ℤ (a +ℤ v))
+        ≡ m *ℤ a +ℤ s *ℤ (b -ℤ a) +ℤ m *ℤ v
+    shift v m s a b = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub meet-moved : (v a b c d : Point) →
+    SegmentsMeet (moved v a) (moved v b) (moved v c) (moved v d) ↔ SegmentsMeet a b c d
+meet-moved v a b c d =
+    (λ h. (h.0, h.1, h.2, h.3, h.4, h.5, h.6, h.7,
+        (meet-coordinate v.x h.0 h.1 h.2 a.x b.x c.x d.x).0 h.8,
+        (meet-coordinate v.y h.0 h.1 h.2 a.y b.y c.y d.y).0 h.9),
+      λ h. (h.0, h.1, h.2, h.3, h.4, h.5, h.6, h.7,
+        (meet-coordinate v.x h.0 h.1 h.2 a.x b.x c.x d.x).1 h.8,
+        (meet-coordinate v.y h.0 h.1 h.2 a.y b.y c.y d.y).1 h.9))
+
+mean-coordinate : (k u v w p a b c : ℤ) →
+    ((u +ℤ v +ℤ w) *ℤ (p +ℤ k) ≡ u *ℤ (a +ℤ k) +ℤ v *ℤ (b +ℤ k) +ℤ w *ℤ (c +ℤ k)) ↔
+    ((u +ℤ v +ℤ w) *ℤ p ≡ u *ℤ a +ℤ v *ℤ b +ℤ w *ℤ c)
+mean-coordinate k u v w p a b c =
+    rw (left (u +ℤ v +ℤ w) p k, right k u v w a b c) (cancel-offset _ _ ((u +ℤ v +ℤ w) *ℤ k))
+  where
+    left : (m p k : ℤ) → m *ℤ (p +ℤ k) ≡ m *ℤ p +ℤ m *ℤ k
+    left m p k = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+    right : (k u v w a b c : ℤ) → u *ℤ (a +ℤ k) +ℤ v *ℤ (b +ℤ k) +ℤ w *ℤ (c +ℤ k)
+        ≡ u *ℤ a +ℤ v *ℤ b +ℤ w *ℤ c +ℤ (u +ℤ v +ℤ w) *ℤ k
+    right k u v w a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub triangle-moved : (k p a b c : Point) →
+    InTriangle (moved k p) (moved k a) (moved k b) (moved k c) ↔ InTriangle p a b c
+triangle-moved k p a b c =
+    (λ h. (h.0, h.1, h.2, h.3, h.4, h.5, h.6,
+        (mean-coordinate k.x h.0 h.1 h.2 p.x a.x b.x c.x).0 h.7,
+        (mean-coordinate k.y h.0 h.1 h.2 p.y a.y b.y c.y).0 h.8),
+      λ h. (h.0, h.1, h.2, h.3, h.4, h.5, h.6,
+        (mean-coordinate k.x h.0 h.1 h.2 p.x a.x b.x c.x).1 h.7,
+        (mean-coordinate k.y h.0 h.1 h.2 p.y a.y b.y c.y).1 h.8))

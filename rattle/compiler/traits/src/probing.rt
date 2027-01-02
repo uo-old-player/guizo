@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see guizo/registry/policy/passed-over-traits.toml.
 
 //! Asking whether a bound could hold, without setting any unknown.
 //!
@@ -15,13 +16,14 @@ mod contests;
 ghost { from Rattle.traits.specs.Assumptions use HasAsked };
 ghost { from Rattle.traits.specs.Solving use Continues, IsReady };
 ghost { from Rattle.types.specs.Closure.Closed use IsClosed };
-ghost { from Rattle.types.specs.Known use IsItem, IsTrait };
+ghost { from Rattle.types.specs.Known use IsIn, IsItem, IsTrait };
 ghost { from Rattle.types.specs.Ranges use HasGoal, HasGoals };
 ghost { from Rattle.types.specs.Table use Has, HasAny };
 
 use crate::Progress;
-use crate::bounds::with_fresh_unknowns;
+use crate::bounds::{arguments_of, with_fresh_unknowns};
 use crate::built_in::Rule;
+use crate::impls::{candidate, header_for};
 use crate::proved::Solver;
 use crate::solver::{Asked, Budget};
 use base::{ItemId, SmallVec};
@@ -205,9 +207,99 @@ impl<'a> Solver<'a> {
         if progress == Progress::Failed {
             let loose = self.without_witnesses(inference, bound);
             progress = self.attempt_with(Pretense::AnyWitness, inference, loose);
+        } else if progress == Progress::Stuck && self.every_impl_fails(inference, trait_id, bound) {
+            progress = Progress::Failed;
         }
         inference.rewind(checkpoint);
         progress
+    }
+
+    /// Whether only impls could give the bound, and each has a bound of its own that can't hold. An
+    /// unknown argument of the trait keeps such an impl from fitting, so solving only gets stuck.
+    fn every_impl_fails(&self, inference: &mut Inference, trait_id: ItemId, bound: Ty) -> bool
+        requires ready { IsReady self.now inference.old }
+        requires has { Has inference.old.table bound }
+        requires is_trait { IsTrait self.now.items.now trait_id }
+        ensures { Continues self.now inference.old inference.new }
+    {
+        let self_ty = inference.child(bound, 0);
+        let head = inference.head(self_ty);
+        let asked = Asked {
+            trait_id,
+            self_ty,
+            whole: Some(bound),
+            at_once: None,
+        };
+        if matches!(head, Head::Error | Head::Unknown(_))
+            || inference.children(bound).len() < 2
+            || self.impls().rule(trait_id).is_some()
+            || self.may_assume(inference, trait_id, self_ty)
+            || self.is_overridden(inference, trait_id, self_ty)
+            || self.may_fit_unsized(inference, trait_id, self_ty, None)
+            || self.may_fit_missing_impl(inference, &asked)
+        {
+            return false;
+        }
+
+        let (for_head, blanket) = (
+            self.impls().for_head(trait_id, head),
+            self.impls().blanket(trait_id),
+        );
+        for &id in for_head.iter().chain(blanket) {
+            if let Some((item, header)) = candidate(self.items(), id, trait_id)
+                && !self.fails_impl_of(inference, item, header, bound)
+            {
+                return false;
+            }
+        }
+        let Some(fallback) = self.impls().fallback(trait_id) else {
+            return true;
+        };
+        match fallback.item(self.items()) {
+            Some(item) => match header_for(item, trait_id) {
+                Some(header) => self.fails_impl_of(inference, item, header, bound),
+                None => false,
+            },
+            None => false,
+        }
+    }
+
+    /// Whether this impl can't give the bound, whatever is inferred later.
+    fn fails_impl_of(
+        &self,
+        inference: &mut Inference,
+        item: &types::Item,
+        header: Ty,
+        bound: Ty,
+    ) -> bool
+        requires ready { IsReady self.now inference.old }
+        requires item { IsIn self.now.items.now item.now }
+        requires header { Has item.now.table header }
+        requires has { Has inference.old.table bound }
+        ensures { Continues self.now inference.old inference.new }
+    {
+        let checkpoint = inference.checkpoint();
+        let asked = SmallVec::from_slice(arguments_of(inference, bound));
+        let (arguments, mut goals) = (inference.fresh_arguments(item), Vec::new());
+        let mut fits = true;
+        for index in 0..asked.len() {
+            let Some(&written) = item.table().children_at(header).get(index) else {
+                break;
+            };
+            let declared = inference.instantiate(
+                item.table(),
+                written,
+                arguments.as_slice(),
+                &mut goals,
+            );
+            fits = fits && inference.unify(declared, asked.as_slice()[index]);
+        }
+        if fits {
+            inference.require_bounds(item, arguments.as_slice(), &mut goals);
+        }
+        let fails = !fits || self.any_fails(inference, &goals);
+        inference.rewind(checkpoint);
+        fails
     }
 
     fn bound_with_any(&self, inference: &mut Inference, trait_id: ItemId, self_ty: Ty) -> Ty

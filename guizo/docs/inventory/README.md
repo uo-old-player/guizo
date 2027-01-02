@@ -4,16 +4,16 @@ What Rattle really is at the commit the fork started from, `3237c1496bb7566637d2
 
 ## State
 
-| File | Topic | Written | Reviewed by a second reader |
-|---|---|---|---|
-| [01-language-surface.md](01-language-surface.md) | Surface language and front end | Yes | No |
-| [02-mir-logic-proofs.md](02-mir-logic-proofs.md) | MIR semantics, program logic and proofs | Yes | Yes, on 2026-12-20 |
-| [03-backend-bootstrap-tcb.md](03-backend-bootstrap-tcb.md) | Backends, bootstrap and trusted base | Yes | Yes, on 2026-12-21: 380 claims |
-| [04-library-runtime-os.md](04-library-runtime-os.md) | Standard library, runtime and system interface | Yes | Yes, on 2026-12-21: 351 claims |
-| [05-antt.md](05-antt.md) | AnTT, the proof assistant | Yes | Yes, on 2026-12-21: 456 claims |
-| [06-x86-model.md](06-x86-model.md) | The model of x86 and Linux | Yes | Yes, on 2026-12-21: 493 claims |
-| [07-build-test-tooling.md](07-build-test-tooling.md) | Build, tests, tools and dependencies | Yes | No |
-| [08-licensing-provenance.md](08-licensing-provenance.md) | Licences and provenance | Yes | Partly, on 2026-12-21: 31 claims |
+<!-- A list, because a table of these cells is wider than the page. Each item starts with: File. -->
+
+- **[01-language-surface.md](01-language-surface.md)**<br>**Topic:** Surface language and front end · **Written:** Yes · **Reviewed by a second reader:** No
+- **[02-mir-logic-proofs.md](02-mir-logic-proofs.md)**<br>**Topic:** MIR semantics, program logic and proofs<br>**Written:** Yes · **Reviewed by a second reader:** Yes, on 2026-12-20
+- **[03-backend-bootstrap-tcb.md](03-backend-bootstrap-tcb.md)**<br>**Topic:** Backends, bootstrap and trusted base<br>**Written:** Yes · **Reviewed by a second reader:** Yes, on 2026-12-21: 380 claims
+- **[04-library-runtime-os.md](04-library-runtime-os.md)**<br>**Topic:** Standard library, runtime and system interface<br>**Written:** Yes · **Reviewed by a second reader:** Yes, on 2026-12-21: 351 claims
+- **[05-antt.md](05-antt.md)**<br>**Topic:** AnTT, the proof assistant · **Written:** Yes · **Reviewed by a second reader:** Yes, on 2026-12-21: 456 claims
+- **[06-x86-model.md](06-x86-model.md)**<br>**Topic:** The model of x86 and Linux · **Written:** Yes · **Reviewed by a second reader:** Yes, on 2026-12-21: 493 claims
+- **[07-build-test-tooling.md](07-build-test-tooling.md)**<br>**Topic:** Build, tests, tools and dependencies<br>**Written:** Yes · **Reviewed by a second reader:** No
+- **[08-licensing-provenance.md](08-licensing-provenance.md)**<br>**Topic:** Licences and provenance · **Written:** Yes<br>**Reviewed by a second reader:** Partly, on 2026-12-21: 31 claims
 
 ## How to read a finding
 

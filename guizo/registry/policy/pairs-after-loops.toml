@@ -1,0 +1,16 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/compiler/backend/codegen/optimizing/passes/simplify/src/mates.rt"
+kind = "modified"
+reason = "Written here: two words that a loop writes are not copied to one vector register in each turn when only lines after the loop read them side by side. The step that checks the result, and its proof, are as in the base."
+
+[[divergence]]
+paths = [
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/tests/packs/BUILD.bazel",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/tests/packs/src/main.rt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/tests/packs/stdout",
+]
+kind = "modified"
+reason = "Written here: the test of the change of mates.rt, with two loops whose words are read after them and one whose words are read in it."

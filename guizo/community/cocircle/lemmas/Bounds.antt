@@ -1,0 +1,74 @@
+-- Bounds on the mathematical values, independent of the representation in src/digits.rt.
+-- Conservative triangle inequalities suffice. These are not claims of sharpness.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌-◌, ◌^◌, ◌≤◌
+from Rattle.cocircle.specs use Small, circle, cross, square_distance
+from Rattle.cocircle.types use Point
+from RattleIntegers.Integer use magnitude, negative, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from native.Nat use mul-le-mul
+from std.Path use refl, ◌≡◌
+
+abbrev pub Coordinate : ℤ → Type 0
+Coordinate n = (pos 0 -ℤ pos (2 ^ 63) ≤ℤ n) × (n ≤ℤ pos (2 ^ 63 - 1))
+
+abbrev pub Fits : Point → Type 0
+Fits a = Coordinate a.x × Coordinate a.y
+
+abbrev pub span : ℕ
+span = 2 ^ 64 - 1
+
+pub difference-bound : (a b : ℤ) → Coordinate a → Coordinate b → Small span (b -ℤ a)
+difference-bound a b ha hb = (omega (integers, ha, hb), omega (integers, ha, hb))
+
+size : (m : ℕ) (x : ℤ) → Small m x → magnitude x ≤ m
+size m x h = omega (integers, h)
+
+negative-size : (n : ℕ) → magnitude (negative n) ≡ n
+negative-size zero = refl
+negative-size (suc n) = refl
+
+product-size : (x y : ℤ) → magnitude (x *ℤ y) ≡ magnitude x * magnitude y
+product-size (pos m) (pos n) = refl
+product-size (pos m) (negsuc n) = negative-size (m * suc n)
+product-size (negsuc m) (pos n) = negative-size (suc m * n)
+product-size (negsuc m) (negsuc n) = refl
+
+product : (m : ℕ) (x y : ℤ) → Small m x → Small m y → Small (m * m) (x *ℤ y)
+product m x y hx hy =
+    let bound = mul-le-mul (size m x hx) (size m y hy) in
+    let same = product-size x y in
+    (omega only (integers, bound, same), omega only (integers, bound, same))
+
+abbrev pub pair-limit : ℕ
+pair-limit = 2 * span ^ 2
+
+pub cross-bound : (a b c : Point) → Fits a → Fits b → Fits c → Small pair-limit (cross a b c)
+cross-bound a b c ha hb hc =
+    let x = product span _ _ (difference-bound _ _ ha.0 hb.0) (difference-bound _ _ ha.1 hc.1) in
+    let y = product span _ _ (difference-bound _ _ ha.1 hb.1) (difference-bound _ _ ha.0 hc.0) in
+    subtract _ _ x y
+  where
+    subtract : (x y : ℤ) → Small (span * span) x → Small (span * span) y → Small pair-limit (x -ℤ y)
+    subtract x y hx hy = (omega (integers, hx, hy), omega (integers, hx, hy))
+
+pub distance-bound : (a b : Point) → Fits a → Fits b → Small pair-limit (square_distance a b)
+distance-bound a b ha hb =
+    let x = difference-bound _ _ ha.0 hb.0 in
+    let y = difference-bound _ _ ha.1 hb.1 in
+    add _ _ (product span _ _ x x) (product span _ _ y y)
+  where
+    add : (x y : ℤ) → Small (span * span) x → Small (span * span) y → Small pair-limit (x +ℤ y)
+    add x y hx hy = (omega (integers, hx, hy), omega (integers, hx, hy))
+
+pub circle-bound : (a b c d : Point) →
+    Fits a → Fits b → Fits c → Fits d → Small (12 * span ^ 4) (circle a b c d)
+circle-bound a b c d ha hb hc hd =
+    add _ _ _
+      (product pair-limit _ _ (distance-bound d a hd ha) (cross-bound d b c hd hb hc))
+      (product pair-limit _ _ (distance-bound d b hd hb) (cross-bound d c a hd hc ha))
+      (product pair-limit _ _ (distance-bound d c hd hc) (cross-bound d a b hd ha hb))
+  where
+    add : (x y z : ℤ) → Small (pair-limit ^ 2) x → Small (pair-limit ^ 2) y
+        → Small (pair-limit ^ 2) z → Small (12 * span ^ 4) (x +ℤ y +ℤ z)
+    add x y z hx hy hz = (omega (integers, hx, hy, hz), omega (integers, hx, hy, hz))

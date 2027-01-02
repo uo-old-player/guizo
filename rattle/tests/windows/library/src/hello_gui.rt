@@ -1,0 +1,41 @@
+// Copyright 2026 Qubitpage
+// SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: with "--auto" a second thread presses OK.
+
+//! A message box: the smallest Windows program with a user interface. With "--auto" it closes by itself, and prints the
+//! number of the button.
+
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+use std::thread;
+use std::time::Duration;
+use windows::gui::{Api, WM_COMMAND};
+use windows::{Library, wide};
+
+/// Finds the message box by its title and presses OK, as a user would. A box that has only that button may give it the
+/// number of "Cancel", and answers to nothing before it is on the screen, so this goes on until the program ends.
+fn press() {
+    let user = Library::load("user32.dll").expect("user32.dll");
+    let title = wide("Rattle");
+    for turn in 0..600 {
+        let found = unsafe { user.get("FindWindowW").call(&[0, title.as_ptr() as usize]) };
+        if found != 0 {
+            let button = if turn % 40 < 20 { 1 } else { 2 };
+            unsafe { user.get("PostMessageW").call(&[found, WM_COMMAND as usize, button, 0]) };
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn main() {
+    let auto = std::env::args().any(|a| a == "--auto");
+    if auto {
+        thread::spawn(press);
+    }
+    let api = Api::new();
+    let button = api.message_box("Rattle", "Hello from a Rattle program on Windows.");
+    if auto {
+        println!("button {}", button);
+    }
+}

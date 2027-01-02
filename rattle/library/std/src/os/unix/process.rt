@@ -1,7 +1,12 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see guizo/registry/policy/unix-commands.toml.
 
 //! What Unix adds to `std::process`.
+
+mod command;
+
+pub use command::*;
 
 use crate::process::ExitStatus;
 

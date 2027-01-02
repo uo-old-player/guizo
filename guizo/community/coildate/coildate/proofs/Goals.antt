@@ -1,0 +1,74 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Goals {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ◌+◌, ◌-◌, ◌<◌
+from Rattle.coildate.crate.needs use
+    date-impl-Date-from_number-prove-2-goal, date-impl-Date-from_number-prove-goal,
+    date-impl-Date-number-overflow_add-result-2-goal,
+    date-impl-Date-number-overflow_add-result-goal, date-impl-Date-number-returns-clause-range-goal,
+    date-impl-Date-weekday-overflow_add-result-goal, date-years-returns-goal
+from Rattle.coildate.crate.proofs.CalendarLaws use
+    Has, has-lower, has-same, in-year, landed, years-closed, years-few
+from Rattle.coildate.specs.Calendar use month_length, months, number, years
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌
+
+pub date-years-returns : date-years-returns-goal {𝓁}
+date-years-returns known = omega only (years-closed known.args.year)
+
+pub date-impl-Date-number-overflow_add-result : date-impl-Date-number-overflow_add-result-goal {𝓁}
+date-impl-Date-number-overflow_add-result known = omega only (known.years.ensures.value,
+    known.months.ensures.few,
+    years-few known.args.self.year (omega only known.ranges.self-invariant.valid.0))
+
+pub date-impl-Date-number-overflow_add-result-2 :
+    date-impl-Date-number-overflow_add-result-2-goal {𝓁}
+date-impl-Date-number-overflow_add-result-2 known = omega only (known.years.ensures.value,
+    known.months.ensures.few, known.ranges.self-day,
+    years-few known.args.self.year (omega only known.ranges.self-invariant.valid.0))
+
+pub date-impl-Date-number-returns-clause-range : date-impl-Date-number-returns-clause-range-goal {𝓁}
+date-impl-Date-number-returns-clause-range known =
+    let self = known.args.self in
+    let valid = known.ranges.self-invariant.valid in
+    let sum : number self.year self.month self.day
+        ≡ years self.year + months self.year (self.month - 1) + (self.day - 1) =
+      refl in
+    omega only (known.years.ensures.value, known.months.ensures.value, sum,
+      in-year self.year self.month self.day valid, years-few (suc self.year) (omega only valid.0))
+
+pub date-impl-Date-weekday-overflow_add-result : date-impl-Date-weekday-overflow_add-result-goal {𝓁}
+date-impl-Date-weekday-overflow_add-result known =
+    let self = known.args.self in
+    let valid = known.ranges.self-invariant.valid in
+    omega only (known.number.ensures.value, in-year self.year self.month self.day valid,
+      years-few (suc self.year) (omega only valid.0))
+
+pub date-impl-Date-from_number-prove : date-impl-Date-from_number-prove-goal {𝓁}
+date-impl-Date-from_number-prove known =
+    let n = known.args.number in
+    let high = known.year.result in
+    let small = known.if-number-ge3652425.is in
+    elim known.if-years-number.branch [
+      | inl way ↦
+          has-lower n high known.if-years-number.year small known.year.is
+            (grind only (way.if-years-number.is, known.years.ensures.value))
+            (grind only (way.year-is, way.year-2.is))
+      | inr way ↦
+          has-same n high known.if-years-number.year small known.year.is
+            (grind only (way.if-years-number.is, known.years.ensures.value)) way.year-is
+    ]
+
+pub date-impl-Date-from_number-prove-2 : date-impl-Date-from_number-prove-2-goal {𝓁}
+date-impl-Date-from_number-prove-2 known =
+    let y = known.year-2.result in
+    let m = known.loop-month.month in
+    let left = known.loop-month.left in
+    let has : Has known.args.number y = grind only (known.prove, known.year-2.is) in
+    let start : known.left.result ≡ known.args.number - years y =
+      grind only (known.left.is, known.years-2.ensures.value, known.year-2.is) in
+    let fits : m < 12 → left < month_length y m = elim known.not-then-month-lt12.branch [
+      | inl way ↦ λ early. absurd (omega only (way.if-month-lt12.is, early))
+      | inr way ↦ λ _. grind only (way.if-left-month_length.is, way.month_length.ensures.value)
+    ] in
+    landed known.args.number y m left known.left.result has start known.loop-month.invariant.0
+      known.loop-month.invariant.1 known.loop-month.invariant.2 fits

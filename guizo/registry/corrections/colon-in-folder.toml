@@ -1,0 +1,19 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "colon-in-folder"
+fault = "The commit that corrected it in rattlelang (rattlelang/rattle 90102af62c7e3b63f73442c5cbbb68b040bf1138)."
+title = "A colon in the name of a folder"
+anchor = "colon-in-folder"
+part = "The command line"
+base = "`antt info` takes a file, or a file with a line and a column behind colons. A colon in the name of a folder was read as such, and the command was refused."
+here = "Only a colon in the name of the file itself begins a position."
+credit = "The correction and its tests are by Rishi Jindal, of the fork rattlelang/rattle."
+author = "Rishi Jindal"
+from = ["https://github.com/rattlelang/rattle/commit/90102af62c7e3b63f73442c5cbbb68b040bf1138"]
+patch_ids = ["b6bf57da10ce3f7e655b7c4282978a8cd50038dd"]
+commit = "2c808f8445d8011b97fcd29ccfa83792ecce1ef9"
+taken_out_by = "guizo/registry/corrections/out/colon-in-folder.patch"
+tests = "-p antt --test cli_info_fillings a_colon_in_a_directory"
+fails = ["a_colon_in_a_directory_is_part_of_the_path"]

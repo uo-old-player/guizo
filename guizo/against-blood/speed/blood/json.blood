@@ -1,0 +1,163 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Reads a JSON file into a tree with a parser written here, and writes the tree back.
+namespace speed.json
+
+priv enum Value {
+    Null,
+    Bool { b: bool },
+    Number { n: i64 },
+    Text { s: Vec<u8> },
+    List { items: Vec<Value> },
+    Object { fields: Vec<Field> },
+}
+priv struct Field { key: Vec<u8>, value: Value }
+
+priv fn space(d: [u8], mut at: u64) {
+    while at < d.len && d[at] <= 32 { at += 1 }
+}
+
+priv fn text(d: [u8], mut at: u64) -> Vec<u8> {
+    at += 1
+    let out: Vec<u8> = []
+    while true {
+        let start = at
+        while d[at] != '"' && d[at] != '\\' { at += 1 }
+        out.push_bytes(d[start..at])
+        let c = d[at]
+        at += 1
+        if c == '"' { return out }
+        let e = d[at]
+        at += 1
+        out.push(if e == 'n' { 10 } else if e == 't' { 9 } else { e })
+    }
+    out
+}
+
+priv fn number(d: [u8], mut at: u64) -> i64 {
+    let minus = d[at] == '-'
+    if minus { at += 1 }
+    let n: i64 = 0
+    while at < d.len && d[at] >= 48 && d[at] <= 57 {
+        n = n * 10 + (d[at] - 48).to_i64()
+        at += 1
+    }
+    if minus { -n } else { n }
+}
+
+priv fn value(d: [u8], mut at: u64) -> Value {
+    space(d, mut at)
+    let c = d[at]
+    if c == '{' {
+        at += 1
+        let fields: Vec<Field> = []
+        space(d, mut at)
+        if d[at] == '}' {
+            at += 1
+            return Value.Object { fields }
+        }
+        while true {
+            space(d, mut at)
+            let key = text(d, mut at)
+            space(d, mut at)
+            at += 1
+            let item = value(d, mut at)
+            fields.push(Field { key, value: item })
+            space(d, mut at)
+            at += 1
+            if d[at - 1] == '}' { return Value.Object { fields } }
+        }
+    }
+    if c == '[' {
+        at += 1
+        let items: Vec<Value> = []
+        space(d, mut at)
+        if d[at] == ']' {
+            at += 1
+            return Value.List { items }
+        }
+        while true {
+            items.push(value(d, mut at))
+            space(d, mut at)
+            at += 1
+            if d[at - 1] == ']' { return Value.List { items } }
+        }
+    }
+    if c == '"' { return Value.Text { s: text(d, mut at) } }
+    if c == 't' { at += 4; return Value.Bool { b: true } }
+    if c == 'f' { at += 5; return Value.Bool { b: false } }
+    if c == 'n' { at += 4; return Value.Null }
+    Value.Number { n: number(d, mut at) }
+}
+
+priv fn write_text(s: [u8], mut out: Vec<u8>) {
+    out.push('"')
+    for i in 0..s.len {
+        let c = s[i]
+        if c == '"' || c == '\\' {
+            out.push('\\')
+            out.push(c)
+        } else if c == 10 {
+            out.push('\\')
+            out.push('n')
+        } else if c == 9 {
+            out.push('\\')
+            out.push('t')
+        } else {
+            out.push(c)
+        }
+    }
+    out.push('"')
+}
+
+priv fn write_number(n: i64, mut out: Vec<u8>) {
+    let digits: [u8; 20] = [0; 20]
+    let at: u64 = 20
+    let rest: u64 = if n < 0 { (-n).to_u64() } else { n.to_u64() }
+    while true {
+        at -= 1
+        digits[at] = 48 + (rest % 10).to_u8()
+        rest = rest / 10
+        if rest == 0 { break }
+    }
+    if n < 0 { out.push('-') }
+    out.push_bytes(digits[at..20])
+}
+
+priv fn write(v: Value, mut out: Vec<u8>) {
+    match v {
+        .Null => out.push_bytes(b"null"),
+        .Bool { b } => if b { out.push_bytes(b"true") } else { out.push_bytes(b"false") },
+        .Number { n } => write_number(n, mut out),
+        .Text { s } => write_text(s, mut out),
+        .List { items } => {
+            out.push('[')
+            for i in 0..items.len() {
+                if i > 0 { out.push(',') }
+                write(items[i], mut out)
+            }
+            out.push(']')
+        },
+        .Object { fields } => {
+            out.push('{')
+            for i in 0..fields.len() {
+                if i > 0 { out.push(',') }
+                write_text(fields[i].key, mut out)
+                out.push(':')
+                write(fields[i].value, mut out)
+            }
+            out.push('}')
+        },
+    }
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let text: Vec<u8> = std.sys.Fs.read(args[0])?
+    let at: u64 = 0
+    let tree = value(text, mut at)
+    let out: Vec<u8> = []
+    write(tree, mut out)
+    std.sys.Stdio.write_out(out)?
+}

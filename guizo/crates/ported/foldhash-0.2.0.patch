@@ -1,0 +1,18 @@
+foldhash 0.2.0, Zlib, https://github.com/orlp/foldhash
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/seed.rs
++++ b/src/seed.rs
+@@ -146,10 +146,10 @@
+         // no dependencies.
+         let mut seed = 0;
+         let stack_ptr = &seed as *const _;
+-        let func_ptr = generate_global_seed;
++        let func_ptr: fn() -> SharedSeed = generate_global_seed;
+         let static_ptr = &GLOBAL_SEED_STORAGE as *const _;
+         seed = mix(seed, stack_ptr as usize as u64);
+-        seed = mix(seed, func_ptr as usize as u64);
++        seed = mix(seed, unsafe { core::mem::transmute::<fn() -> SharedSeed, usize>(func_ptr) } as u64);
+         seed = mix(seed, static_ptr as usize as u64);
+ 
+         // If we have the standard library available, augment entropy with the

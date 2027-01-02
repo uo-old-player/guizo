@@ -1,0 +1,8 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+use larger::max;
+
+fn main() {
+    max(larger_again::min(1, 4), larger_again::max(2, 3));
+}

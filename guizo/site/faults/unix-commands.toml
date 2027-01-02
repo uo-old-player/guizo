@@ -1,0 +1,18 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "`std::os::unix::process::CommandExt` was missing. It has `arg0`, `process_group`, `uid`, `gid` and `exec`, and its test prints what the `std` of Rust prints. No proof covers it."
+files = [
+  "rattle/compiler/backend/runtime/src/unproved_calls.rt",
+  "rattle/library/std/src/os/unix/process.rt",
+  "rattle/library/std/src/os/unix/process/command.rt",
+  "rattle/library/std/src/os/unix/process/command.windows.rt",
+  "rattle/library/std/src/os/unproved.rt",
+  "rattle/library/std/src/process/command.rt",
+  "rattle/library/std/src/process/spawn.rt",
+  "rattle/library/std/tests/system/unix_commands/BUILD.bazel",
+  "rattle/library/std/tests/system/unix_commands/expected.txt",
+  "rattle/library/std/tests/system/unix_commands/src/main.rs",
+  "rattle/library/third_party/rust/std/src/process.rt",
+]

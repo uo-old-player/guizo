@@ -1,0 +1,14 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "`Peekable` has `next_if_map` and `next_if_map_mut`, and `Duration` has `from_nanos_u128`. By zimkk."
+files = [
+  "rattle/library/core/tests/seconds/src/lib.rt",
+  "rattle/library/std/tests/iterators/src/main.rt",
+  "rattle/library/third_party/rust/core/specs/Traits/Iterator.antt",
+  "rattle/library/third_party/rust/core/src/iter/order.rt",
+  "rattle/library/third_party/rust/core/src/time.rt",
+  "rattle/tests/library/iterators/methods.rt",
+  "rattle/tests/library/iterators/methods.stdout",
+]

@@ -1,0 +1,141 @@
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: Apache-2.0
++// Modified by the Guizo project: the IPC reader checks counts, batch offsets, boolean bits and UTF-8 offsets from the file before using them.
+ 
+ //! `rattle-arrow`: Apache Arrow 64-byte-aligned columnar arrays (`Int64`, `Float64`, `Utf8`,
+ //! `Boolean`), LSB validity null bitmaps, `RecordBatch`, `ARROW1` IPC container writer/reader,
+@@ -683,7 +684,8 @@
+     }
+     let mut fpos = flen_pos - (footer_len as usize);
+     let field_cnt = read_u32_le(raw, &mut fpos)? as usize;
+-    let mut fields = Vec::with_capacity(field_cnt);
++    // A field takes at least four bytes of the file.
++    let mut fields = Vec::with_capacity(field_cnt.min(raw.len() / 4));
+     for _ in 0..field_cnt {
+         if fpos + 2 > flen_pos {
+             return Err(ArrowError::UnexpectedEof);
+@@ -707,13 +709,18 @@
+     }
+     let schema = ArrowSchema::new(fields);
+     let batch_cnt = read_u32_le(raw, &mut fpos)? as usize;
+-    let mut offsets = Vec::with_capacity(batch_cnt);
++    let mut offsets = Vec::with_capacity(batch_cnt.min(raw.len() / 8));
+     for _ in 0..batch_cnt {
+         offsets.push(read_u64_le(raw, &mut fpos)? as usize);
+     }
+ 
+-    let mut batches = Vec::with_capacity(batch_cnt);
++    let mut batches = Vec::with_capacity(offsets.len());
++    let mut batch_end = 0usize;
+     for start_off in offsets {
++        // Batches come in order and do not share bytes, so a small file cannot repeat one.
++        if start_off < batch_end || start_off > raw.len() {
++            return Err(ArrowError::MalformedIpcContainer);
++        }
+         let mut bpos = start_off;
+         let cont = read_u32_le(raw, &mut bpos)?;
+         if cont != ARROW_IPC_CONTINUATION {
+@@ -770,6 +777,13 @@
+                     }
+                     let dbytes = read_len_and_padded(raw, &mut bpos)?;
+                     let _ = core::str::from_utf8(dbytes).map_err(|_| ArrowError::InvalidUtf8)?;
++                    let mut last = 0i32;
++                    for &o in &offs {
++                        if o < last || o as usize > dbytes.len() {
++                            return Err(ArrowError::MalformedIpcContainer);
++                        }
++                        last = o;
++                    }
+                     cols.push(ArrowArray::Utf8 {
+                         validity,
+                         offsets: offs,
+@@ -780,6 +794,9 @@
+                     let vbytes = read_len_and_padded(raw, &mut bpos)?;
+                     let validity = ValidityBitmap::from_raw_bytes(vbytes, num_rows)?;
+                     let bbytes = read_len_and_padded(raw, &mut bpos)?;
++                    if bbytes.len() < num_rows.div_ceil(8) {
++                        return Err(ArrowError::MalformedIpcContainer);
++                    }
+                     cols.push(ArrowArray::Boolean {
+                         validity,
+                         bits: bbytes.to_vec(),
+@@ -789,6 +806,7 @@
+             }
+         }
+         batches.push(RecordBatch::try_new(schema.clone(), cols)?);
++        batch_end = bpos;
+     }
+ 
+     Ok((schema, batches))
+@@ -836,4 +854,69 @@
+         assert_eq!(dec_schema, schema);
+         assert_eq!(dec_batches, vec![batch]);
+     }
++
++    // Header, body, footer, footer length and the closing magic.
++    fn file_of(body: &[u8], footer: &[u8]) -> Vec<u8> {
++        let mut out = Vec::from(&ARROW_MAGIC[..]);
++        out.extend_from_slice(&[0, 0]);
++        out.extend_from_slice(body);
++        out.extend_from_slice(footer);
++        out.extend_from_slice(&(footer.len() as i32).to_le_bytes());
++        out.extend_from_slice(&ARROW_MAGIC);
++        out
++    }
++
++    fn one_column_file(data_type: ArrowDataType, column: ArrowArray) -> Vec<u8> {
++        let schema = ArrowSchema::new(vec![ArrowField::new("c", data_type, false)]);
++        let batch = RecordBatch::try_new(schema.clone(), vec![column]).unwrap();
++        write_arrow_ipc_file(&schema, &[batch]).unwrap()
++    }
++
++    #[test]
++    fn a_huge_field_count_is_an_error() {
++        let file = file_of(&[], &[0xFF, 0xFF, 0xFF, 0xFF]);
++        assert!(read_arrow_ipc_file(&file).is_err());
++    }
++
++    #[test]
++    fn a_huge_batch_count_is_an_error() {
++        let file = file_of(&[], &[0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]);
++        assert!(read_arrow_ipc_file(&file).is_err());
++    }
++
++    #[test]
++    fn a_batch_offset_past_the_end_is_an_error() {
++        let mut footer = vec![0, 0, 0, 0, 1, 0, 0, 0];
++        footer.extend_from_slice(&u64::MAX.to_le_bytes());
++        assert!(read_arrow_ipc_file(&file_of(&[], &footer)).is_err());
++    }
++
++    #[test]
++    fn a_batch_listed_twice_is_an_error() {
++        // One empty batch with no columns at offset 8, listed two times.
++        let mut body = Vec::from(&ARROW_IPC_CONTINUATION.to_le_bytes()[..]);
++        body.extend_from_slice(&[0u8; 12]);
++        let mut footer = vec![0, 0, 0, 0, 2, 0, 0, 0];
++        footer.extend_from_slice(&8u64.to_le_bytes());
++        footer.extend_from_slice(&8u64.to_le_bytes());
++        assert!(read_arrow_ipc_file(&file_of(&body, &footer)).is_err());
++    }
++
++    #[test]
++    fn boolean_column_shorter_than_its_rows_is_an_error() {
++        let mut file = one_column_file(ArrowDataType::Boolean, ArrowArray::from_bools(&[true]));
++        // The batch starts at 64: its validity is at 128, then the length of the bits at 192.
++        assert_eq!(file[192], 1);
++        file[192] = 0;
++        assert!(read_arrow_ipc_file(&file).is_err());
++    }
++
++    #[test]
++    fn utf8_offsets_outside_the_data_are_an_error() {
++        let mut file = one_column_file(ArrowDataType::Utf8, ArrowArray::from_utf8(&["ab"]));
++        // The offsets 0 and 2 are at 256.
++        assert_eq!(file[260], 2);
++        file[260] = 9;
++        assert!(read_arrow_ipc_file(&file).is_err());
++    }
+ }

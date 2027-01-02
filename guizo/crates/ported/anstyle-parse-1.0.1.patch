@@ -1,0 +1,16 @@
+anstyle-parse 1.0.1, MIT OR Apache-2.0, https://github.com/rust-cli/anstyle.git
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -182,8 +182,8 @@
+ 
+         unsafe {
+             let num_params = self.osc_num_params;
+-            let params = &slices[..num_params] as *const [MaybeUninit<&[u8]>] as *const [&[u8]];
+-            performer.osc_dispatch(&*params, byte == 0x07);
++            let params = unsafe { core::slice::from_raw_parts(slices.as_ptr().cast::<&[u8]>(), num_params) };
++            performer.osc_dispatch(params, byte == 0x07);
+         }
+     }
+ 

@@ -2,14 +2,14 @@
 
 Guizo is a fork of [Rattle](../README.md). Read this page before changing anything, then the page that matches your task.
 
-| To do | Read |
-|---|---|
-| Understand what the project is and what it may never do | [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md) |
-| See what exists, what was measured and what is blocked | [docs/STATUS.md](docs/STATUS.md) |
-| Continue the work of the last session | [docs/SESSION_HANDOFF.md](docs/SESSION_HANDOFF.md) |
-| Write Rattle or AnTT | The two skills named in [the root instructions](../AGENTS.md) |
-| Change an upstream file | [docs/DIVERGENCES.md](docs/DIVERGENCES.md) |
-| Take code from another project | [docs/PORTING_POLICY.md](docs/PORTING_POLICY.md) and [docs/LICENSE_POLICY.md](docs/LICENSE_POLICY.md) |
+<!-- A list, because a table of these cells is wider than a phone. Each item starts with: To do. -->
+
+- **Understand what the project is and what it may never do**<br>[docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md)
+- **See what exists, what was measured and what is blocked**<br>[docs/STATUS.md](docs/STATUS.md)
+- **Continue the work of the last session**<br>[docs/SESSION_HANDOFF.md](docs/SESSION_HANDOFF.md)
+- **Write Rattle or AnTT**<br>The two skills named in [the root instructions](../AGENTS.md)
+- **Change an upstream file**<br>[docs/DIVERGENCES.md](docs/DIVERGENCES.md)
+- **Take code from another project**<br>[docs/PORTING_POLICY.md](docs/PORTING_POLICY.md) and [docs/LICENSE_POLICY.md](docs/LICENSE_POLICY.md)
 
 ## Rules
 
@@ -31,4 +31,4 @@ Commit first: some of the checks read the commits. The command runs every check,
 
 A page that repeats a number, a table or a picture of a registry or a record is written by `python3 guizo/tools/run.py refresh`. Run it after you change one of those, and commit what it wrote: `docs-check` fails when a page is behind.
 
-Building AnTT takes about 15 minutes and 9 GiB according to upstream, and the compiler takes hours. Continuous integration builds AnTT for you (`antt-build`), so prefer to download its artifact over building on a small machine.
+Building AnTT takes about 15 minutes and 9 GiB according to upstream, and building the compiler from source takes hours. The installer in [the toolchain page](toolchain/README.md) gives a built one, and `guizo bazel CHECKOUT` puts it in a checkout at `rattle/build/rattle`. Continuous integration builds AnTT for you (`antt-build`), so prefer to download its artifact over building on a small machine.

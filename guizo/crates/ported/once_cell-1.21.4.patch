@@ -1,0 +1,35 @@
+once_cell 1.21.4, MIT OR Apache-2.0, https://github.com/matklad/once_cell
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+diff --git a/src/lib.rs b/src/lib.rs
+index 0ccab15..1ae54da 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -452,13 +452,6 @@ pub mod unsync {
+                 None => OnceCell::new(),
+             }
+         }
+-
+-        fn clone_from(&mut self, source: &Self) {
+-            match (self.get_mut(), source.get()) {
+-                (Some(this), Some(source)) => this.clone_from(source),
+-                _ => *self = source.clone(),
+-            }
+-        }
+     }
+
+     impl<T: PartialEq> PartialEq for OnceCell<T> {
+@@ -932,13 +925,6 @@ pub mod sync {
+                 None => Self::new(),
+             }
+         }
+-
+-        fn clone_from(&mut self, source: &Self) {
+-            match (self.get_mut(), source.get()) {
+-                (Some(this), Some(source)) => this.clone_from(source),
+-                _ => *self = source.clone(),
+-            }
+-        }
+     }
+
+     impl<T> From<T> for OnceCell<T> {

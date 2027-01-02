@@ -1,0 +1,14 @@
+// Copyright 2026
+// SPDX-License-Identifier: Apache-2.0
+
+//! Semantic versioning in Rattle: parse, compare, and caret/tilde ranges,
+//! under machine-checked contracts. A native port of npm `semver`'s core.
+
+#![targets("x86_64-linux")]
+
+pub mod compare;
+pub mod range;
+pub mod version;
+
+#[cfg(test)]
+mod tests;

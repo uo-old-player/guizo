@@ -1,0 +1,56 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Pancake flips over every permutation of 11 items. Prints the checksum and the most flips.
+namespace speed.fannkuch
+
+priv fn run(n: u64) -> (i64, i64) {
+    let perm1: [u64; 16] = [0; 16]
+    let perm: [u64; 16] = [0; 16]
+    let count: [u64; 16] = [0; 16]
+    for i in 0..n { perm1[i] = i }
+    let most: i64 = 0
+    let checksum: i64 = 0
+    let r: u64 = n
+    let index: u64 = 0
+    while true {
+        while r != 1 {
+            count[r - 1] = r
+            r -= 1
+        }
+        for i in 0..n { perm[i] = perm1[i] }
+        let flips: i64 = 0
+        let k: u64 = perm[0]
+        while k != 0 {
+            let lo: u64 = 0
+            let hi: u64 = k
+            while lo < hi {
+                let t = perm[lo]
+                perm[lo] = perm[hi]
+                perm[hi] = t
+                lo += 1
+                hi -= 1
+            }
+            flips += 1
+            k = perm[0]
+        }
+        if flips > most { most = flips }
+        if index % 2 == 0 { checksum += flips } else { checksum -= flips }
+        while true {
+            if r == n { return (checksum, most) }
+            let first = perm1[0]
+            for i in 0..r { perm1[i] = perm1[i + 1] }
+            perm1[r] = first
+            count[r] -= 1
+            if count[r] > 0 { break }
+            r += 1
+        }
+        index += 1
+    }
+    (checksum, most)
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let (checksum, most) = run(11)
+    std.sys.Stdio.write_out("$checksum $most\n")?
+}

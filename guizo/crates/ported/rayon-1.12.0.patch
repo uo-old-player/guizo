@@ -1,0 +1,838 @@
+rayon 1.12.0, MIT OR Apache-2.0, https://github.com/rayon-rs/rayon
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/iter/chunks.rs
++++ b/src/iter/chunks.rs
+@@ -28,7 +28,7 @@
+ 
+     fn drive_unindexed<C>(self, consumer: C) -> C::Result
+     where
+-        C: Consumer<Vec<I::Item>>,
++        C: crate::iter::plumbing::UnindexedConsumer<Vec<I::Item>>,
+     {
+         bridge(self, consumer)
+     }
+--- a/src/iter/collect/consumer.rs
++++ b/src/iter/collect/consumer.rs
+@@ -74,10 +74,9 @@
+         // Drop the first `self.initialized_len` elements, which have been recorded
+         // to be initialized by the folder.
+         unsafe {
+-            ptr::drop_in_place(ptr::slice_from_raw_parts_mut(
+-                self.start.0,
+-                self.initialized_len,
+-            ));
++            for index in 0..self.initialized_len {
++                ptr::drop_in_place(self.start.0.add(index));
++            }
+         }
+     }
+ }
+--- a/src/iter/extend.rs
++++ b/src/iter/extend.rs
+@@ -7,7 +7,6 @@
+ use std::collections::LinkedList;
+ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+ use std::collections::{BinaryHeap, VecDeque};
+-use std::ffi::{OsStr, OsString};
+ use std::hash::{BuildHasher, Hash};
+ 
+ /// Performs a generic `par_extend` by collecting to a `LinkedList<Vec<_>>` in
+@@ -46,23 +45,7 @@
+     }
+ }
+ 
+-/// Computes the total string length of a `fast_collect` result.
+-fn string_len<T: AsRef<str>>(vecs: &Either<Vec<T>, LinkedList<Vec<T>>>) -> usize {
+-    let strs = match vecs {
+-        Either::Left(vec) => Either::Left(vec.iter()),
+-        Either::Right(list) => Either::Right(list.iter().flatten()),
+-    };
+-    strs.map(AsRef::as_ref).map(str::len).sum()
+-}
+ 
+-/// Computes the total OS-string length of a `fast_collect` result.
+-fn osstring_len<T: AsRef<OsStr>>(vecs: &Either<Vec<T>, LinkedList<Vec<T>>>) -> usize {
+-    let osstrs = match vecs {
+-        Either::Left(vec) => Either::Left(vec.iter()),
+-        Either::Right(list) => Either::Right(list.iter().flatten()),
+-    };
+-    osstrs.map(AsRef::as_ref).map(OsStr::len).sum()
+-}
+ 
+ pub(super) fn fast_collect<I, T>(pi: I) -> Either<Vec<T>, LinkedList<Vec<T>>>
+ where
+@@ -157,18 +140,6 @@
+     }
+ }
+ 
+-/// Extends a binary heap with copied items from a parallel iterator.
+-impl<'a, T> ParallelExtend<&'a T> for BinaryHeap<T>
+-where
+-    T: 'a + Copy + Ord + Send + Sync,
+-{
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = &'a T>,
+-    {
+-        extend_reserved!(self, par_iter);
+-    }
+-}
+ 
+ /// Extends a B-tree map with items from a parallel iterator.
+ impl<K, V> ParallelExtend<(K, V)> for BTreeMap<K, V>
+@@ -211,18 +182,6 @@
+     }
+ }
+ 
+-/// Extends a B-tree set with copied items from a parallel iterator.
+-impl<'a, T> ParallelExtend<&'a T> for BTreeSet<T>
+-where
+-    T: 'a + Copy + Ord + Send + Sync,
+-{
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = &'a T>,
+-    {
+-        extend!(self, par_iter);
+-    }
+-}
+ 
+ /// Extends a hash map with items from a parallel iterator.
+ impl<K, V, S> ParallelExtend<(K, V)> for HashMap<K, V, S>
+@@ -269,19 +228,6 @@
+     }
+ }
+ 
+-/// Extends a hash set with copied items from a parallel iterator.
+-impl<'a, T, S> ParallelExtend<&'a T> for HashSet<T, S>
+-where
+-    T: 'a + Copy + Eq + Hash + Send + Sync,
+-    S: BuildHasher + Send,
+-{
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = &'a T>,
+-    {
+-        extend_reserved!(self, par_iter);
+-    }
+-}
+ 
+ /// Extends a linked list with items from a parallel iterator.
+ impl<T> ParallelExtend<T> for LinkedList<T>
+@@ -297,18 +243,6 @@
+     }
+ }
+ 
+-/// Extends a linked list with copied items from a parallel iterator.
+-impl<'a, T> ParallelExtend<&'a T> for LinkedList<T>
+-where
+-    T: 'a + Copy + Send + Sync,
+-{
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = &'a T>,
+-    {
+-        self.par_extend(par_iter.into_par_iter().copied())
+-    }
+-}
+ 
+ struct ListConsumer;
+ 
+@@ -380,59 +314,7 @@
+     }
+ }
+ 
+-/// Extends an OS-string with string slices from a parallel iterator.
+-impl<'a> ParallelExtend<&'a OsStr> for OsString {
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = &'a OsStr>,
+-    {
+-        extend_reserved!(self, par_iter, osstring_len);
+-    }
+-}
+ 
+-/// Extends an OS-string with strings from a parallel iterator.
+-impl ParallelExtend<OsString> for OsString {
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = OsString>,
+-    {
+-        extend_reserved!(self, par_iter, osstring_len);
+-    }
+-}
+-
+-/// Extends an OS-string with string slices from a parallel iterator.
+-impl<'a> ParallelExtend<Cow<'a, OsStr>> for OsString {
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = Cow<'a, OsStr>>,
+-    {
+-        extend_reserved!(self, par_iter, osstring_len);
+-    }
+-}
+-
+-/// Extends a string with characters from a parallel iterator.
+-impl ParallelExtend<char> for String {
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = char>,
+-    {
+-        // This is like `extend`, but `Vec<char>` is less efficient to deal
+-        // with than `String`, so instead collect to `LinkedList<String>`.
+-        let list = par_iter.into_par_iter().drive_unindexed(ListStringConsumer);
+-        self.reserve(list.iter().map(String::len).sum());
+-        self.extend(list);
+-    }
+-}
+-
+-/// Extends a string with copied characters from a parallel iterator.
+-impl<'a> ParallelExtend<&'a char> for String {
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = &'a char>,
+-    {
+-        self.par_extend(par_iter.into_par_iter().copied())
+-    }
+-}
+ 
+ struct ListStringConsumer;
+ 
+@@ -499,45 +381,8 @@
+     }
+ }
+ 
+-/// Extends a string with string slices from a parallel iterator.
+-impl<'a> ParallelExtend<&'a str> for String {
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = &'a str>,
+-    {
+-        extend_reserved!(self, par_iter, string_len);
+-    }
+-}
+-
+-/// Extends a string with strings from a parallel iterator.
+-impl ParallelExtend<String> for String {
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = String>,
+-    {
+-        extend_reserved!(self, par_iter, string_len);
+-    }
+-}
+ 
+-/// Extends a string with boxed strings from a parallel iterator.
+-impl ParallelExtend<Box<str>> for String {
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = Box<str>>,
+-    {
+-        extend_reserved!(self, par_iter, string_len);
+-    }
+-}
+ 
+-/// Extends a string with string slices from a parallel iterator.
+-impl<'a> ParallelExtend<Cow<'a, str>> for String {
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = Cow<'a, str>>,
+-    {
+-        extend_reserved!(self, par_iter, string_len);
+-    }
+-}
+ 
+ /// Extends a deque with items from a parallel iterator.
+ impl<T> ParallelExtend<T> for VecDeque<T>
+@@ -552,18 +397,6 @@
+     }
+ }
+ 
+-/// Extends a deque with copied items from a parallel iterator.
+-impl<'a, T> ParallelExtend<&'a T> for VecDeque<T>
+-where
+-    T: 'a + Copy + Send + Sync,
+-{
+-    fn par_extend<I>(&mut self, par_iter: I)
+-    where
+-        I: IntoParallelIterator<Item = &'a T>,
+-    {
+-        extend_reserved!(self, par_iter);
+-    }
+-}
+ 
+ /// Extends a vector with items from a parallel iterator.
+ impl<T> ParallelExtend<T> for Vec<T>
+--- a/src/iter/fold_chunks.rs
++++ b/src/iter/fold_chunks.rs
+@@ -51,7 +51,7 @@
+ 
+     fn drive_unindexed<C>(self, consumer: C) -> C::Result
+     where
+-        C: Consumer<U>,
++        C: crate::iter::plumbing::UnindexedConsumer<U>,
+     {
+         bridge(self, consumer)
+     }
+--- a/src/iter/fold_chunks_with.rs
++++ b/src/iter/fold_chunks_with.rs
+@@ -51,7 +51,7 @@
+ 
+     fn drive_unindexed<C>(self, consumer: C) -> C::Result
+     where
+-        C: Consumer<U>,
++        C: crate::iter::plumbing::UnindexedConsumer<U>,
+     {
+         bridge(self, consumer)
+     }
+--- a/src/iter/from_par_iter.rs
++++ b/src/iter/from_par_iter.rs
+@@ -200,60 +200,9 @@
+     }
+ }
+ 
+-collect_string!("characters", char);
+-collect_string!("characters", &'a char, 'a);
+-collect_string!("string slices", &'a str, 'a);
+-collect_string!("string slices", Cow<'a, str>, 'a);
+-collect_string!("boxed strings", Box<str>);
+-collect_string!("strings", String);
+ 
+-/// Collects OS-string slices from a parallel iterator into an OS-string.
+-impl<'a> FromParallelIterator<&'a OsStr> for OsString {
+-    fn from_par_iter<I>(par_iter: I) -> Self
+-    where
+-        I: IntoParallelIterator<Item = &'a OsStr>,
+-    {
+-        collect_extended(par_iter)
+-    }
+-}
+-
+-/// Collects OS-strings from a parallel iterator into one large OS-string.
+-impl FromParallelIterator<OsString> for OsString {
+-    fn from_par_iter<I>(par_iter: I) -> Self
+-    where
+-        I: IntoParallelIterator<Item = OsString>,
+-    {
+-        collect_extended(par_iter)
+-    }
+-}
+ 
+-/// Collects OS-string slices from a parallel iterator into an OS-string.
+-impl<'a> FromParallelIterator<Cow<'a, OsStr>> for OsString {
+-    fn from_par_iter<I>(par_iter: I) -> Self
+-    where
+-        I: IntoParallelIterator<Item = Cow<'a, OsStr>>,
+-    {
+-        collect_extended(par_iter)
+-    }
+-}
+ 
+-/// Collects an arbitrary `Cow` collection.
+-///
+-/// Note, the standard library only has `FromIterator` for `Cow<'a, str>` and
+-/// `Cow<'a, [T]>`, because no one thought to add a blanket implementation
+-/// before it was stabilized.
+-impl<'a, C, T> FromParallelIterator<T> for Cow<'a, C>
+-where
+-    C: ToOwned<Owned: FromParallelIterator<T>> + ?Sized,
+-    T: Send,
+-{
+-    fn from_par_iter<I>(par_iter: I) -> Self
+-    where
+-        I: IntoParallelIterator<Item = T>,
+-    {
+-        Cow::Owned(C::Owned::from_par_iter(par_iter))
+-    }
+-}
+ 
+ /// Collapses all unit items from a parallel iterator into one.
+ ///
+--- a/src/iter/interleave.rs
++++ b/src/iter/interleave.rs
+@@ -30,7 +30,7 @@
+ 
+     fn drive_unindexed<C>(self, consumer: C) -> C::Result
+     where
+-        C: Consumer<I::Item>,
++        C: crate::iter::plumbing::UnindexedConsumer<I::Item>,
+     {
+         bridge(self, consumer)
+     }
+--- a/src/iter/interleave_shortest.rs
++++ b/src/iter/interleave_shortest.rs
+@@ -45,7 +45,7 @@
+ 
+     fn drive_unindexed<C>(self, consumer: C) -> C::Result
+     where
+-        C: Consumer<I::Item>,
++        C: crate::iter::plumbing::UnindexedConsumer<I::Item>,
+     {
+         bridge(self, consumer)
+     }
+--- a/src/iter/mod.rs
++++ b/src/iter/mod.rs
+@@ -127,7 +127,6 @@
+ mod inspect;
+ mod interleave;
+ mod interleave_shortest;
+-mod intersperse;
+ mod len;
+ mod map;
+ mod map_with;
+@@ -180,7 +179,6 @@
+     inspect::Inspect,
+     interleave::Interleave,
+     interleave_shortest::InterleaveShortest,
+-    intersperse::Intersperse,
+     len::{MaxLen, MinLen},
+     map::Map,
+     map_with::{MapInit, MapWith},
+@@ -2185,24 +2183,6 @@
+         unzip::partition_map(self, predicate)
+     }
+ 
+-    /// Intersperses clones of an element between items of this iterator.
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use rayon::prelude::*;
+-    ///
+-    /// let x = vec![1, 2, 3];
+-    /// let r: Vec<_> = x.into_par_iter().intersperse(-1).collect();
+-    ///
+-    /// assert_eq!(r, vec![1, -1, 2, -1, 3]);
+-    /// ```
+-    fn intersperse(self, element: Self::Item) -> Intersperse<Self>
+-    where
+-        Self::Item: Clone,
+-    {
+-        Intersperse::new(self, element)
+-    }
+ 
+     /// Creates an iterator that yields `n` elements from *anywhere* in the original iterator.
+     ///
+@@ -2524,35 +2504,6 @@
+         collect::collect_into_vec(self, target);
+     }
+ 
+-    /// Unzips the results of the iterator into the specified
+-    /// vectors. The vectors are always cleared before execution
+-    /// begins. If possible, reusing the vectors across calls can lead
+-    /// to better performance since they reuse the same backing buffer.
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use rayon::prelude::*;
+-    ///
+-    /// // any prior data will be cleared
+-    /// let mut left = vec![42; 10];
+-    /// let mut right = vec![-1; 10];
+-    ///
+-    /// (10..15).into_par_iter()
+-    ///     .enumerate()
+-    ///     .unzip_into_vecs(&mut left, &mut right);
+-    ///
+-    /// assert_eq!(left, [0, 1, 2, 3, 4]);
+-    /// assert_eq!(right, [10, 11, 12, 13, 14]);
+-    /// ```
+-    fn unzip_into_vecs<A, B>(self, left: &mut Vec<A>, right: &mut Vec<B>)
+-    where
+-        Self: IndexedParallelIterator<Item = (A, B)>,
+-        A: Send,
+-        B: Send,
+-    {
+-        collect::unzip_into_vecs(self, left, right);
+-    }
+ 
+     /// Iterates over tuples `(A, B)`, where the items `A` are from
+     /// this iterator and `B` are from the iterator given as argument.
+--- a/src/iter/unzip.rs
++++ b/src/iter/unzip.rs
+@@ -250,6 +250,7 @@
+ 
+ impl<'r, I, OP, CA> ParallelIterator for UnzipB<'r, I, OP, CA>
+ where
++    CA::Result: 'r,
+     I: ParallelIterator,
+     OP: UnzipOp<I::Item>,
+     CA: UnindexedConsumer<OP::Left>,
+--- a/src/iter/update.rs
++++ b/src/iter/update.rs
+@@ -287,20 +287,7 @@
+         self.base.size_hint()
+     }
+ 
+-    fn fold<Acc, G>(self, init: Acc, g: G) -> Acc
+-    where
+-        G: FnMut(Acc, Self::Item) -> Acc,
+-    {
+-        self.base.map(apply(self.update_op)).fold(init, g)
+-    }
+ 
+-    // if possible, re-use inner iterator specializations in collect
+-    fn collect<C>(self) -> C
+-    where
+-        C: ::std::iter::FromIterator<Self::Item>,
+-    {
+-        self.base.map(apply(self.update_op)).collect()
+-    }
+ }
+ 
+ impl<I, F> ExactSizeIterator for UpdateSeq<I, F>
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -100,8 +100,6 @@
+ pub mod range_inclusive;
+ pub mod result;
+ pub mod slice;
+-pub mod str;
+-pub mod string;
+ pub mod vec;
+ 
+ mod math;
+--- a/src/prelude.rs
++++ b/src/prelude.rs
+@@ -14,4 +14,3 @@
+ pub use crate::iter::ParallelIterator;
+ pub use crate::slice::ParallelSlice;
+ pub use crate::slice::ParallelSliceMut;
+-pub use crate::str::ParallelString;
+--- a/src/slice/mod.rs
++++ b/src/slice/mod.rs
+@@ -5,7 +5,6 @@
+ //!
+ //! [slices]: std::slice
+ 
+-mod chunk_by;
+ mod chunks;
+ mod rchunks;
+ mod sort;
+@@ -22,7 +21,6 @@
+ use std::cmp::Ordering;
+ use std::fmt::{self, Debug};
+ 
+-pub use self::chunk_by::{ChunkBy, ChunkByMut};
+ pub use self::chunks::{Chunks, ChunksExact, ChunksExactMut, ChunksMut};
+ pub use self::rchunks::{RChunks, RChunksExact, RChunksExactMut, RChunksMut};
+ pub use self::windows::{ArrayWindows, Windows};
+@@ -187,28 +185,6 @@
+         RChunksExact::new(chunk_size, self.as_parallel_slice())
+     }
+ 
+-    /// Returns a parallel iterator over the slice producing non-overlapping runs
+-    /// of elements using the predicate to separate them.
+-    ///
+-    /// The predicate is called on two elements following themselves,
+-    /// it means the predicate is called on `slice[0]` and `slice[1]`
+-    /// then on `slice[1]` and `slice[2]` and so on.
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use rayon::prelude::*;
+-    /// let chunks: Vec<_> = [1, 2, 2, 3, 3, 3].par_chunk_by(|&x, &y| x == y).collect();
+-    /// assert_eq!(chunks[0], &[1]);
+-    /// assert_eq!(chunks[1], &[2, 2]);
+-    /// assert_eq!(chunks[2], &[3, 3, 3]);
+-    /// ```
+-    fn par_chunk_by<F>(&self, pred: F) -> ChunkBy<'_, T, F>
+-    where
+-        F: Fn(&T, &T) -> bool + Send + Sync,
+-    {
+-        ChunkBy::new(self.as_parallel_slice(), pred)
+-    }
+ }
+ 
+ impl<T: Sync> ParallelSlice<T> for [T] {
+@@ -224,6 +200,10 @@
+     /// the parallel methods.
+     fn as_parallel_slice_mut(&mut self) -> &mut [T];
+ 
++    fn par_sort_unstable(&mut self)
++    where
++        T: Ord;
++
+     /// Returns a parallel iterator over mutable subslices separated by
+     /// elements that match the separator.
+     ///
+@@ -459,181 +439,8 @@
+         });
+     }
+ 
+-    /// Sorts the slice in parallel with a key extraction function.
+-    ///
+-    /// This sort is stable (i.e., does not reorder equal elements) and *O*(*m* \* *n* \* log(*n*))
+-    /// worst-case, where the key function is *O*(*m*).
+-    ///
+-    /// For expensive key functions (e.g. functions that are not simple property accesses or
+-    /// basic operations), [`par_sort_by_cached_key`](#method.par_sort_by_cached_key) is likely to
+-    /// be significantly faster, as it does not recompute element keys.
+-    ///
+-    /// When applicable, unstable sorting is preferred because it is generally faster than stable
+-    /// sorting and it doesn't allocate auxiliary memory.
+-    /// See [`par_sort_unstable_by_key`](#method.par_sort_unstable_by_key).
+-    ///
+-    /// # Current implementation
+-    ///
+-    /// The current algorithm is an adaptive merge sort inspired by
+-    /// [timsort](https://en.wikipedia.org/wiki/Timsort).
+-    /// It is designed to be very fast in cases where the slice is nearly sorted, or consists of
+-    /// two or more sorted sequences concatenated one after another.
+-    ///
+-    /// Also, it allocates temporary storage the same size as `self`, but for very short slices a
+-    /// non-allocating insertion sort is used instead.
+-    ///
+-    /// In order to sort the slice in parallel, the slice is first divided into smaller chunks and
+-    /// all chunks are sorted in parallel. Then, adjacent chunks that together form non-descending
+-    /// or descending runs are concatenated. Finally, the remaining chunks are merged together using
+-    /// parallel subdivision of chunks and parallel merge operation.
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use rayon::prelude::*;
+-    ///
+-    /// let mut v = [-5i32, 4, 1, -3, 2];
+-    ///
+-    /// v.par_sort_by_key(|k| k.abs());
+-    /// assert_eq!(v, [1, 2, -3, 4, -5]);
+-    /// ```
+-    fn par_sort_by_key<K, F>(&mut self, f: F)
+-    where
+-        K: Ord,
+-        F: Fn(&T) -> K + Sync,
+-    {
+-        par_mergesort(self.as_parallel_slice_mut(), |a, b| f(a).lt(&f(b)));
+-    }
+-
+-    /// Sorts the slice in parallel with a key extraction function.
+-    ///
+-    /// During sorting, the key function is called at most once per element, by using
+-    /// temporary storage to remember the results of key evaluation.
+-    /// The key function is called in parallel, so the order of calls is completely unspecified.
+-    ///
+-    /// This sort is stable (i.e., does not reorder equal elements) and *O*(*m* \* *n* + *n* \* log(*n*))
+-    /// worst-case, where the key function is *O*(*m*).
+-    ///
+-    /// For simple key functions (e.g., functions that are property accesses or
+-    /// basic operations), [`par_sort_by_key`](#method.par_sort_by_key) is likely to be
+-    /// faster.
+-    ///
+-    /// # Current implementation
+-    ///
+-    /// The current algorithm is based on [pattern-defeating quicksort][pdqsort] by Orson Peters,
+-    /// which combines the fast average case of randomized quicksort with the fast worst case of
+-    /// heapsort, while achieving linear time on slices with certain patterns. It uses some
+-    /// randomization to avoid degenerate cases, but with a fixed seed to always provide
+-    /// deterministic behavior.
+-    ///
+-    /// In the worst case, the algorithm allocates temporary storage in a `Vec<(K, usize)>` the
+-    /// length of the slice.
+-    ///
+-    /// All quicksorts work in two stages: partitioning into two halves followed by recursive
+-    /// calls. The partitioning phase is sequential, but the two recursive calls are performed in
+-    /// parallel. Finally, after sorting the cached keys, the item positions are updated sequentially.
+-    ///
+-    /// [pdqsort]: https://github.com/orlp/pdqsort
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use rayon::prelude::*;
+-    ///
+-    /// let mut v = [-5i32, 4, 32, -3, 2];
+-    ///
+-    /// v.par_sort_by_cached_key(|k| k.to_string());
+-    /// assert!(v == [-3, -5, 2, 32, 4]);
+-    /// ```
+-    fn par_sort_by_cached_key<K, F>(&mut self, f: F)
+-    where
+-        F: Fn(&T) -> K + Sync,
+-        K: Ord + Send,
+-    {
+-        let slice = self.as_parallel_slice_mut();
+-        let len = slice.len();
+-        if len < 2 {
+-            return;
+-        }
+-
+-        // Helper macro for indexing our vector by the smallest possible type, to reduce allocation.
+-        macro_rules! sort_by_key {
+-            ($t:ty) => {{
+-                let mut indices: Vec<_> = slice
+-                    .par_iter_mut()
+-                    .enumerate()
+-                    .map(|(i, x)| (f(&*x), i as $t))
+-                    .collect();
+-                // The elements of `indices` are unique, as they are indexed, so any sort will be
+-                // stable with respect to the original slice. We use `sort_unstable` here because
+-                // it requires less memory allocation.
+-                indices.par_sort_unstable();
+-                for i in 0..len {
+-                    let mut index = indices[i].1;
+-                    while (index as usize) < i {
+-                        index = indices[index as usize].1;
+-                    }
+-                    indices[i].1 = index;
+-                    slice.swap(i, index as usize);
+-                }
+-            }};
+-        }
+ 
+-        let sz_u8 = size_of::<(K, u8)>();
+-        let sz_u16 = size_of::<(K, u16)>();
+-        let sz_u32 = size_of::<(K, u32)>();
+-        let sz_usize = size_of::<(K, usize)>();
+ 
+-        if sz_u8 < sz_u16 && len <= (u8::MAX as usize) {
+-            return sort_by_key!(u8);
+-        }
+-        if sz_u16 < sz_u32 && len <= (u16::MAX as usize) {
+-            return sort_by_key!(u16);
+-        }
+-        if sz_u32 < sz_usize && len <= (u32::MAX as usize) {
+-            return sort_by_key!(u32);
+-        }
+-        sort_by_key!(usize)
+-    }
+-
+-    /// Sorts the slice in parallel, but might not preserve the order of equal elements.
+-    ///
+-    /// This sort is unstable (i.e., may reorder equal elements), in-place
+-    /// (i.e., does not allocate), and *O*(*n* \* log(*n*)) worst-case.
+-    ///
+-    /// # Current implementation
+-    ///
+-    /// The current algorithm is based on [pattern-defeating quicksort][pdqsort] by Orson Peters,
+-    /// which combines the fast average case of randomized quicksort with the fast worst case of
+-    /// heapsort, while achieving linear time on slices with certain patterns. It uses some
+-    /// randomization to avoid degenerate cases, but with a fixed seed to always provide
+-    /// deterministic behavior.
+-    ///
+-    /// It is typically faster than stable sorting, except in a few special cases, e.g., when the
+-    /// slice consists of several concatenated sorted sequences.
+-    ///
+-    /// All quicksorts work in two stages: partitioning into two halves followed by recursive
+-    /// calls. The partitioning phase is sequential, but the two recursive calls are performed in
+-    /// parallel.
+-    ///
+-    /// [pdqsort]: https://github.com/orlp/pdqsort
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use rayon::prelude::*;
+-    ///
+-    /// let mut v = [-5, 4, 1, -3, 2];
+-    ///
+-    /// v.par_sort_unstable();
+-    /// assert_eq!(v, [-5, -3, 1, 2, 4]);
+-    /// ```
+-    fn par_sort_unstable(&mut self)
+-    where
+-        T: Ord,
+-    {
+-        par_quicksort(self.as_parallel_slice_mut(), T::lt);
+-    }
+ 
+     /// Sorts the slice in parallel with a comparator function, but might not preserve the order of
+     /// equal elements.
+@@ -741,29 +548,6 @@
+         par_quicksort(self.as_parallel_slice_mut(), |a, b| f(a).lt(&f(b)));
+     }
+ 
+-    /// Returns a parallel iterator over the slice producing non-overlapping mutable
+-    /// runs of elements using the predicate to separate them.
+-    ///
+-    /// The predicate is called on two elements following themselves,
+-    /// it means the predicate is called on `slice[0]` and `slice[1]`
+-    /// then on `slice[1]` and `slice[2]` and so on.
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use rayon::prelude::*;
+-    /// let mut xs = [1, 2, 2, 3, 3, 3];
+-    /// let chunks: Vec<_> = xs.par_chunk_by_mut(|&x, &y| x == y).collect();
+-    /// assert_eq!(chunks[0], &mut [1]);
+-    /// assert_eq!(chunks[1], &mut [2, 2]);
+-    /// assert_eq!(chunks[2], &mut [3, 3, 3]);
+-    /// ```
+-    fn par_chunk_by_mut<F>(&mut self, pred: F) -> ChunkByMut<'_, T, F>
+-    where
+-        F: Fn(&T, &T) -> bool + Send + Sync,
+-    {
+-        ChunkByMut::new(self.as_parallel_slice_mut(), pred)
+-    }
+ }
+ 
+ impl<T: Send> ParallelSliceMut<T> for [T] {
+@@ -771,6 +555,13 @@
+     fn as_parallel_slice_mut(&mut self) -> &mut [T] {
+         self
+     }
++
++    fn par_sort_unstable(&mut self)
++    where
++        T: Ord,
++    {
++        par_quicksort(self.as_parallel_slice_mut(), T::lt);
++    }
+ }
+ 
+ impl<'data, T: Sync> IntoParallelIterator for &'data [T] {
+--- a/src/slice/sort.rs
++++ b/src/slice/sort.rs
+@@ -1558,7 +1558,7 @@
+         let buf = SendPtr(buf);
+         let is_less = &is_less;
+ 
+-        v.par_chunks_mut(CHUNK_LENGTH)
++        crate::slice::ChunksMut::new(CHUNK_LENGTH, v)
+             .with_max_len(1)
+             .enumerate()
+             .map(move |(i, chunk)| {
+--- a/src/slice/windows.rs
++++ b/src/slice/windows.rs
+@@ -132,7 +132,7 @@
+ 
+     fn len(&self) -> usize {
+         assert!(N >= 1);
+-        self.slice.len().saturating_sub(const { N - 1 })
++        self.slice.len().saturating_sub(N - 1)
+     }
+ 
+     fn with_producer<CB>(self, callback: CB) -> CB::Output
+--- a/src/vec.rs
++++ b/src/vec.rs
+@@ -235,8 +235,11 @@
+ impl<'data, T: 'data + Send> Drop for DrainProducer<'data, T> {
+     fn drop(&mut self) {
+         // extract the slice so we can use `Drop for [T]`
+-        let slice_ptr: *mut [T] = mem::take::<&'data mut [T]>(&mut self.slice);
+-        unsafe { ptr::drop_in_place::<[T]>(slice_ptr) };
++        let slice: &'data mut [T] = mem::take(&mut self.slice);
++        let (first, len) = (slice.as_mut_ptr(), slice.len());
++        for index in 0..len {
++            unsafe { ptr::drop_in_place(first.add(index)) };
++        }
+     }
+ }
+ 
+@@ -286,7 +289,10 @@
+ impl<'data, T: 'data> Drop for SliceDrain<'data, T> {
+     fn drop(&mut self) {
+         // extract the iterator so we can use `Drop for [T]`
+-        let slice_ptr: *mut [T] = mem::replace(&mut self.iter, [].iter_mut()).into_slice();
+-        unsafe { ptr::drop_in_place::<[T]>(slice_ptr) };
++        let slice = mem::replace(&mut self.iter, [].iter_mut()).into_slice();
++        let (first, len) = (slice.as_mut_ptr(), slice.len());
++        for index in 0..len {
++            unsafe { ptr::drop_in_place(first.add(index)) };
++        }
+     }
+ }

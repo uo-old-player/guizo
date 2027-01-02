@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -67,6 +68,64 @@ def written(*entries):
     return "schema = 1\n" + "".join(
         "\n[[correction]]\n" + "".join(f"{name} = {json.dumps(it)}\n" for name, it in entry.items()) for entry in entries
     )
+
+
+class NewsTest(unittest.TestCase):
+    """What a run would look at that the main branch does not have."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.git("init", "-q")
+        self.bazel = dict(ENTRY, id="one-more", asks="bazel", tests="//tests:one_test", fails=["//tests:one_test it is lost"])
+        self.commit({"antt/one.rs": "one", "rattle/one.rt": "one", "x86-model/one": "one", corrections.REGISTRY: written(ENTRY, self.bazel)})
+        self.git("branch", "base")
+
+    def git(self, *command):
+        subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.org", "-c", "core.autocrlf=false", *command],
+                       cwd=self.root, check=True, capture_output=True)
+
+    def commit(self, files):
+        for name, text in files.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text, encoding="utf-8", newline="\n")
+        self.git("add", "--all")
+        self.git("commit", "-q", "-m", "x")
+
+    def news(self):
+        return corrections.news(self.root, "base", "cargo"), corrections.news(self.root, "base", "bazel")
+
+    def test_a_branch_with_the_same_sources_and_corrections_has_none(self):
+        self.commit({"guizo/stack/README.md": "more", corrections.REGISTRY: written(dict(ENTRY, title="Other words"), self.bazel)})
+        self.assertEqual(self.news(), ([], []))
+
+    def test_the_sources_of_the_compiler_are_none_for_the_checker(self):
+        self.commit({"rattle/one.rt": "two"})
+        self.assertEqual(self.news(), ([], ["rattle"]))
+        self.commit({"antt/one.rs": "two"})
+        self.assertEqual(self.news(), (["antt"], ["rattle", "antt"]))
+
+    def test_a_correction_counts_for_those_who_run_its_tests(self):
+        self.commit({corrections.REGISTRY.replace(".toml", "/7.toml"): written(dict(ENTRY, id="7")).partition("\n")[2]})
+        self.assertEqual(self.news(), (["correction 7"], []))
+        self.commit({corrections.REGISTRY: written(ENTRY, dict(self.bazel, commit="d" * 40))})
+        self.assertEqual(self.news(), (["correction 7"], ["correction one-more"]))
+
+    def test_a_correction_that_is_gone_and_a_script_that_is_new_count(self):
+        self.commit({corrections.REGISTRY: written(self.bazel), "guizo/ci/compiler-correction.sh": "true"})
+        self.assertEqual(self.news(), (["correction E1"], ["guizo/ci/compiler-correction.sh"]))
+
+    def test_what_a_workflow_is_asked_for_has_the_paths_that_start_it(self):
+        for asks, name in (("cargo", "corrections"), ("bazel", "compiler-correction")):
+            text = (ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8")
+            started = set(re.findall(r'^ {6}- "([^"]+)"$', text, re.M)) - {corrections.REGISTRY, corrections.REGISTRY.replace(".toml", "/**")}
+            self.assertLessEqual({it.removesuffix("/**") for it in started}, set(corrections._LOOKS_AT[asks]), name)
+            self.assertIn(f"corrections-news --asks {asks} ", text)
+            # Without a word from the first job the long ones would be skipped: the forge takes nothing for '0'.
+            look = text[text.index("  look:\n"):text.index("needs: look\n")]
+            self.assertNotIn(" if:", look, name)
+            self.assertIn('echo news=all >> "$GITHUB_OUTPUT"', look, name)
 
 
 class RegistryTest(unittest.TestCase):
@@ -146,6 +205,13 @@ class RegistryTest(unittest.TestCase):
         self.refused("one of the tests, a space", dict(entry, fails=["//tests/errors:another_test is not refused"]))
         self.refused("names a test twice", dict(entry, fails=[*entry["fails"], "//tests/errors:a/one_test says more"]))
 
+    def test_the_patch_that_takes_a_correction_out_has_its_name(self):
+        found, errors = corrections.parse({"schema": 1, "correction": [dict(ENTRY, taken_out_by=f"{corrections.OUT}/E1.patch")]})
+        self.assertEqual((errors, found[0].taken_out_by), ([], f"{corrections.OUT}/E1.patch"))
+        self.refused("or is left out", dict(ENTRY, taken_out_by=f"{corrections.OUT}/E2.patch"))
+        self.refused("or is left out", dict(ENTRY, taken_out_by=f"{corrections.OUT}/E1.patch", asks="bazel", tests="//tests:one_test",
+                                            fails=["//tests:one_test it is lost"]))
+
     def test_an_id_may_be_words_with_hyphens(self):
         found, errors = corrections.parse({"schema": 1, "correction": [dict(ENTRY, id="long-tuple-default")]})
         self.assertEqual((errors, found[0].id), ([], "long-tuple-default"))
@@ -187,7 +253,8 @@ class HistoryTest(unittest.TestCase):
 
     def entry(self, name, commit, **changed):
         item = {**ENTRY, "id": name, "commit": commit, "tests": name, "fails": [f"{name}_holds"], **changed}
-        found, errors = corrections.parse({"schema": 1, "correction": [item]})
+        others = [{**ENTRY, "id": it} for it in changed.get("under", ())]
+        found, errors = corrections.parse({"schema": 1, "correction": [item, *others]})
         self.assertEqual(errors, [])
         return found[0]
 
@@ -200,10 +267,11 @@ class HistoryTest(unittest.TestCase):
         )
         return [self.entry("E1", first), self.entry("E2", second)]
 
-    def measure(self, entries, cargo=CARGO, limit=60):
+    def measure(self, entries, cargo=CARGO, limit=60, registry=()):
         script = self.folder / "cargo.py"
         script.write_text(cargo, encoding="utf-8")
-        return corrections.measure(self.root, entries, self.folder / "out", cargo=(sys.executable, str(script)), limit=limit)
+        return corrections.measure(
+            self.root, entries, self.folder / "out", registry=registry, cargo=(sys.executable, str(script)), limit=limit)
 
     def test_one_correction_is_taken_out_and_the_other_stays(self):
         first, second = self.two()
@@ -226,6 +294,85 @@ class HistoryTest(unittest.TestCase):
             corrections.without(self.root, self.entry("E1", first))
         with self.assertRaisesRegex(corrections.Unfit, f"E2: {OTHER} came or went"):
             corrections.without(self.root, self.entry("E2", brought))
+
+    def test_a_later_correction_of_the_same_lines_goes_out_first(self):
+        mended = lib(E1=3).replace("mended E1\n", "mended E1 and E2\n")
+        _, first, second = self.history({LIB: lib()}, {LIB: lib(E1=3)}, {LIB: mended, OTHER: "new\n"})
+        one, two = self.entry("E1", first, under=["E2"]), self.entry("E2", second)
+        self.assertEqual(corrections.without(self.root, one, (two,)), {LIB: lib().encode(), OTHER: None})
+        # A part of the registry that has only the first still finds the second.
+        result, = self.measure([one], registry=[one, two])
+        self.assertEqual((result["with_it_went"], result["taken_out_of"]), (["E2"], sorted([LIB, OTHER])))
+        self.assertNotIn("with_it_went", self.measure([two])[0])
+
+    def patch(self, name, before, after, path=LIB):
+        """Keeps the patch that takes `name` out, which makes `after` of the line `before`."""
+        file = self.root / corrections.OUT / f"{name}.patch"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(f"--- a/{path}\n+++ b/{path}\n@@ -4,3 +4,3 @@\n line 3\n-{before}\n+{after}\n line 4\n", encoding="utf-8", newline="\n")
+        return f"{corrections.OUT}/{name}.patch"
+
+    def test_a_patch_takes_out_what_the_commit_no_longer_can(self):
+        """The core brought the same protection in other words, so the commit of E1 does not go out by itself."""
+        now = lib(E1=3).replace("mended E1\n", "mended E1\nmended again\n")
+        _, first, _ = self.history({LIB: lib()}, {LIB: lib(E1=3)}, {LIB: now.replace("mended again\n", "")
+                                                                  .replace("mended E1\n", "guarded, mended E1\n")})
+        plain = self.entry("E1", first)
+        self.assertEqual(corrections.stuck(self.root, [plain]), [f"correction E1: a later change touches the same lines of {LIB}"])
+        taken = self.entry("E1", first, taken_out_by=self.patch("E1", "guarded, mended E1", "open"))
+        self.assertEqual(corrections.stuck(self.root, [taken]), [])
+        self.assertEqual(corrections.without(self.root, taken), {LIB: lib(E1=3).replace("mended E1\n", "open\n").encode()})
+        result, = self.measure([taken])
+        self.assertEqual((result["taken_out_by"], result["taken_out_of"]), (taken.taken_out_by, [LIB]))
+        # A correction that goes out by its patch is none of the plain one's, which would leave the file behind.
+        self.assertEqual(corrections.stuck(self.root, [plain])[1:], [f"{corrections.OUT}/E1.patch: no correction is taken out by it"])
+
+    def test_a_patch_that_does_not_apply_is_said(self):
+        first, _ = self.two()
+        taken = self.entry("E1", first.commit, taken_out_by=f"{corrections.OUT}/E1.patch")
+        self.assertEqual(corrections.stuck(self.root, [taken]), [f"correction E1: there is no {corrections.OUT}/E1.patch"])
+        self.patch("E1", "mended otherwise", "open")
+        said, = corrections.stuck(self.root, [taken])
+        self.assertIn(f"correction E1: {corrections.OUT}/E1.patch does not apply: ", said)
+        self.patch("E1", "none", "open", path=TESTS)
+        self.assertIn("has to change files of antt, and no tests", corrections.stuck(self.root, [taken])[0])
+
+    def test_a_test_that_is_not_in_the_sources_is_said(self):
+        for name, text in {"Cargo.toml": '[package]\nname = "one"\n', "src/lib.rs": "mod tests { fn first() {} }\n", "tests/more.rs": "fn second() {}\n",
+                           "../two/Cargo.toml": '[package]\nname = "two"\n', "../two/src/lib.rs": "fn third() {}\n"}.items():
+            path = self.root / "antt/crates/one" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+        subprocess.run(["git", "-C", str(self.root), "add", "antt"], check=True)
+        entry = dict(ENTRY, tests="-p one --lib", fails=["tests::first", "second"])
+        both = dict(ENTRY, id="E2", tests="-p one -p two --lib", fails=["third"])
+        self.assertEqual(corrections.lost_tests(self.root, corrections.parse({"schema": 1, "correction": [entry, both]})[0]), [])
+        # `third` is a test of another package, and `firs` is only a part of a name.
+        entry["fails"] = ["tests::first", "third", "firs"]
+        self.assertEqual(corrections.lost_tests(self.root, corrections.parse({"schema": 1, "correction": [entry]})[0]), [
+            "correction E1: one has no test third", "correction E1: one has no test firs"])
+
+    def test_the_corrections_that_go_out_too_are_others_of_the_registry(self):
+        for under, words in (
+            (["E1"], "names E1, which is no other"), (["E9"], "names E9, which is no other"),
+            ([], "each of them once"), (["E2", "E2"], "each of them once"), ("E2", "each of them once"),
+        ):
+            entries = [{**ENTRY, "under": under}, {**ENTRY, "id": "E2"}]
+            with self.subTest(under=under):
+                self.assertIn(words, "\n".join(corrections.parse({"schema": 1, "correction": entries})[1]))
+
+    def test_a_test_goes_by_the_name_that_its_package_gives_it(self):
+        manifest = '[package]\nname = "one"\n\n[[test]]\nname = "one_all"\npath = "tests/all.rs"\n'
+        for name, text in {"Cargo.toml": manifest, "tests/all.rs": "", "tests/more.rs": "", "tests/big/main.rs": ""}.items():
+            path = self.root / "antt/crates/one" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+        subprocess.run(["git", "-C", str(self.root), "add", "antt"], check=True)
+        entries = [dict(ENTRY, id=f"E{at}", tests=f"-p one --test {name} a_test") for at, name in enumerate(("one_all", "more", "big", "all"))]
+        taken, errors = corrections.parse({"schema": 1, "correction": [*entries, dict(ENTRY, id="E9", tests="-p one --lib a_test")]})
+        self.assertEqual(errors, [])
+        self.assertEqual(corrections.lost_targets(self.root, taken), [
+            "correction E3: one has no test all; its Cargo.toml may give it another name"])
 
     def test_a_correction_that_was_undone_is_noticed(self):
         _, made, _ = self.history({LIB: lib()}, {LIB: lib(E1=3)}, {LIB: lib()})
@@ -261,6 +408,20 @@ class HistoryTest(unittest.TestCase):
         # Where it differs from the base, its reason is missing.
         self.assertEqual(corrections.check(self.root, taken, reasons, first), [
             f"{name}: the reason that policy.toml gives for {OTHER} does not name it" for name in ("E1", "E2")])
+
+    def test_a_file_that_is_as_in_the_core_needs_no_reason(self):
+        base, first, core, _ = self.history(
+            {LIB: lib(), OTHER: "as it was\n"},
+            {LIB: lib(E1=3), OTHER: "mended\n"},
+            {OTHER: "mended by the core\n"},
+            {LIB: lib(E1=3, E2=15)},
+        )
+        taken, reasons = [self.entry("E1", first)], {LIB: reason("E1")}
+        self.assertEqual(corrections.check(self.root, taken, reasons, base), [
+            f"E1: the reason that policy.toml gives for {OTHER} does not name it"])
+        self.assertEqual(corrections.check(self.root, taken, reasons, base, core), [])
+        # Where it differs from the core too, its reason is missing.
+        self.assertEqual(corrections.check(self.root, taken, {}, base, core), [f"E1: the reason that policy.toml gives for {LIB} does not name it"])
 
     def test_the_day_of_a_correction_is_that_of_its_commit(self):
         first, second = self.history({LIB: lib()}, {LIB: lib(E1=2)})

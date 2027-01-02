@@ -1,0 +1,155 @@
+{
+  "run": {
+    "databaseId": 52988773016,
+    "url": "https://github.com/guizo-project/guizo/actions/runs/52988773016",
+    "headSha": "245e743e8bf2e49a371bfc69f80fac3797430779",
+    "headBranch": "main",
+    "createdAt": "2026-12-31T15:15:27Z",
+    "conclusion": "success",
+    "workflowName": "antt-arm64"
+  },
+  "jobs": [
+    {
+      "id": 164110471540,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110471540",
+      "name": "Miri on the memory of the proved kernel",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04"
+      ]
+    },
+    {
+      "id": 164110459205,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110459205",
+      "name": "build (linux)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 164110461595,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110461595",
+      "name": "build (macos)",
+      "conclusion": "success",
+      "labels": [
+        "macos-latest"
+      ]
+    },
+    {
+      "id": 164110485570,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110485570",
+      "name": "each correction taken out (linux)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 164110482983,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110482983",
+      "name": "each correction taken out (macos)",
+      "conclusion": "success",
+      "labels": [
+        "macos-latest"
+      ]
+    },
+    {
+      "id": 164110459649,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110459649",
+      "name": "tests (linux, command-1)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 164110414536,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110414536",
+      "name": "tests (linux, command-2)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 164110457810,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110457810",
+      "name": "tests (linux, elaborator)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 164110414977,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110414977",
+      "name": "tests (linux, incremental)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 164110493442,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110493442",
+      "name": "tests (linux, rest)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 164110412228,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110412228",
+      "name": "tests (macos, command-1)",
+      "conclusion": "success",
+      "labels": [
+        "macos-latest"
+      ]
+    },
+    {
+      "id": 164110467652,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110467652",
+      "name": "tests (macos, command-2)",
+      "conclusion": "success",
+      "labels": [
+        "macos-latest"
+      ]
+    },
+    {
+      "id": 164110412215,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110412215",
+      "name": "tests (macos, elaborator)",
+      "conclusion": "success",
+      "labels": [
+        "macos-latest"
+      ]
+    },
+    {
+      "id": 164110411958,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110411958",
+      "name": "tests (macos, incremental)",
+      "conclusion": "success",
+      "labels": [
+        "macos-latest"
+      ]
+    },
+    {
+      "id": 164110413620,
+      "html_url": "https://github.com/guizo-project/guizo/actions/runs/52988773016/job/164110413620",
+      "name": "tests (macos, rest)",
+      "conclusion": "success",
+      "labels": [
+        "macos-latest"
+      ]
+    }
+  ],
+  "macos_tests": {
+    "programs": 351,
+    "passed": 10018,
+    "failed": 0,
+    "ignored": 61,
+    "alone": 1
+  }
+}

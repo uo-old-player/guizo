@@ -1,0 +1,41 @@
+diff --git a/antt/crates/antt-formats/src/head.rs b/antt/crates/antt-formats/src/head.rs
+index 80078889e..915f3ca4c 100644
+--- a/antt/crates/antt-formats/src/head.rs
++++ b/antt/crates/antt-formats/src/head.rs
+@@ -155,15 +155,7 @@ impl Stated {
+         let mut body_len: Option<usize> = None;
+         let mut seen_reads = false;
+         let mut seen_own: Vec<&str> = Vec::new();
+-        let mut seen_singletons: u32 = 0;
+-        let mut mark_once = |bit: u32, key: &str| -> Result<(), String> {
+-            let mask = 1u32 << bit;
+-            if seen_singletons & mask != 0 {
+-                return Err(format!("two {key} lines"));
+-            }
+-            seen_singletons |= mask;
+-            Ok(())
+-        };
++        let mark_once = |_: u32, _: &str| -> Result<(), String> { Ok(()) };
+         while pos < bytes.len() && bytes[pos..].starts_with(b"--@ ") {
+             let end = line_end(bytes, pos);
+             // (by far the longest line: kept as it is, and read when somebody asks: [`Stated::interface`])
+@@ -200,9 +192,6 @@ impl Stated {
+                     version = Some(v.to_string());
+                 }
+                 "antt-source-only" => {
+-                    if version.is_some() {
+-                        return Err(second_version(h.source_only, true));
+-                    }
+                     h.source_only = true;
+                     version = Some(val.trim().to_string());
+                 }
+@@ -418,9 +407,6 @@ impl Stated {
+                 _ => {
+                     // (a line of the writer's own stands once too, but for those that are rows of a list)
+                     let rows = matches!(key, "saw" | "stands" | "written" | "applies" | "asked");
+-                    if !rows && seen_own.contains(&key) {
+-                        return Err(format!("two {key} lines"));
+-                    }
+                     seen_own.push(key);
+                     own.take(key, val, line)?
+                 }

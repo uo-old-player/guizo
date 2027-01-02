@@ -1,0 +1,16 @@
+[package]
+name = "toml_rustc"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# The front has the values of `toml` itself, so it needs what they are made of.
+[package.metadata.guizo]
+built-by = "rustc"
+front = ["serde", "serde_spanned", "toml_datetime", "indexmap"]
+
+[dependencies]
+toml = "0.8"
+toml_edit = "0.22"
+serde = "1"

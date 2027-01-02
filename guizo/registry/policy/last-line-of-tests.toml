@@ -1,0 +1,7 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/bazel/run_tests.sh"
+kind = "modified"
+reason = "By THEMANnt, of Open Rattle: the last test of a list runs where no line break follows it. guizo/tools/tests/test_run_tests.py has its tests. By Rishi Jindal, in rattlelang/rattle (https://github.com/rattlelang/rattle), commit d7d6229f5600238df4dd74f66d010fb570cba38b, patch id 85e166d083f6bad6fa353720dcc8bcbc2da55431 (git patch-id --stable): a test with no `io` clause that exits with status 50 does not pass."

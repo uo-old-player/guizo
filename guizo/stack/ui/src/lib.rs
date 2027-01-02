@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/ui/src/lib.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
 // Modified by the Guizo project: this note was added, and nothing else changed.
 
 //! `ui`: the core of a Rattle UI library, of our own design.
@@ -14,8 +14,8 @@
 //! Renderers for the browser, desktop and mobile live elsewhere and only read
 //! patches.
 //!
-//! These files are in Rattle's Rust dialect (`.rs`), so the same source also
-//! builds with rustc. Contracts come when a file is renamed to `.rt`.
+//! These files are in Rattle's Rust dialect (`.rs`), which it builds as they
+//! are. Contracts come when a file is renamed to `.rt`.
 
 pub mod a11y;
 pub mod css_module;
@@ -25,6 +25,7 @@ pub mod format;
 pub mod head;
 pub mod html;
 pub mod i18n;
+pub mod island;
 pub mod lint;
 pub mod page_assets;
 pub mod markup;

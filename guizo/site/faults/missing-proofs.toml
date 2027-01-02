@@ -1,0 +1,32 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "Loops, checks and a condition that the Guizo project had added were built and tested, but not proved, so the compiler and the libraries did not all pass their proofs. They do again, and two tests that do not prove say so."
+files = [
+  "rattle/compiler/backend/abi/ffi/foreign/proofs/Answers/Shims.antt",
+  "rattle/compiler/backend/abi/ffi/foreign/proofs/Invariants/Shims.antt",
+  "rattle/compiler/backend/build/objects/proofs/Answers/Kept/Parts.antt",
+  "rattle/compiler/backend/codegen/optimizing/passes/vector/proofs/Answers/Groups.antt",
+  "rattle/compiler/driver/tests/proofs/ForTests/Edits.antt",
+  "rattle/compiler/driver/tests/proofs/Invariants/ForTests.antt",
+  "rattle/compiler/driver/tests/proofs/Invariants/ForTests/Edits.antt",
+  "rattle/compiler/elaborate/proofs/Answers/Walk/Slices.antt",
+  "rattle/compiler/resolve/tests/src/errors.rt",
+  "rattle/compiler/traits/proofs/Answers/Sizes.antt",
+  "rattle/compiler/traits/proofs/Answers/Solver/Deducing.antt",
+  "rattle/compiler/traits/proofs/Invariants.antt",
+  "rattle/compiler/traits/proofs/Invariants/Sizes.antt",
+  "rattle/compiler/traits/proofs/Invariants/Solver/Deducing.antt",
+  "rattle/compiler/typeck/proofs/Invariants/Checker/Calls/FunctionValues.antt",
+  "rattle/library/bump/proofs/Cell.antt",
+  "rattle/library/core/specs/Lemmas/Threads/PointerCell.antt",
+  "rattle/library/free_lists/proofs/Cell.antt",
+  "rattle/library/std/tests/system/os_text/specs/Lib.antt",
+  "rattle/library/std/tests/system/os_text/src/lib.rt",
+  "rattle/tests/defs.bzl",
+  "rattle/tests/dialect/conditions_in_rt/proofs/Lib.antt",
+  "rattle/tests/unproved/lints.sh",
+  "rattle/tests/unproved/std_windows/twins/lookup.diff",
+  "rattle/tools/stack-depth/src/frames.rt",
+]

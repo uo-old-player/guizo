@@ -1,0 +1,453 @@
+#![targets("x86_64-linux")]
+
+/// A parsed cron expression. Bit `i` of a mask is set if value `i` is in that field.
+#[derive(Drop)]
+pub struct Schedule {
+    /// Minutes 0-59.
+    pub minutes: u64,
+    /// Hours 0-23.
+    pub hours: u32,
+    /// Days of the month 1-31.
+    pub days: u32,
+    /// Months 1-12.
+    pub months: u16,
+    /// Days of the week 0-6, where 0 is Sunday.
+    pub weekdays: u8,
+    /// Whether the day-of-month field starts with `*`.
+    pub day_star: bool,
+    /// Whether the day-of-week field starts with `*`.
+    pub weekday_star: bool,
+}
+
+#[total]
+fn bit64(mask: u64, i: u8) -> bool
+    requires { i < 64 }
+    ensures { result ≡ specs.has mask i }
+{
+    (mask >> i) % 2 == 1
+}
+
+/// Whether `s` fires at the given minute (0-59), hour (0-23), day of the month (1-31), month (1-12)
+/// and day of the week (0-6, where 0 is Sunday). A value out of its range never matches.
+#[total]
+pub fn matches(s: &Schedule, minute: u8, hour: u8, day: u8, month: u8, weekday: u8) -> bool
+    ensures { result ≡ specs.matches s.now minute hour day month weekday }
+{
+    if minute >= 60 || hour >= 24 || day < 1 || day > 31 || month < 1 || month > 12 || weekday > 6 {
+        return false;
+    }
+    let in_days = bit64(s.days as u64, day);
+    let in_weekdays = bit64(s.weekdays as u64, weekday);
+    let day_ok = if s.day_star || s.weekday_star { in_days && in_weekdays } else { in_days || in_weekdays };
+    bit64(s.minutes, minute) && bit64(s.hours as u64, hour) && bit64(s.months as u64, month) && day_ok
+}
+
+/// The first minute at or after `hour:minute` on the given day at which `s` fires, as an hour and a
+/// minute, or `None` if there is none before midnight.
+#[total]
+pub fn next_in_day(s: &Schedule, day: u8, month: u8, weekday: u8, hour: u8, minute: u8) -> Option<(u8, u8)>
+    ensures found {
+        (h m : ℕ) → result ≡ Some (h, m)
+        → (h < 24) × (m < 60) × (hour * 60 + minute ≤ h * 60 + m)
+          × (specs.matches s.now m h day month weekday ≡ true)
+    }
+    ensures first {
+        (h m t : ℕ) → result ≡ Some (h, m) → hour * 60 + minute ≤ t → t < h * 60 + m
+        → specs.fires_at s.now day month weekday t ≡ false
+    }
+    ensures none {
+        result ≡ None → (t : ℕ) → hour * 60 + minute ≤ t → t < 1440
+        → specs.fires_at s.now day month weekday t ≡ false
+    }
+{
+    let mut t: u32 = (hour as u32) * 60 + (minute as u32);
+    while t < 1440 {
+        let h = (t / 60) as u8;
+        let m = (t % 60) as u8;
+        if matches(s, m, h, day, month, weekday) {
+            return Some((h, m));
+        }
+        t += 1;
+    }
+    None
+}
+
+#[total]
+fn is_space(c: u8) -> bool {
+    c == b' ' || c == b'\t'
+}
+
+#[total]
+fn skip_spaces(text: &[u8], pos: usize) -> usize
+    ensures { pos ≤ result }
+    ensures { (pos ≤ length text.now) → result ≤ length text.now }
+{
+    let mut i = pos;
+    while i < text.len() && is_space(text[i]) {
+        i += 1;
+    }
+    i
+}
+
+/// Reads a decimal number of at most 1009 at `pos`, and returns it with the position after it.
+#[total]
+fn read_number(text: &[u8], pos: usize) -> Option<(u32, usize)>
+    ensures { (n p : ℕ) → result ≡ Some (n, p) → (pos < p) × (p ≤ length text.now) × (n ≤ 1009) }
+{
+    let mut i = pos;
+    let mut n: u32 = 0;
+    while i < text.len() && text[i] >= b'0' && text[i] <= b'9' {
+        if n > 100 {
+            return None;
+        }
+        n = n * 10 + ((text[i] - b'0') as u32);
+        i += 1;
+    }
+    if i == pos {
+        None
+    } else {
+        Some((n, i))
+    }
+}
+
+/// Reads one term of a field whose values are `lo` to `hi`: `*`, `a` or `a-b`, then perhaps `/step`.
+/// Returns its first and last values, its step and the position after it.
+#[total]
+fn read_term(text: &[u8], pos: usize, lo: u32, hi: u32) -> Option<(u32, u32, u32, usize)>
+    requires { lo ≤ hi }
+    ensures {
+        (a b step p : ℕ) → result ≡ Some (a, b, step, p)
+        → (lo ≤ a) × (a ≤ b) × (b ≤ hi) × (1 ≤ step) × (step ≤ 1009) × (pos < p) × (p ≤ length text.now)
+    }
+{
+    if pos >= text.len() {
+        return None;
+    }
+    let mut a = lo;
+    let mut b = hi;
+    let mut ranged = true;
+    let mut i = pos + 1;
+    if text[pos] != b'*' {
+        match read_number(text, pos) {
+            None => return None,
+            Some((first, next)) => {
+                a = first;
+                b = first;
+                ranged = false;
+                i = next;
+            }
+        }
+        if i < text.len() && text[i] == b'-' {
+            match read_number(text, i + 1) {
+                None => return None,
+                Some((last, next)) => {
+                    b = last;
+                    ranged = true;
+                    i = next;
+                }
+            }
+        }
+    }
+    let mut step = 1;
+    if i < text.len() && text[i] == b'/' {
+        match read_number(text, i + 1) {
+            None => return None,
+            Some((n, next)) => {
+                step = n;
+                i = next;
+            }
+        }
+        if step == 0 {
+            return None;
+        }
+        if !ranged {
+            b = hi;
+        }
+    }
+    if a < lo || a > b || b > hi {
+        return None;
+    }
+    Some((a, b, step, i))
+}
+
+/// Sets the bits `a`, `a + step`, `a + 2 * step`, ... that are at most `b`.
+#[total]
+fn set_range(mask: u64, a: u32, b: u32, step: u32) -> u64
+    requires { b < 64 }
+    requires { 1 ≤ step }
+    ensures { (i : ℕ) → specs.has result i ≡ (specs.has mask i || specs.in_steps a b step i) }
+{
+    let mut out = mask;
+    let mut i: u32 = 0;
+    while i <= b {
+        if i >= a && (i - a) % step == 0 {
+            out = out | (1u64 << i);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Reads a field whose values are `lo` to `hi`: terms separated by commas. Returns its mask,
+/// whether it starts with `*`, and the position after it.
+#[total]
+fn read_field(text: &[u8], pos: usize, lo: u32, hi: u32) -> Option<(u64, bool, usize)>
+    requires { lo ≤ hi }
+    requires { hi < 64 }
+    ensures { (m : ℕ) (star : Bool) (p : ℕ) → result ≡ Some (m, star, p) → (pos < p) × (p ≤ length text.now) }
+{
+    let star = pos < text.len() && text[pos] == b'*';
+    let mut mask: u64 = 0;
+    let mut i = pos;
+    'terms: loop {
+        match read_term(text, i, lo, hi) {
+            None => return None,
+            Some((a, b, step, next)) => {
+                mask = set_range(mask, a, b, step);
+                if next < text.len() && text[next] == b',' {
+                    i = next + 1;
+                } else {
+                    return Some((mask, star, next));
+                }
+            }
+        }
+    }
+}
+
+/// Reads the spaces between two fields: at least one.
+#[total]
+fn read_gap(text: &[u8], pos: usize) -> Option<usize>
+    ensures { (p : ℕ) → result ≡ Some p → (pos < p) × (p ≤ length text.now) }
+{
+    if pos < text.len() && is_space(text[pos]) {
+        Some(skip_spaces(text, pos + 1))
+    } else {
+        None
+    }
+}
+
+/// Parses a five-field cron expression: minute, hour, day of the month, month and day of the week,
+/// separated by spaces or tabs. Each field is a comma-separated list of `*`, `a` or `a-b`, each
+/// perhaps followed by `/step`; `a/step` runs from `a` to the field's largest value. Day of the
+/// week 7 is Sunday, like 0. Names such as `MON` and macros such as `@daily` are not accepted.
+/// Returns `None` for any text that is not such an expression.
+#[total]
+pub fn parse(text: &[u8]) -> Option<Schedule> {
+    let p = skip_spaces(text, 0);
+    let (minutes, p) = match read_field(text, p, 0, 59) {
+        None => return None,
+        Some((mask, _, next)) => (mask, next),
+    };
+    let p = match read_gap(text, p) {
+        None => return None,
+        Some(next) => next,
+    };
+    let (hours, p) = match read_field(text, p, 0, 23) {
+        None => return None,
+        Some((mask, _, next)) => (mask, next),
+    };
+    let p = match read_gap(text, p) {
+        None => return None,
+        Some(next) => next,
+    };
+    let (days, day_star, p) = match read_field(text, p, 1, 31) {
+        None => return None,
+        Some(field) => field,
+    };
+    let p = match read_gap(text, p) {
+        None => return None,
+        Some(next) => next,
+    };
+    let (months, p) = match read_field(text, p, 1, 12) {
+        None => return None,
+        Some((mask, _, next)) => (mask, next),
+    };
+    let p = match read_gap(text, p) {
+        None => return None,
+        Some(next) => next,
+    };
+    let (weekdays, weekday_star, p) = match read_field(text, p, 0, 7) {
+        None => return None,
+        Some(field) => field,
+    };
+    if skip_spaces(text, p) != text.len() {
+        return None;
+    }
+    Some(Schedule {
+        minutes: minutes % 1152921504606846976,
+        hours: (hours % 16777216) as u32,
+        days: (days % 4294967296) as u32,
+        months: (months % 65536) as u16,
+        weekdays: ((weekdays | (weekdays >> 7)) % 128) as u8,
+        day_star,
+        weekday_star,
+    })
+}
+
+/// `parse` for a string.
+#[total]
+pub fn parse_str(text: &str) -> Option<Schedule> {
+    parse(text.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Schedule, matches, next_in_day, parse_str};
+
+    #[test]
+    #[total]
+    fn star_day_needs_both_fields() {
+        // `0 9 * * 1-5`: nine o'clock on weekdays.
+        let s = Schedule {
+            minutes: 1,
+            hours: 1 << 9,
+            days: 0xffff_fffe,
+            months: 0x1ffe,
+            weekdays: 0b011_1110,
+            day_star: true,
+            weekday_star: false,
+        };
+        // Monday 2026-12-21 at 9:00.
+        assert!(matches(&s, 0, 9, 21, 12, 1));
+        // Sunday 2026-12-20 at 9:00.
+        assert!(!matches(&s, 0, 9, 20, 12, 0));
+        assert!(!matches(&s, 1, 9, 21, 12, 1));
+        assert!(!matches(&s, 0, 10, 21, 12, 1));
+    }
+
+    #[test]
+    #[total]
+    fn restricted_days_need_either_field() {
+        // `30 0 13 * 5`: half past midnight on every 13th and on every Friday.
+        let s = Schedule {
+            minutes: 1 << 30,
+            hours: 1,
+            days: 1 << 13,
+            months: 0x1ffe,
+            weekdays: 1 << 5,
+            day_star: false,
+            weekday_star: false,
+        };
+        // Sunday 2026-12-13: the day of the month matches.
+        assert!(matches(&s, 30, 0, 13, 12, 0));
+        // Friday 2026-12-18: the day of the week matches.
+        assert!(matches(&s, 30, 0, 18, 12, 5));
+        // Saturday 2026-12-19: neither does.
+        assert!(!matches(&s, 30, 0, 19, 12, 6));
+    }
+
+    #[test]
+    #[total]
+    fn out_of_range_times_never_match() {
+        // `0 9 * * 1-5`: nine o'clock on weekdays.
+        let s = Schedule {
+            minutes: 1,
+            hours: 1 << 9,
+            days: 0xffff_fffe,
+            months: 0x1ffe,
+            weekdays: 0b011_1110,
+            day_star: true,
+            weekday_star: false,
+        };
+        assert!(!matches(&s, 60, 9, 21, 12, 1));
+        assert!(!matches(&s, 0, 9, 0, 12, 1));
+        assert!(!matches(&s, 0, 9, 21, 13, 1));
+        assert!(!matches(&s, 0, 9, 21, 12, 7));
+    }
+
+    #[test]
+    #[total]
+    fn finds_the_minute_itself() {
+        // `0 9 * * 1-5`, on Monday 2026-12-21 from 9:00.
+        let s = Schedule {
+            minutes: 1,
+            hours: 1 << 9,
+            days: 0xffff_fffe,
+            months: 0x1ffe,
+            weekdays: 0b011_1110,
+            day_star: true,
+            weekday_star: false,
+        };
+        assert!(matches!(next_in_day(&s, 21, 12, 1, 9, 0), Some((9, 0))));
+    }
+
+    #[test]
+    #[total]
+    fn finds_the_next_hour() {
+        // `0 * * * *`, from 9:01.
+        let s = Schedule {
+            minutes: 1,
+            hours: 0xff_ffff,
+            days: 0xffff_fffe,
+            months: 0x1ffe,
+            weekdays: 0b111_1111,
+            day_star: true,
+            weekday_star: true,
+        };
+        assert!(matches!(next_in_day(&s, 21, 12, 1, 9, 1), Some((10, 0))));
+    }
+
+    #[test]
+    #[total]
+    fn finds_nothing_late_or_on_sunday() {
+        // `0 9 * * 1-5`.
+        let s = Schedule {
+            minutes: 1,
+            hours: 1 << 9,
+            days: 0xffff_fffe,
+            months: 0x1ffe,
+            weekdays: 0b011_1110,
+            day_star: true,
+            weekday_star: false,
+        };
+        assert!(next_in_day(&s, 21, 12, 1, 23, 59).is_none());
+        assert!(next_in_day(&s, 20, 12, 0, 0, 0).is_none());
+    }
+
+    #[test]
+    fn parses_expressions() {
+        match parse_str("*/15 9-17 * * 1-5") {
+            Some(s) => {
+                assert!(s.minutes == (1 | 1 << 15 | 1 << 30 | 1 << 45));
+                assert!(s.hours == 0b11_1111_1110_0000_0000);
+                assert!(s.days == 0xffff_fffe);
+                assert!(s.months == 0x1ffe);
+                assert!(s.weekdays == 0b011_1110);
+                assert!(s.day_star && !s.weekday_star);
+            }
+            None => assert!(false),
+        }
+        match parse_str(" 5,10-12 0 1,15 */6 7 ") {
+            Some(s) => {
+                assert!(s.minutes == (1 << 5 | 1 << 10 | 1 << 11 | 1 << 12));
+                assert!(s.hours == 1);
+                assert!(s.days == (1 << 1 | 1 << 15));
+                assert!(s.months == (1 << 1 | 1 << 7));
+                assert!(s.weekdays == 1);
+                assert!(!s.day_star && !s.weekday_star);
+            }
+            None => assert!(false),
+        }
+        match parse_str("0 0 1/10 * *") {
+            Some(s) => assert!(s.days == (1 << 1 | 1 << 11 | 1 << 21 | 1 << 31)),
+            None => assert!(false),
+        }
+    }
+
+    #[test]
+    fn rejects_bad_expressions() {
+        assert!(parse_str("").is_none());
+        assert!(parse_str("* * * *").is_none());
+        assert!(parse_str("* * * * * *").is_none());
+        assert!(parse_str("60 * * * *").is_none());
+        assert!(parse_str("* 24 * * *").is_none());
+        assert!(parse_str("* * 0 * *").is_none());
+        assert!(parse_str("* * * 13 *").is_none());
+        assert!(parse_str("* * * * 8").is_none());
+        assert!(parse_str("5-1 * * * *").is_none());
+        assert!(parse_str("*/0 * * * *").is_none());
+        assert!(parse_str("1,,2 * * * *").is_none());
+        assert!(parse_str("* * * * MON").is_none());
+        assert!(parse_str("99999999999 * * * *").is_none());
+    }
+}

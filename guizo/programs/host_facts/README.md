@@ -7,15 +7,15 @@ $ report_host
 {"memory_total_kb":16367504,"memory_free_kb":898936,"memory_available_kb":13961528,"swap_total_kb":28311544,"swap_free_kb":28311500,"processors":4,"busy_ticks":25389,"all_ticks":100867,"started_at":1798065788,"uptime_seconds":255,"load_1_hundredths":496,"load_5_hundredths":183,"load_15_hundredths":70,"processes":171}
 ```
 
-| Members | From | What they are |
-|---|---|---|
-| The five about memory and swap | `/proc/meminfo` | Units of 1024 bytes |
-| `processors` | `/proc/stat` | The processors that are on |
-| `busy_ticks`, `all_ticks` | `/proc/stat` | How long all of them worked, and how long they were there, since the start |
-| `started_at` | `/proc/stat` | Seconds since 1970 |
-| `uptime_seconds` | `/proc/uptime` | Whole seconds |
-| The three about the load | `/proc/loadavg` | The load over 1, 5 and 15 minutes, times 100 |
-| `processes` | `/proc` | How many names there are numbers. Threads don't count |
+<!-- A list, because a table of these cells is wider than a phone. Each item starts with: Members. -->
+
+- **The five about memory and swap**<br>**From:** `/proc/meminfo` · **What they are:** Units of 1024 bytes
+- **`processors`**<br>**From:** `/proc/stat` · **What they are:** The processors that are on
+- **`busy_ticks`, `all_ticks`**<br>**From:** `/proc/stat`<br>**What they are:** How long all of them worked, and how long they were there, since the start
+- **`started_at`**<br>**From:** `/proc/stat` · **What they are:** Seconds since 1970
+- **`uptime_seconds`**<br>**From:** `/proc/uptime` · **What they are:** Whole seconds
+- **The three about the load**<br>**From:** `/proc/loadavg`<br>**What they are:** The load over 1, 5 and 15 minutes, times 100
+- **`processes`**<br>**From:** `/proc`<br>**What they are:** How many names there are numbers. Threads don't count
 
 A member that Linux didn't write is `null`. A number that a word can't hold counts as the greatest one that it can.
 

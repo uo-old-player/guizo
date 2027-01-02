@@ -1,0 +1,85 @@
+-- What Zero means when there is no circumcircle.
+-- Put X = cross a b d, Y = cross a c d. For flat a b c we have
+-- X * circle = |ab|^2 * Y * (Y - X). Thus a zero X forces a zero Y
+-- if a and b differ. A zero circle forces Y or Y - X to vanish.
+
+from Rattle.cocircle.specs use circle, cross, sign, square_distance
+from Rattle.cocircle.specs.Lemmas.Disc use apart-distance
+from Rattle.cocircle.specs.Lemmas.Order use cancel
+from Rattle.cocircle.specs.Lemmas.Plane use cross-split, cross-swap, cross-turn
+from Rattle.cocircle.specs.Lemmas.Ring use casts, int-injective
+from Rattle.cocircle.specs.Lemmas.Segments use same_or_not
+from Rattle.cocircle.specs.Lemmas.Signs use incircle, turn, zero-sign
+from Rattle.cocircle.types use Point, Zero
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleIntegers.Integer use neg_ℤ, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev dot : (a b d : Point) → ℤ
+dot a b d = (b.x -ℤ a.x) *ℤ (d.x -ℤ a.x) +ℤ (b.y -ℤ a.y) *ℤ (d.y -ℤ a.y)
+
+factor : (a b c d : Point) →
+    let x = cross a b d in
+    let y = cross a c d in
+    let z = cross a b c in
+    x *ℤ circle a b c d ≡ square_distance a b *ℤ (y *ℤ (y -ℤ x))
+      +ℤ z *ℤ (pos 2 *ℤ dot a b d *ℤ y +ℤ square_distance a d *ℤ (z -ℤ x))
+factor a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+zero-left : (n : ℤ) → pos 0 *ℤ n ≡ pos 0
+zero-left n = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+vanish : (a b c d : Point) → a ≢ b → cross a b c ≡ pos 0 →
+    cross a b d *ℤ circle a b c d ≡ pos 0 →
+    cross a c d *ℤ (cross a c d -ℤ cross a b d) ≡ pos 0
+vanish a b c d apart flat product =
+    let nz : square_distance a b ≢ pos 0 =
+          λ h. absurd (omega only (integers, apart-distance a b apart, h)) in
+    let eq = rw (flat, zero-left) at (sym (factor a b c d) ∙ product) in
+    cancel _ _ nz (drop _ eq)
+  where
+    drop : (x : ℤ) → x +ℤ pos 0 ≡ pos 0 → x ≡ pos 0
+    drop x h = omega (integers, h)
+
+-- Two collinearities with a common nontrivial base give the third.
+third : (a b c d : Point) → a ≢ b → cross a b c ≡ pos 0 →
+    cross a b d ≡ pos 0 → cross a c d ≡ pos 0
+third a b c d apart flat line =
+    let h = vanish a b c d apart flat (rw line (zero-left (circle a b c d))) in
+    elim (same_or_not (cross a c d) (pos 0)) [
+      | inl z ↦ z
+      | inr nz ↦ omega only (integers, cancel _ _ nz h, line)
+    ]
+
+pub circle-flat : (a b c d : Point) → a ≢ b → a ≢ c → b ≢ c → turn a b c ≡ Zero →
+    incircle a b c d ≡ Zero ↔ turn a b d ≡ Zero
+circle-flat a b c d ab ac bc on =
+    let flat = (zero-sign (cross a b c)).0 on in
+    (λ h.
+        let product = vanish a b c d ab flat (rw ((zero-sign (circle a b c d)).0 h) (zero-right (cross a b d))) in
+        (zero-sign _).1 (elim (same_or_not (cross a c d) (pos 0)) [
+          | inl z ↦ third a c b d ac (reverse a b c flat) z
+          | inr nz ↦
+              let same = cancel _ _ nz product in
+              let line : cross b c d ≡ pos 0 =
+                    omega only (integers, same, flat, cross-split a b c d, cross-swap a c d) in
+              let ba = third b c a d bc (cross-turn a b c ∙ flat) line in
+              omega only (integers, ba, cross-swap a b d)
+        ]),
+      λ h.
+        let line = (zero-sign (cross a b d)).0 h in
+        let other = third a b c d ab flat line in
+        (zero-sign _).1 (expand a b c d ∙ rw (flat, line, other)
+          (int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt)))))
+  where
+    zero-right : (n : ℤ) → n *ℤ pos 0 ≡ pos 0
+    zero-right n = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+    reverse : (a b c : Point) → cross a b c ≡ pos 0 → cross a c b ≡ pos 0
+    reverse a b c h = cross-turn b a c ∙ cross-swap a b c ∙ ap neg_ℤ h
+
+    expand : (a b c d : Point) → circle a b c d ≡ square_distance a c *ℤ cross a b d
+        -ℤ square_distance a b *ℤ cross a c d -ℤ square_distance a d *ℤ cross a b c
+    expand a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))

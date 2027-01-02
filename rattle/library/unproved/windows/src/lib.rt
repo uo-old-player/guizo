@@ -1,0 +1,260 @@
+// Copyright 2026 Qubitpage
+// SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: it stands on `LoadLibraryExW` and `GetProcAddress` and on no invented system call.
+
+//! Windows' own functions, for a program built with `--target x86_64-windows`: load a DLL, find a function, call it with
+//! up to 16 integer or pointer arguments in Microsoft's order, and read the messages that Windows sends a window. `gui`
+//! builds a window, painting and dialogs on these.
+//!
+//! Nothing here has a proof. A call into Windows does what Windows' documentation says, and can do anything with the
+//! memory that a pointer argument names.
+
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+pub mod gui;
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::mem::transmute;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+unsafe extern "win64" {
+    fn LoadLibraryExW(name: *const u16, file: usize, flags: u32) -> usize;
+    fn GetProcAddress(library: usize, name: *const u8) -> usize;
+    safe fn GetLastError() -> u32;
+}
+
+/// Looks in the system's folder and nowhere else.
+const SEARCH_SYSTEM32: u32 = 0x800;
+/// For a file named by its whole path: its own folder, the program's folder and the system's, for what it needs itself.
+const SEARCH_ITS_FOLDER: u32 = 0x100 | 0x1000;
+
+/// A loaded DLL. It stays loaded until the program ends.
+#[derive(Clone, Copy)]
+pub struct Library {
+    handle: usize,
+}
+
+/// A function in a DLL.
+#[derive(Clone, Copy)]
+pub struct Function {
+    address: usize,
+}
+
+/// A message that Windows sent to a window: its handle, the message's number and its two arguments.
+#[derive(Clone, Copy)]
+pub struct Event {
+    pub window: usize,
+    pub message: u32,
+    pub wparam: usize,
+    pub lparam: usize,
+}
+
+/// The bytes of `text` and a zero after them.
+pub fn c_string(text: &str) -> Vec<u8> {
+    let mut bytes = Vec::from(text.as_bytes());
+    bytes.push(0);
+    bytes
+}
+
+/// `text` in UTF-16, and a zero after it, as Windows' `W` functions take it.
+pub fn wide(text: &str) -> Vec<u16> {
+    let mut units: Vec<u16> = text.encode_utf16().collect();
+    units.push(0);
+    units
+}
+
+/// The text of UTF-16 units up to a zero, as Windows' `W` functions give it.
+pub fn text(units: &[u16]) -> String {
+    let end = units.iter().position(|unit| *unit == 0).unwrap_or(units.len());
+    String::from_utf16_lossy(&units[..end])
+}
+
+/// The number of the calling thread's last Windows error, for right after a call that failed.
+pub fn last_error() -> u32 {
+    GetLastError()
+}
+
+impl Library {
+    /// Loads a DLL, or gets it if it is loaded. A bare name such as "user32.dll" is one of the system's, and no other
+    /// folder is searched, since someone else may have put a file of that name there. A DLL of your own is named by its
+    /// whole path, such as `C:\app\mine.dll`. `last_error` says why it is `None`.
+    pub fn load(name: &str) -> Option<Library> {
+        // Windows would read a shorter name, up to the zero.
+        if name.contains('\0') {
+            return None;
+        }
+        let flags = if name.contains('\\') || name.contains('/') { SEARCH_ITS_FOLDER } else { SEARCH_SYSTEM32 };
+        let name = wide(name);
+        // SAFETY: `name` ends with a zero and outlives the call.
+        let handle = unsafe { LoadLibraryExW(name.as_ptr(), 0, flags) };
+        if handle != 0 { Some(Library { handle }) } else { None }
+    }
+
+    /// The function that this DLL exports under `name`.
+    pub fn function(&self, name: &str) -> Option<Function> {
+        if name.contains('\0') {
+            return None;
+        }
+        let name = c_string(name);
+        // SAFETY: `handle` is of a library that stays loaded, and `name` ends with a zero.
+        let address = unsafe { GetProcAddress(self.handle, name.as_ptr()) };
+        if address != 0 { Some(Function { address }) } else { None }
+    }
+
+    /// The function `name`, which has to exist.
+    pub fn get(&self, name: &str) -> Function {
+        match self.function(name) {
+            Some(f) => f,
+            None => panic!("this Windows has no function {}", name),
+        }
+    }
+}
+
+type Four = unsafe extern "win64" fn(usize, usize, usize, usize) -> usize;
+type Eight = unsafe extern "win64" fn(usize, usize, usize, usize, usize, usize, usize, usize) -> usize;
+type Sixteen = unsafe extern "win64" fn(
+    usize, usize, usize, usize, usize, usize, usize, usize, usize, usize, usize, usize, usize, usize, usize, usize,
+) -> usize;
+
+impl Function {
+    /// The function at an address, such as an entry of a COM object's table.
+    ///
+    /// Unsafe: `call` jumps there.
+    pub unsafe fn at(address: usize) -> Function {
+        Function { address }
+    }
+
+    /// Calls it with these arguments (at most 16) and gives what it returns in `rax`: a number, a handle or a pointer.
+    /// Of a 32-bit result only the low half counts, so write `as u32` or `as i32`. A negative number is passed as
+    /// `n as usize`.
+    ///
+    /// A function that takes or returns floating-point numbers, which Windows passes in other registers, is called by a
+    /// pointer of its own type:
+    ///
+    ///     let pow: extern "win64" fn(f64, f64) -> f64 = unsafe { transmute(library.get("pow").address()) };
+    ///
+    /// Unsafe: Windows may read or write anything that an argument points to.
+    pub unsafe fn call(&self, arguments: &[usize]) -> usize {
+        if arguments.len() > 16 {
+            panic!("a Windows function was called with {} arguments; the most is 16", arguments.len());
+        }
+        let mut a = [0usize; 16];
+        a[..arguments.len()].copy_from_slice(arguments);
+        // The caller of a function in Microsoft's convention removes the arguments, so the function doesn't see those
+        // past its own.
+        // SAFETY: the caller promises that the function may be called with `arguments`.
+        unsafe {
+            match arguments.len() {
+                0..=4 => transmute::<usize, Four>(self.address)(a[0], a[1], a[2], a[3]),
+                5..=8 => transmute::<usize, Eight>(self.address)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]),
+                _ => transmute::<usize, Sixteen>(self.address)(
+                    a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12], a[13], a[14], a[15],
+                ),
+            }
+        }
+    }
+
+    pub fn address(&self) -> usize {
+        self.address
+    }
+}
+
+const WM_DESTROY: u32 = 0x0002;
+const WM_PAINT: u32 = 0x000f;
+const WM_CLOSE: u32 = 0x0010;
+const WM_ERASEBKGND: u32 = 0x0014;
+const WM_TIMER: u32 = 0x0113;
+const WM_MOUSEMOVE: u32 = 0x0200;
+
+thread_local! {
+    /// What the windows of this thread were sent. Windows calls a window's procedure on the thread that made it.
+    static EVENTS: RefCell<VecDeque<Event>> = RefCell::new(VecDeque::new());
+}
+
+static KEEP_OPEN: AtomicBool = AtomicBool::new(false);
+
+/// The functions of user32.dll that the window procedure calls.
+struct Procedure {
+    default: Function,
+    quit: Function,
+    validate: Function,
+}
+
+static PROCEDURE: OnceLock<Procedure> = OnceLock::new();
+
+fn procedure() -> &'static Procedure {
+    PROCEDURE.get_or_init(|| {
+        let user = Library::load("user32.dll").expect("user32.dll");
+        Procedure { default: user.get("DefWindowProcW"), quit: user.get("PostQuitMessage"), validate: user.get("ValidateRect") }
+    })
+}
+
+/// Puts a message in the queue, which grows as it needs to. While a window is moved or a dialog is open, Windows runs a
+/// loop of its own and the program reads nothing: a second request to paint, tick of a timer or move of the mouse then
+/// replaces the one that waits.
+fn push(event: Event) {
+    EVENTS.with(|events| {
+        let mut events = events.borrow_mut();
+        let waiting = match event.message {
+            WM_PAINT => events.iter().position(|e| e.message == WM_PAINT && e.window == event.window),
+            WM_TIMER => events.iter().position(|e| e.message == WM_TIMER && e.window == event.window && e.wparam == event.wparam),
+            // Only the last: a move before a click is where the click was.
+            WM_MOUSEMOVE => match events.back() {
+                Some(e) if e.message == WM_MOUSEMOVE && e.window == event.window => Some(events.len() - 1),
+                _ => None,
+            },
+            _ => None,
+        };
+        match waiting {
+            Some(at) => events[at] = event,
+            None => events.push_back(event),
+        }
+    });
+}
+
+extern "win64" fn queue_message(window: usize, message: u32, wparam: usize, lparam: usize) -> usize {
+    push(Event { window, message, wparam, lparam });
+    let user = procedure();
+    // SAFETY: the arguments are those that Windows gave for this window.
+    unsafe {
+        match message {
+            WM_PAINT => {
+                // Windows sends it again and again until the window is said to be painted. `Api::paint` asks for the
+                // whole window again.
+                user.validate.call(&[window, 0]);
+                0
+            }
+            WM_ERASEBKGND => 1,
+            WM_CLOSE if KEEP_OPEN.load(Ordering::Relaxed) => 0,
+            WM_DESTROY => {
+                user.quit.call(&[0]);
+                0
+            }
+            _ => user.default.call(&[window, message as usize, wparam, lparam]),
+        }
+    }
+}
+
+/// A window procedure that queues each message for `next_event`. It leaves the painting to the program, and answers
+/// `WM_DESTROY` by ending the message loop.
+pub fn window_procedure() -> usize {
+    // Loads what it needs now, and not inside Windows' first call.
+    procedure();
+    let address: extern "win64" fn(usize, u32, usize, usize) -> usize = queue_message;
+    // SAFETY: a pointer to a function has the size of a `usize`.
+    unsafe { transmute(address) }
+}
+
+/// Whether a window stays open when its user asks to close it. The program then gets `WM_CLOSE` and decides: it may ask
+/// about unsaved work, and destroys the window itself. At first Windows closes it.
+pub fn keep_open(yes: bool) {
+    KEEP_OPEN.store(yes, Ordering::Relaxed);
+}
+
+/// The oldest message that the window procedure queued on this thread, if any.
+pub fn next_event() -> Option<Event> {
+    EVENTS.with(|events| events.borrow_mut().pop_front())
+}

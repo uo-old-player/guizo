@@ -32,7 +32,23 @@ jobs:
           persist-credentials: false
       - name: The upstream base is present
         run: git rev-parse --verify 'rattle-base-3237c149^{commit}'
+      # Says in the summary what a pull request does that can make a proof or a test say less. It does not fail for what
+      # it finds, only for a file that it could not read. The script comes from the base, so that a change of it does not
+      # judge itself, and this runs before any step that runs code of the change.
+      - name: Changes that can make a proof or a test say less
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          script=guizo/tools/guizo_tools/weakened.py
+          if ! git cat-file -e "HEAD^1:$script"; then
+            git rev-parse --verify -q HEAD^1
+            echo "::warning title=Weakened contracts::Nothing was checked: the base has no script yet"
+            exit 0
+          fi
+          git show "HEAD^1:$script" > "$RUNNER_TEMP/weakened.py"
+          python3 -I "$RUNNER_TEMP/weakened.py" HEAD^1 HEAD
       - name: Tool tests
+        if: ${{ !cancelled() }}
         run: python3 -W error -m unittest discover -s guizo/tools/tests -v
       # These run also after a step that failed: whoever sends a change learns of all that is wrong at once.
       - name: Tests of the summary of AnTT's benchmarks
@@ -63,6 +79,9 @@ jobs:
       - name: Documentation links
         if: ${{ !cancelled() }}
         run: python3 guizo/tools/run.py docs-check
+      - name: Libraries of the community
+        if: ${{ !cancelled() }}
+        run: python3 -B guizo/community/take.py --check
       - name: Name of the proved programs
         id: programs
         shell: bash
@@ -116,10 +135,22 @@ jobs:
         run: guizo/ci/antt-suite-selftest.sh
       - name: The scripts of the toolchain fail when they should
         run: guizo/ci/toolchain-selftest.sh
+      # The quick tests that upstream and the forks wrote in shell for what no other job here runs. Stand-ins
+      # take the place of the compiler.
+      - name: A stage of the bootstrap cannot get a file out of its folder
+        run: bash rattle/bootstrap/check-steps.sh
+      - name: A failed job stops the bootstrap, whatever wait reports
+        run: bash rattle/bootstrap/check-jobs-test.sh
+      - name: The reference has the intrinsics of the library
+        run: bash rattle/reference/stage0/check-library.sh
+      - name: An unsupported program that ends as it should not fails its check
+        run: TEST_TMPDIR=$(mktemp -d) bash "$PWD/$dir/check_test.sh" "$PWD/$dir/check.sh"
+        env:
+          dir: rattle/compiler/proving/proof-terms/tests/unsupported
       - name: The tables of targeted mutations fit the code
         run: python3 guizo/tools/run.py mutation-gate --check guizo/ci/mutations/ci-shell.tsv guizo/ci/mutations/tools-py.tsv
       - name: Each targeted mutation of a CI script is noticed
-        run: python3 guizo/tools/run.py mutation-gate --markdown "$GITHUB_STEP_SUMMARY" guizo/ci/mutations/ci-shell.tsv
+        run: python3 guizo/tools/run.py mutation-gate --timeout 240 --markdown "$GITHUB_STEP_SUMMARY" guizo/ci/mutations/ci-shell.tsv
       - name: Each targeted mutation of a tool is noticed
         if: ${{ !cancelled() }}
         run: python3 guizo/tools/run.py mutation-gate --markdown "$GITHUB_STEP_SUMMARY" guizo/ci/mutations/tools-py.tsv

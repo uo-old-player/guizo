@@ -1,0 +1,20 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! Each thread has its own number.
+
+#![targets("x86_64-linux")]
+
+fn add(total: &mut u64) {
+    for _ in 0..1_000_000u32 {
+        *total = total.wrapping_add(1);
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut left = 0u64;
+    let mut right = 0u64;
+    std::thread::join(|| add(&mut left), || add(&mut right));
+    println!("{}", left.wrapping_add(right));
+}

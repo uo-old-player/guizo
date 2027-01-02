@@ -1,0 +1,46 @@
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: Apache-2.0
++// Modified by the Guizo project: AtomicSeqCell::write_pair takes the sequence lock, so two writers can no longer mix a pair.
+ 
+ //! `rattle-sync`: Zero-`unsafe`, lock-free concurrency and fault-isolation primitives
+ //! built purely atop `std::sync::atomic` for Rattle.
+@@ -247,9 +248,17 @@
+         }
+     }
+ 
++    /// Moves the sequence from even to odd, which only one writer at a time can do. While it is odd,
++    /// the other writers and the readers wait: a writer that stops there holds all of them up.
++    fn begin_write(&self) -> bool {
++        let s = self.seq.load(Ordering::Relaxed);
++        s & 1 == 0 && self.seq.compare_exchange(s, s + 1, Ordering::AcqRel, Ordering::Relaxed).is_ok()
++    }
++
+     pub fn write_pair(&self, first: u64, second: u64) {
+-        let s = self.seq.fetch_add(1, Ordering::AcqRel);
+-        let _ = s;
++        while !self.begin_write() {
++            core::hint::spin_loop();
++        }
+         self.first.store(first, Ordering::Release);
+         self.second.store(second, Ordering::Release);
+         self.seq.fetch_add(1, Ordering::Release);
+@@ -417,4 +426,17 @@
+         cb.record_success();
+         assert_eq!(cb.state(), BreakerState::Closed);
+     }
++
++    #[test]
++    fn seqcell_takes_one_writer_at_a_time() {
++        let cell = AtomicSeqCell::new(1, 1);
++        assert!(cell.begin_write());
++        // The first writer is in the middle of its write, so the second one does not get in.
++        assert!(!cell.begin_write());
++        assert_eq!(cell.seq.load(Ordering::Acquire), 1);
++        cell.seq.fetch_add(1, Ordering::Release);
++        cell.write_pair(2, 2);
++        assert_eq!(cell.read_consistent(), (2, 2));
++        assert_eq!(cell.seq.load(Ordering::Acquire), 4);
++    }
+ }

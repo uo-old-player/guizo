@@ -1,0 +1,61 @@
+-- Where reading stops: what it took so far can still become CSV, and the byte it can't take never can.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.coilcsv.crate.proofs.ReadLaws use append-more
+from Rattle.coilcsv.crate.proofs.StepLaws use exactly, parsed
+from Rattle.coilcsv.specs.Csv use Field, IsCsv, IsSeparator, IsStart, Record
+from Rattle.coilcsv.specs.Machine use
+    State, closed, line, plain, quoted as inside, resume, return, start
+from native.List use get_elem?, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub take-push : (list : List ℕ) (i item : ℕ)
+    → get_elem? list i ≡ some item
+    → take (suc i) list ≡ take i list ++ [ item ]
+take-push [] i item is = absurd (grind only is)
+take-push (first ∷ list) zero item is = grind only is
+take-push (first ∷ list) (suc i) item is = ap (λ it. first ∷ it) (take-push list i item is)
+
+-- In each state, a few bytes more end the text.
+pub completion :
+    (sep : ℕ) (state : State) (records : List Record) (fields : List Field) (field : Field)
+    → (rest : List ℕ) × (all : List Record) × (resume sep state records fields field rest
+        ≡ some all)
+completion sep line records fields field = ([], records, refl)
+completion sep start records fields field = ([], records ++ [ fields ++ [ field ++ [] ] ], refl)
+completion sep plain records fields field = ([], records ++ [ fields ++ [ field ++ [] ] ], refl)
+completion sep closed records fields field = ([], records ++ [ fields ++ [ field ++ [] ] ], refl)
+completion sep inside records fields field =
+    ([ 34 ], records ++ [ fields ++ [ field ++ [] ] ], refl)
+completion sep return records fields field =
+    ([ 10 ], records ++ [ fields ++ [ field ++ [] ] ], refl)
+
+-- What reading has reached can become CSV.
+pub reached :
+    (sep : ℕ) (front : List ℕ) (state : State) (records : List Record) (fields : List Field)
+    (field : Field)
+    → IsSeparator sep
+    → ((rest : List ℕ) → parsed sep (front ++ rest) ≡ resume sep state records fields field rest)
+    → IsStart sep front
+reached sep front state records fields field valid same =
+    let it = completion sep state records fields field in
+    (it.0, it.1, (exactly sep (front ++ it.0) (some it.1) valid (same it.0 ∙ it.2) it.1).0 refl)
+
+-- What reading can't take, whatever follows, isn't CSV.
+pub never : (sep : ℕ) (text : List ℕ) (records : List Record)
+    → IsSeparator sep
+    → parsed sep text ≡ none
+    → IsCsv sep text records
+    → ⊥
+never sep text records valid stops is =
+    absurd (grind only ((exactly sep text none valid stops records).1 is))
+
+pub stopped : (sep : ℕ) (front : List ℕ)
+    → IsSeparator sep
+    → ((rest : List ℕ) → parsed sep (front ++ rest) ≡ none)
+    → IsStart sep front
+    → ⊥
+stopped sep front valid stops begun =
+    never sep (front ++ begun.0) begun.1 valid (stops begun.0) begun.2

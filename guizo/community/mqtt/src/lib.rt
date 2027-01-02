@@ -1,0 +1,941 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle-mqtt`: Sans-I/O OASIS MQTT v3.1.1 and MQTT v5.0 binary wire codec, streaming
+//! `MqttFramer`, and `+` / `#` wildcard `TopicRouter` trie.
+
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::string::String;
+use std::vec::Vec;
+
+pub const MAX_MQTT_VAR_INT: usize = 268_435_455;
+pub const DEFAULT_MAX_MQTT_PACKET_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MqttVersion {
+    V311 = 4,
+    V5 = 5,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum QoS {
+    AtMostOnce = 0,
+    AtLeastOnce = 1,
+    ExactlyOnce = 2,
+}
+
+impl QoS {
+    pub fn from_u8(v: u8) -> Result<QoS, MqttError> {
+        match v {
+            0 => Ok(QoS::AtMostOnce),
+            1 => Ok(QoS::AtLeastOnce),
+            2 => Ok(QoS::ExactlyOnce),
+            _ => Err(MqttError::InvalidQoS(v)),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MqttError {
+    UnexpectedEof,
+    MalformedVarInt,
+    PacketTooLarge,
+    UnsupportedPacketType(u8),
+    UnsupportedProtocolVersion(u8),
+    InvalidHeaderFlags,
+    InvalidQoS(u8),
+    MissingPacketId,
+    InvalidUtf8,
+    StringTooLong,
+    InvalidTopicName,
+    InvalidTopicFilter,
+    UnknownPropertyId(u8),
+}
+
+// ---------------------------------------------------------------------------
+// 1. Variable Byte Integer & UTF-8 String Primitives
+// ---------------------------------------------------------------------------
+
+pub fn encode_var_int(mut x: usize, out: &mut Vec<u8>) -> Result<(), MqttError> {
+    if x > MAX_MQTT_VAR_INT {
+        return Err(MqttError::PacketTooLarge);
+    }
+    loop {
+        let mut encoded = (x & 0x7F) as u8;
+        x >>= 7;
+        if x > 0 {
+            encoded |= 0x80;
+        }
+        out.push(encoded);
+        if x == 0 {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Returns `Ok(Some((value, bytes_used)))` if complete, `Ok(None)` if more bytes needed,
+/// or `Err(MalformedVarInt)` if > 4 continuation bytes.
+pub fn decode_var_int_partial(buf: &[u8]) -> Result<Option<(usize, usize)>, MqttError> {
+    let mut multiplier = 1usize;
+    let mut value = 0usize;
+    let mut idx = 0usize;
+    loop {
+        if idx >= buf.len() {
+            return Ok(None);
+        }
+        let encoded = buf[idx];
+        value += ((encoded & 0x7F) as usize) * multiplier;
+        idx += 1;
+        if (encoded & 0x80) == 0 {
+            return Ok(Some((value, idx)));
+        }
+        if idx >= 4 {
+            return Err(MqttError::MalformedVarInt);
+        }
+        multiplier *= 128;
+    }
+}
+
+fn write_mqtt_str(s: &str, out: &mut Vec<u8>) -> Result<(), MqttError> {
+    if s.len() > u16::MAX as usize || s.as_bytes().contains(&0) {
+        return Err(MqttError::StringTooLong);
+    }
+    out.extend_from_slice(&(s.len() as u16).to_be_bytes());
+    out.extend_from_slice(s.as_bytes());
+    Ok(())
+}
+
+fn write_mqtt_bin(b: &[u8], out: &mut Vec<u8>) -> Result<(), MqttError> {
+    if b.len() > u16::MAX as usize {
+        return Err(MqttError::StringTooLong);
+    }
+    out.extend_from_slice(&(b.len() as u16).to_be_bytes());
+    out.extend_from_slice(b);
+    Ok(())
+}
+
+struct Cursor<'a> {
+    buf: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Cursor<'a> {
+    fn rem(&self) -> usize {
+        self.buf.len().saturating_sub(self.pos)
+    }
+
+    fn take(&mut self, n: usize) -> Result<&'a [u8], MqttError> {
+        if self.pos + n > self.buf.len() {
+            return Err(MqttError::UnexpectedEof);
+        }
+        let s = &self.buf[self.pos..self.pos + n];
+        self.pos += n;
+        Ok(s)
+    }
+
+    fn read_u8(&mut self) -> Result<u8, MqttError> {
+        Ok(self.take(1)?[0])
+    }
+
+    fn read_u16(&mut self) -> Result<u16, MqttError> {
+        let s = self.take(2)?;
+        Ok(u16::from_be_bytes([s[0], s[1]]))
+    }
+
+    fn read_u32(&mut self) -> Result<u32, MqttError> {
+        let s = self.take(4)?;
+        Ok(u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
+    }
+
+    fn read_var_int(&mut self) -> Result<usize, MqttError> {
+        match decode_var_int_partial(&self.buf[self.pos..])? {
+            Some((v, used)) => {
+                self.pos += used;
+                Ok(v)
+            }
+            None => Err(MqttError::UnexpectedEof),
+        }
+    }
+
+    fn read_str(&mut self) -> Result<String, MqttError> {
+        let len = self.read_u16()? as usize;
+        let raw = self.take(len)?;
+        if raw.contains(&0) {
+            return Err(MqttError::InvalidUtf8);
+        }
+        let s = core::str::from_utf8(raw).map_err(|_| MqttError::InvalidUtf8)?;
+        Ok(String::from(s))
+    }
+
+    fn read_bin(&mut self) -> Result<Vec<u8>, MqttError> {
+        let len = self.read_u16()? as usize;
+        Ok(self.take(len)?.to_vec())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Topic Name & Wildcard Filter Validation + `TopicRouter` Trie
+// ---------------------------------------------------------------------------
+
+pub fn validate_publish_topic(topic: &str) -> Result<(), MqttError> {
+    if topic.is_empty()
+        || topic.len() > u16::MAX as usize
+        || topic.contains('+')
+        || topic.contains('#')
+        || topic.contains('\0')
+    {
+        return Err(MqttError::InvalidTopicName);
+    }
+    Ok(())
+}
+
+pub fn validate_topic_filter(filter: &str) -> Result<(), MqttError> {
+    if filter.is_empty() || filter.len() > u16::MAX as usize || filter.contains('\0') {
+        return Err(MqttError::InvalidTopicFilter);
+    }
+    let levels: Vec<&str> = filter.split('/').collect();
+    for (idx, &lvl) in levels.iter().enumerate() {
+        if lvl.contains('+') && lvl != "+" {
+            return Err(MqttError::InvalidTopicFilter);
+        }
+        if lvl.contains('#') && (lvl != "#" || idx + 1 != levels.len()) {
+            return Err(MqttError::InvalidTopicFilter);
+        }
+    }
+    Ok(())
+}
+
+/// Checks whether `filter` (supporting `+` and `#`) matches `topic` per OASIS MQTT §4.7.
+pub fn topic_matches(filter: &str, topic: &str) -> bool {
+    if validate_topic_filter(filter).is_err() || validate_publish_topic(topic).is_err() {
+        return false;
+    }
+    // OASIS MQTT §4.7.2: Topics beginning with '$' MUST NOT match filters starting with '+' or '#'
+    if topic.starts_with('$') && (filter.starts_with('+') || filter.starts_with('#')) {
+        return false;
+    }
+    let f_lvls: Vec<&str> = filter.split('/').collect();
+    let t_lvls: Vec<&str> = topic.split('/').collect();
+    let mut fi = 0usize;
+    let mut ti = 0usize;
+
+    while fi < f_lvls.len() {
+        let fl = f_lvls[fi];
+        if fl == "#" {
+            return true;
+        }
+        if ti >= t_lvls.len() {
+            return false;
+        }
+        if fl != "+" && fl != t_lvls[ti] {
+            return false;
+        }
+        fi += 1;
+        ti += 1;
+    }
+    ti == t_lvls.len()
+}
+
+#[derive(Clone, Debug)]
+struct TrieNode<V> {
+    children: BTreeMap<String, TrieNode<V>>,
+    single_wildcard: Option<Box<TrieNode<V>>>,
+    multi_wildcard_subs: BTreeSet<V>,
+    exact_subs: BTreeSet<V>,
+}
+
+impl<V: Ord + Clone> Default for TrieNode<V> {
+    fn default() -> TrieNode<V> {
+        TrieNode {
+            children: BTreeMap::new(),
+            single_wildcard: None,
+            multi_wildcard_subs: BTreeSet::new(),
+            exact_subs: BTreeSet::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct TopicRouter<V: Ord + Clone> {
+    root: TrieNode<V>,
+}
+
+impl<V: Ord + Clone> Default for TopicRouter<V> {
+    fn default() -> TopicRouter<V> {
+        TopicRouter::new()
+    }
+}
+
+impl<V: Ord + Clone> TopicRouter<V> {
+    pub fn new() -> TopicRouter<V> {
+        TopicRouter {
+            root: TrieNode::default(),
+        }
+    }
+
+    pub fn subscribe(&mut self, filter: &str, subscriber: V) -> Result<(), MqttError> {
+        validate_topic_filter(filter)?;
+        let levels: Vec<&str> = filter.split('/').collect();
+        let mut cur = &mut self.root;
+        for (idx, &lvl) in levels.iter().enumerate() {
+            if lvl == "#" {
+                cur.multi_wildcard_subs.insert(subscriber);
+                return Ok(());
+            } else if lvl == "+" {
+                if cur.single_wildcard.is_none() {
+                    cur.single_wildcard = Some(Box::new(TrieNode::default()));
+                }
+                cur = cur.single_wildcard.as_mut().unwrap();
+            } else {
+                cur = cur.children.entry(String::from(lvl)).or_default();
+            }
+            if idx + 1 == levels.len() {
+                cur.exact_subs.insert(subscriber);
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn match_topic(&self, topic: &str) -> Result<Vec<V>, MqttError> {
+        validate_publish_topic(topic)?;
+        let is_dollar = topic.starts_with('$');
+        let levels: Vec<&str> = topic.split('/').collect();
+        let mut matched = BTreeSet::new();
+        Self::collect_matches(&self.root, &levels, 0, is_dollar, &mut matched);
+        Ok(matched.into_iter().collect())
+    }
+
+    fn collect_matches(
+        node: &TrieNode<V>,
+        levels: &[&str],
+        depth: usize,
+        is_dollar: bool,
+        out: &mut BTreeSet<V>,
+    ) {
+        if !(depth == 0 && is_dollar) {
+            for s in &node.multi_wildcard_subs {
+                out.insert(s.clone());
+            }
+        }
+        if depth == levels.len() {
+            for s in &node.exact_subs {
+                out.insert(s.clone());
+            }
+            // Note: trailing `/#` at child level also matches parent topic (`sport/tennis` matches `sport/tennis/#`)!
+            if let Some(child_multi) = node.children.get("") {
+                let _ = child_multi;
+            }
+            return;
+        }
+        let seg = levels[depth];
+        if let Some(exact_child) = node.children.get(seg) {
+            if depth + 1 == levels.len() {
+                for s in &exact_child.multi_wildcard_subs {
+                    out.insert(s.clone());
+                }
+            }
+            Self::collect_matches(exact_child, levels, depth + 1, is_dollar, out);
+        }
+        if !(depth == 0 && is_dollar) {
+            if let Some(ref plus_child) = node.single_wildcard {
+                if depth + 1 == levels.len() {
+                    for s in &plus_child.multi_wildcard_subs {
+                        out.insert(s.clone());
+                    }
+                }
+                Self::collect_matches(plus_child, levels, depth + 1, is_dollar, out);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3. MQTT v3.1.1 & v5.0 Control Packets & Codec
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MqttProperties {
+    pub content_type: Option<String>,
+    pub message_expiry_interval: Option<u32>,
+    pub user_properties: Vec<(String, String)>,
+}
+
+impl MqttProperties {
+    fn encode(&self, out: &mut Vec<u8>) -> Result<(), MqttError> {
+        let mut buf = Vec::new();
+        if let Some(exp) = self.message_expiry_interval {
+            buf.push(0x02);
+            buf.extend_from_slice(&exp.to_be_bytes());
+        }
+        if let Some(ref ct) = self.content_type {
+            buf.push(0x03);
+            write_mqtt_str(ct, &mut buf)?;
+        }
+        for (k, v) in &self.user_properties {
+            buf.push(0x26);
+            write_mqtt_str(k, &mut buf)?;
+            write_mqtt_str(v, &mut buf)?;
+        }
+        encode_var_int(buf.len(), out)?;
+        out.extend_from_slice(&buf);
+        Ok(())
+    }
+
+    fn decode(cur: &mut Cursor<'_>) -> Result<MqttProperties, MqttError> {
+        let prop_len = cur.read_var_int()?;
+        let prop_slice = cur.take(prop_len)?;
+        let mut pcur = Cursor {
+            buf: prop_slice,
+            pos: 0,
+        };
+        let mut props = MqttProperties::default();
+        while pcur.rem() > 0 {
+            let id = pcur.read_u8()?;
+            match id {
+                0x01 => {
+                    let _ = pcur.read_u8()?;
+                }
+                0x02 => {
+                    props.message_expiry_interval = Some(pcur.read_u32()?);
+                }
+                0x03 => {
+                    props.content_type = Some(pcur.read_str()?);
+                }
+                0x08 | 0x12 | 0x15 | 0x1A | 0x1C | 0x1F => {
+                    let _ = pcur.read_str()?;
+                }
+                0x09 | 0x16 => {
+                    let _ = pcur.read_bin()?;
+                }
+                0x21 | 0x22 | 0x23 | 0x33 => {
+                    let _ = pcur.read_u16()?;
+                }
+                0x11 | 0x27 => {
+                    let _ = pcur.read_u32()?;
+                }
+                0x26 => {
+                    let k = pcur.read_str()?;
+                    let v = pcur.read_str()?;
+                    props.user_properties.push((k, v));
+                }
+                other => return Err(MqttError::UnknownPropertyId(other)),
+            }
+        }
+        Ok(props)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConnectPacket {
+    pub version: MqttVersion,
+    pub client_id: String,
+    pub clean_start: bool,
+    pub keep_alive_sec: u16,
+    pub username: Option<String>,
+    pub password: Option<Vec<u8>>,
+    pub properties: MqttProperties,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublishPacket {
+    pub dup: bool,
+    pub qos: QoS,
+    pub retain: bool,
+    pub topic: String,
+    pub packet_id: Option<u16>,
+    pub properties: MqttProperties,
+    pub payload: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MqttPacket {
+    Connect(ConnectPacket),
+    ConnAck {
+        session_present: bool,
+        reason_code: u8,
+        properties: MqttProperties,
+    },
+    Publish(PublishPacket),
+    PubAck {
+        packet_id: u16,
+    },
+    PubRec {
+        packet_id: u16,
+    },
+    PubRel {
+        packet_id: u16,
+    },
+    PubComp {
+        packet_id: u16,
+    },
+    Subscribe {
+        packet_id: u16,
+        filters: Vec<(String, QoS)>,
+        properties: MqttProperties,
+    },
+    SubAck {
+        packet_id: u16,
+        return_codes: Vec<u8>,
+    },
+    Unsubscribe {
+        packet_id: u16,
+        filters: Vec<String>,
+    },
+    UnsubAck {
+        packet_id: u16,
+    },
+    PingReq,
+    PingResp,
+    Disconnect {
+        reason_code: u8,
+    },
+}
+
+impl MqttPacket {
+    pub fn encode(&self, version: MqttVersion) -> Result<Vec<u8>, MqttError> {
+        let mut body = Vec::new();
+        let first_byte: u8;
+
+        match self {
+            MqttPacket::Connect(c) => {
+                first_byte = 0x10;
+                write_mqtt_str("MQTT", &mut body)?;
+                body.push(c.version as u8);
+                let mut flags = 0u8;
+                if c.clean_start {
+                    flags |= 0x02;
+                }
+                if c.username.is_some() {
+                    flags |= 0x80;
+                }
+                if c.password.is_some() {
+                    flags |= 0x40;
+                }
+                body.push(flags);
+                body.extend_from_slice(&c.keep_alive_sec.to_be_bytes());
+                if c.version == MqttVersion::V5 {
+                    c.properties.encode(&mut body)?;
+                }
+                write_mqtt_str(&c.client_id, &mut body)?;
+                if let Some(ref u) = c.username {
+                    write_mqtt_str(u, &mut body)?;
+                }
+                if let Some(ref p) = c.password {
+                    write_mqtt_bin(p, &mut body)?;
+                }
+            }
+            MqttPacket::ConnAck {
+                session_present,
+                reason_code,
+                properties,
+            } => {
+                first_byte = 0x20;
+                body.push(if *session_present { 1 } else { 0 });
+                body.push(*reason_code);
+                if version == MqttVersion::V5 {
+                    properties.encode(&mut body)?;
+                }
+            }
+            MqttPacket::Publish(p) => {
+                validate_publish_topic(&p.topic)?;
+                let mut fb = 0x30u8;
+                if p.dup {
+                    fb |= 0x08;
+                }
+                fb |= (p.qos as u8) << 1;
+                if p.retain {
+                    fb |= 0x01;
+                }
+                first_byte = fb;
+                write_mqtt_str(&p.topic, &mut body)?;
+                if p.qos != QoS::AtMostOnce {
+                    let pid = p.packet_id.ok_or(MqttError::MissingPacketId)?;
+                    body.extend_from_slice(&pid.to_be_bytes());
+                }
+                if version == MqttVersion::V5 {
+                    p.properties.encode(&mut body)?;
+                }
+                body.extend_from_slice(&p.payload);
+            }
+            MqttPacket::PubAck { packet_id } => {
+                first_byte = 0x40;
+                body.extend_from_slice(&packet_id.to_be_bytes());
+            }
+            MqttPacket::PubRec { packet_id } => {
+                first_byte = 0x50;
+                body.extend_from_slice(&packet_id.to_be_bytes());
+            }
+            MqttPacket::PubRel { packet_id } => {
+                first_byte = 0x62;
+                body.extend_from_slice(&packet_id.to_be_bytes());
+            }
+            MqttPacket::PubComp { packet_id } => {
+                first_byte = 0x70;
+                body.extend_from_slice(&packet_id.to_be_bytes());
+            }
+            MqttPacket::Subscribe {
+                packet_id,
+                filters,
+                properties,
+            } => {
+                first_byte = 0x82;
+                body.extend_from_slice(&packet_id.to_be_bytes());
+                if version == MqttVersion::V5 {
+                    properties.encode(&mut body)?;
+                }
+                for (flt, qos) in filters {
+                    validate_topic_filter(flt)?;
+                    write_mqtt_str(flt, &mut body)?;
+                    body.push(*qos as u8);
+                }
+            }
+            MqttPacket::SubAck {
+                packet_id,
+                return_codes,
+            } => {
+                first_byte = 0x90;
+                body.extend_from_slice(&packet_id.to_be_bytes());
+                if version == MqttVersion::V5 {
+                    MqttProperties::default().encode(&mut body)?;
+                }
+                body.extend_from_slice(return_codes);
+            }
+            MqttPacket::Unsubscribe { packet_id, filters } => {
+                first_byte = 0xA2;
+                body.extend_from_slice(&packet_id.to_be_bytes());
+                if version == MqttVersion::V5 {
+                    MqttProperties::default().encode(&mut body)?;
+                }
+                for flt in filters {
+                    write_mqtt_str(flt, &mut body)?;
+                }
+            }
+            MqttPacket::UnsubAck { packet_id } => {
+                first_byte = 0xB0;
+                body.extend_from_slice(&packet_id.to_be_bytes());
+                if version == MqttVersion::V5 {
+                    MqttProperties::default().encode(&mut body)?;
+                    body.push(0x00);
+                }
+            }
+            MqttPacket::PingReq => {
+                first_byte = 0xC0;
+            }
+            MqttPacket::PingResp => {
+                first_byte = 0xD0;
+            }
+            MqttPacket::Disconnect { reason_code } => {
+                first_byte = 0xE0;
+                if version == MqttVersion::V5 && *reason_code != 0 {
+                    body.push(*reason_code);
+                    MqttProperties::default().encode(&mut body)?;
+                }
+            }
+        }
+
+        let mut frame = Vec::with_capacity(5 + body.len());
+        frame.push(first_byte);
+        encode_var_int(body.len(), &mut frame)?;
+        frame.extend_from_slice(&body);
+        Ok(frame)
+    }
+
+    pub fn decode(raw: &[u8], version: MqttVersion) -> Result<MqttPacket, MqttError> {
+        if raw.len() < 2 {
+            return Err(MqttError::UnexpectedEof);
+        }
+        let first = raw[0];
+        let Some((rem_len, var_bytes)) = decode_var_int_partial(&raw[1..])? else {
+            return Err(MqttError::UnexpectedEof);
+        };
+        let hdr_len = 1 + var_bytes;
+        if hdr_len + rem_len != raw.len() {
+            return Err(MqttError::UnexpectedEof);
+        }
+        let mut cur = Cursor {
+            buf: &raw[hdr_len..],
+            pos: 0,
+        };
+        let pkt_type = first >> 4;
+        let flags = first & 0x0F;
+
+        match pkt_type {
+            1 => {
+                let proto = cur.read_str()?;
+                if proto != "MQTT" {
+                    return Err(MqttError::UnsupportedProtocolVersion(0));
+                }
+                let ver_byte = cur.read_u8()?;
+                let ver = match ver_byte {
+                    4 => MqttVersion::V311,
+                    5 => MqttVersion::V5,
+                    other => return Err(MqttError::UnsupportedProtocolVersion(other)),
+                };
+                let cflags = cur.read_u8()?;
+                let keep_alive = cur.read_u16()?;
+                let props = if ver == MqttVersion::V5 {
+                    MqttProperties::decode(&mut cur)?
+                } else {
+                    MqttProperties::default()
+                };
+                let client_id = cur.read_str()?;
+                let username = if (cflags & 0x80) != 0 {
+                    Some(cur.read_str()?)
+                } else {
+                    None
+                };
+                let password = if (cflags & 0x40) != 0 {
+                    Some(cur.read_bin()?)
+                } else {
+                    None
+                };
+                Ok(MqttPacket::Connect(ConnectPacket {
+                    version: ver,
+                    client_id,
+                    clean_start: (cflags & 0x02) != 0,
+                    keep_alive_sec: keep_alive,
+                    username,
+                    password,
+                    properties: props,
+                }))
+            }
+            2 => {
+                let ack_flags = cur.read_u8()?;
+                let rc = cur.read_u8()?;
+                let props = if version == MqttVersion::V5 && cur.rem() > 0 {
+                    MqttProperties::decode(&mut cur)?
+                } else {
+                    MqttProperties::default()
+                };
+                Ok(MqttPacket::ConnAck {
+                    session_present: (ack_flags & 0x01) != 0,
+                    reason_code: rc,
+                    properties: props,
+                })
+            }
+            3 => {
+                let dup = (flags & 0x08) != 0;
+                let qos = QoS::from_u8((flags >> 1) & 0x03)?;
+                let retain = (flags & 0x01) != 0;
+                let topic = cur.read_str()?;
+                validate_publish_topic(&topic)?;
+                let packet_id = if qos != QoS::AtMostOnce {
+                    Some(cur.read_u16()?)
+                } else {
+                    None
+                };
+                let props = if version == MqttVersion::V5 {
+                    MqttProperties::decode(&mut cur)?
+                } else {
+                    MqttProperties::default()
+                };
+                let payload = cur.take(cur.rem())?.to_vec();
+                Ok(MqttPacket::Publish(PublishPacket {
+                    dup,
+                    qos,
+                    retain,
+                    topic,
+                    packet_id,
+                    properties: props,
+                    payload,
+                }))
+            }
+            4 => Ok(MqttPacket::PubAck {
+                packet_id: cur.read_u16()?,
+            }),
+            5 => Ok(MqttPacket::PubRec {
+                packet_id: cur.read_u16()?,
+            }),
+            6 => {
+                if flags != 0x02 {
+                    return Err(MqttError::InvalidHeaderFlags);
+                }
+                Ok(MqttPacket::PubRel {
+                    packet_id: cur.read_u16()?,
+                })
+            }
+            7 => Ok(MqttPacket::PubComp {
+                packet_id: cur.read_u16()?,
+            }),
+            8 => {
+                if flags != 0x02 {
+                    return Err(MqttError::InvalidHeaderFlags);
+                }
+                let packet_id = cur.read_u16()?;
+                let props = if version == MqttVersion::V5 {
+                    MqttProperties::decode(&mut cur)?
+                } else {
+                    MqttProperties::default()
+                };
+                let mut filters = Vec::new();
+                while cur.rem() > 0 {
+                    let flt = cur.read_str()?;
+                    validate_topic_filter(&flt)?;
+                    let opts = cur.read_u8()?;
+                    let qos = QoS::from_u8(opts & 0x03)?;
+                    filters.push((flt, qos));
+                }
+                Ok(MqttPacket::Subscribe {
+                    packet_id,
+                    filters,
+                    properties: props,
+                })
+            }
+            9 => {
+                let packet_id = cur.read_u16()?;
+                if version == MqttVersion::V5 {
+                    let _ = MqttProperties::decode(&mut cur)?;
+                }
+                let codes = cur.take(cur.rem())?.to_vec();
+                Ok(MqttPacket::SubAck {
+                    packet_id,
+                    return_codes: codes,
+                })
+            }
+            10 => {
+                let packet_id = cur.read_u16()?;
+                if version == MqttVersion::V5 {
+                    let _ = MqttProperties::decode(&mut cur)?;
+                }
+                let mut filters = Vec::new();
+                while cur.rem() > 0 {
+                    filters.push(cur.read_str()?);
+                }
+                Ok(MqttPacket::Unsubscribe { packet_id, filters })
+            }
+            11 => {
+                let packet_id = cur.read_u16()?;
+                Ok(MqttPacket::UnsubAck { packet_id })
+            }
+            12 => Ok(MqttPacket::PingReq),
+            13 => Ok(MqttPacket::PingResp),
+            14 => {
+                let rc = if cur.rem() > 0 { cur.read_u8()? } else { 0 };
+                Ok(MqttPacket::Disconnect { reason_code: rc })
+            }
+            other => Err(MqttError::UnsupportedPacketType(other)),
+        }
+    }
+}
+
+pub struct MqttFramer {
+    buf: Vec<u8>,
+    version: MqttVersion,
+    max_packet_bytes: usize,
+}
+
+impl MqttFramer {
+    pub fn new(version: MqttVersion, max_packet_bytes: usize) -> MqttFramer {
+        MqttFramer {
+            buf: Vec::new(),
+            version,
+            max_packet_bytes,
+        }
+    }
+
+    pub fn push_bytes(&mut self, bytes: &[u8]) {
+        self.buf.extend_from_slice(bytes);
+    }
+
+    pub fn next_packet(&mut self) -> Result<Option<MqttPacket>, MqttError> {
+        if self.buf.len() < 2 {
+            return Ok(None);
+        }
+        let Some((rem_len, var_used)) = decode_var_int_partial(&self.buf[1..])? else {
+            return Ok(None);
+        };
+        let total = 1 + var_used + rem_len;
+        if total > self.max_packet_bytes {
+            return Err(MqttError::PacketTooLarge);
+        }
+        if self.buf.len() < total {
+            return Ok(None);
+        }
+        let raw: Vec<u8> = self.buf.drain(..total).collect();
+        MqttPacket::decode(&raw, self.version).map(Some)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mqtt5_connect_publish_subscribe_streaming_framer_and_properties() {
+        let mut props = MqttProperties::default();
+        props.content_type = Some(String::from("application/json"));
+        props
+            .user_properties
+            .push((String::from("market"), String::from("MODEL_A")));
+
+        let conn = MqttPacket::Connect(ConnectPacket {
+            version: MqttVersion::V5,
+            client_id: String::from("gw-node-1"),
+            clean_start: true,
+            keep_alive_sec: 30,
+            username: Some(String::from("quant")),
+            password: Some(b"secret".to_vec()),
+            properties: props.clone(),
+        });
+        let pub_pkt = MqttPacket::Publish(PublishPacket {
+            dup: false,
+            qos: QoS::AtLeastOnce,
+            retain: true,
+            topic: String::from("markets/MODEL_A/klines/1m"),
+            packet_id: Some(42),
+            properties: props,
+            payload: br#"{"c":10200}"#.to_vec(),
+        });
+        let sub_pkt = MqttPacket::Subscribe {
+            packet_id: 7,
+            filters: vec![(String::from("markets/+/klines/#"), QoS::AtLeastOnce)],
+            properties: MqttProperties::default(),
+        };
+
+        let mut stream = Vec::new();
+        stream.extend_from_slice(&conn.encode(MqttVersion::V5).unwrap());
+        stream.extend_from_slice(&pub_pkt.encode(MqttVersion::V5).unwrap());
+        stream.extend_from_slice(&sub_pkt.encode(MqttVersion::V5).unwrap());
+
+        let mut framer = MqttFramer::new(MqttVersion::V5, DEFAULT_MAX_MQTT_PACKET_BYTES);
+        for chunk in stream.chunks(5) {
+            framer.push_bytes(chunk);
+        }
+        assert_eq!(framer.next_packet().unwrap(), Some(conn));
+        assert_eq!(framer.next_packet().unwrap(), Some(pub_pkt));
+        assert_eq!(framer.next_packet().unwrap(), Some(sub_pkt));
+        assert_eq!(framer.next_packet().unwrap(), None);
+    }
+
+    #[test]
+    fn mqtt_wildcard_topic_router_and_sys_topic_isolation() {
+        let mut router = TopicRouter::new();
+        router.subscribe("markets/+/klines/#", 101u32).unwrap();
+        router.subscribe("markets/MODEL_A/trades", 102u32).unwrap();
+        router.subscribe("#", 999u32).unwrap();
+        router.subscribe("$SYS/#", 777u32).unwrap();
+
+        assert_eq!(
+            router.match_topic("markets/MODEL_A/klines/1m").unwrap(),
+            vec![101, 999]
+        );
+        assert_eq!(
+            router.match_topic("markets/MODEL_A/klines").unwrap(),
+            vec![101, 999]
+        );
+        assert_eq!(
+            router.match_topic("markets/MODEL_A/trades").unwrap(),
+            vec![102, 999]
+        );
+        // OASIS §4.7.2: '#' subscriber 999 MUST NOT receive '$SYS/broker/uptime'!
+        assert_eq!(
+            router.match_topic("$SYS/broker/uptime").unwrap(),
+            vec![777]
+        );
+        assert!(router.subscribe("markets/#/invalid", 1).is_err());
+    }
+}

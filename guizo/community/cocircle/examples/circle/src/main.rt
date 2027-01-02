@@ -1,0 +1,23 @@
+#![targets("x86_64-linux")]
+
+use cocircle::{circle_side, CircleSide, Point};
+
+fn position(a: Point, b: Point, c: Point, p: Point) -> &'static str {
+    match circle_side(a, b, c, p) {
+        CircleSide::NoCircle => "no unique circle",
+        CircleSide::Inside => "inside",
+        CircleSide::On => "on",
+        CircleSide::Outside => "outside",
+    }
+}
+
+#[unconfined]
+fn main() {
+    let a = Point { x: 0, y: 0 };
+    let b = Point { x: 4, y: 0 };
+    let c = Point { x: 0, y: 4 };
+    let p = Point { x: 2, y: 2 };
+    println!("{}", position(a, c, b, p));
+    println!("{}", position(a, b, c, Point { x: 4, y: 4 }));
+    println!("{}", position(a, b, Point { x: 2, y: 0 }, p));
+}

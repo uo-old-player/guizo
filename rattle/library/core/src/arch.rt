@@ -1,0 +1,8 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! `asm!`. A program that has one gets no verdict.
+
+pub mod unproved;
+
+pub use crate::inline_asm as asm;

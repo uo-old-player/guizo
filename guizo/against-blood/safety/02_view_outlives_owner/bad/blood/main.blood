@@ -1,0 +1,18 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Keeps a view of a list that is already freed.
+namespace app
+
+priv struct Holder { word: view str }
+
+priv fn hold() -> Holder {
+    let words: Vec<str> = []
+    words.push("a word that is long enough to live on the heap".clone())
+    Holder { word: words[0] }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let first = hold()
+    std.sys.Stdio.write_out("${first.word}\n")?
+}

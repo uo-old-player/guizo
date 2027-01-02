@@ -8,10 +8,10 @@ A program that Guizo refuses is as welcome here as one that it takes. The tests 
 
 It takes a browser and an account on the forge. There is nothing to install, and no proof to write.
 
-Think of a program of 30 to 300 lines that does something, and that is not on [the page of the programs](https://guizo-lang.org/programs/) yet. Your own idea needs no task. The [open tasks](https://github.com/cfigueiroa/guizo/labels/everyday%20program) have ideas too: if you take one, say so there.
+Think of a program of 30 to 300 lines that does something, and that is not on [the page of the programs](https://guizo-lang.org/programs/) yet. Your own idea needs no task. The [open tasks](https://github.com/guizo-project/guizo/labels/everyday%20program) have ideas too: if you take one, say so there.
 
 1. **Keep your address private.** On [the page of your e-mails](https://github.com/settings/emails), tick "Keep my email addresses private", if it is not yet. A commit shows the address of its author for good, so the checks refuse a private one.
-2. **[Open a machine in the browser](https://codespaces.new/cfigueiroa/guizo?quickstart=1).** It has `rustc` and Guizo on it. The first time it takes some minutes, and it is ready when `guizo version` answers in its terminal. The forge gives each account some hours a month of these for nothing.
+2. **[Open a machine in the browser](https://codespaces.new/guizo-project/guizo?quickstart=1).** It has `rustc` and Guizo on it. The first time it takes some minutes, and it is ready when `guizo version` answers in its terminal. The forge gives each account some hours a month of these for nothing.
 3. **Write `guizo/everyday/YOUR_PROGRAM/main.rs`.** The name of the folder has small letters, digits and `_`. If the program reads its input, put that in `input.txt` beside it. The file begins with two lines, what it does and who you are:
 
    ```rust
@@ -26,7 +26,7 @@ Think of a program of 30 to 300 lines that does something, and that is not on [t
    python3 guizo/tools/run.py everyday --guizo guizo YOUR_PROGRAM
    ```
 
-5. **Send it.** The commit asks if it may link the machine to a fork of yours, new or old: answer `y`. Then open `https://github.com/cfigueiroa/guizo/compare/main...YOUR-NAME:FORK:my-program?expand=1`, with your account and the name of your fork in it, `guizo` or `rattle`. If you had a fork of Rattle already, the address that the push prints leads to Rattle, which takes no contributions.
+5. **Send it.** The commit asks if it may link the machine to a fork of yours, new or old: answer `y`. Then open `https://github.com/guizo-project/guizo/compare/main...YOUR-NAME:FORK:my-program?expand=1`, with your account and the name of your fork in it, `guizo` or `rattle`. If you had a fork of Rattle already, the address that the push prints leads to Rattle, which takes no contributions.
 
    ```sh
    git switch -c my-program
@@ -50,7 +50,7 @@ The program has to be your own work, or work that you may share under Apache-2.0
 
 ## Without the machine
 
-You can make the files on the page of the forge too, and let [the Rust Playground](https://play.rust-lang.org/) run the program. [The form](https://github.com/cfigueiroa/guizo/new/main/guizo/everyday) for the first file, with the name `YOUR_PROGRAM/main.rs`, puts it on a new branch of your fork. Make `expected.txt` on that same branch, and only then open the pull request. If you use the link a second time, you begin another branch, and each of the two lacks a file.
+You can make the files on the page of the forge too, and let [the Rust Playground](https://play.rust-lang.org/) run the program. [The form](https://github.com/guizo-project/guizo/new/main/guizo/everyday) for the first file, with the name `YOUR_PROGRAM/main.rs`, puts it on a new branch of your fork. Make `expected.txt` on that same branch, and only then open the pull request. If you use the link a second time, you begin another branch, and each of the two lacks a file.
 
 ## Run them on your own machine
 

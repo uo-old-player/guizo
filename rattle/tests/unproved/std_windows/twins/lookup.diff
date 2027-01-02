@@ -1,0 +1,58 @@
+--- net/lookup.rt
++++ net/lookup.windows.rt
+@@ -2,5 +2,8 @@
+ // Modified by the Open Rattle contributors, 2026.
+-// Modified by the Guizo project: see guizo/registry/policy/localhost-names.toml.
+-
+-//! What can be passed as an address. A host's name is looked up in `/etc/hosts`, and then by DNS.
++
++//! What can be passed as an address, on Windows (the twin of `lookup.rt`). A host's name is looked up in the hosts file
++//! (`drivers\etc\hosts` of the system directory, with the byte-order mark of a UTF-8 file skipped), and then by DNS.
++//! `localhost` and every name under it (`a.localhost`, `localhost.`) never go to DNS (RFC 6761 section 6.3): if the
++//! hosts file lists none, they are 127.0.0.1 and then ::1, whereas Linux's `localhost` is 127.0.0.1 alone and
++//! `a.localhost` is asked of DNS. An address that the hosts file lists comes first, in the file's order, as on Linux.
+
+@@ -11,2 +14,3 @@
+ use crate::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6, parse, zone};
++use crate::os::windows::net::{names, resolve};
+ use crate::slice::ToVec;
+@@ -173,2 +177,3 @@
+             found.push(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port));
++            found.push(SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), port));
+         } else {
+@@ -180,3 +185,5 @@
+
+-/// The file is in no particular encoding, and a missing one lists no name. `localhost` needs no right to read it.
++/// The file is in no particular encoding but for a UTF-8 signature at its start, which is skipped, and a missing one
++/// lists no name. `localhost` needs no right to read it. If Windows does not say where the system directory is, no
++/// name is listed.
+ #[partial]
+@@ -185,11 +192,11 @@
+ fn read_hosts(host: &str) -> io::Result<Vec<u8>> {
+-    match fs::read("/etc/hosts") {
++    let Some(path) = resolve::hosts_path() else { return Ok(Vec::new()) };
++    match fs::read(path) {
+         Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+         Err(error) if error.kind() == ErrorKind::PermissionDenied && is_localhost(host) => Ok(Vec::new()),
+-        answer => answer,
+-    }
+-}
+-
+-/// `localhost`, or a name under it. RFC 6761 has a resolver keep these from the name servers, whose answer
+-/// could lead to another machine.
++        Ok(text) => Ok(names::without_bom(text.as_slice()).to_vec()),
++        Err(error) => Err(error),
++    }
++}
++
+ #[partial]
+@@ -197,8 +204,3 @@
+ fn is_localhost(host: &str) -> bool {
+-    let name = host.strip_suffix('.').unwrap_or(host);
+-    let last = match name.rsplit_once('.') {
+-        Some((_, last)) => last,
+-        None => name,
+-    };
+-    last.eq_ignore_ascii_case("localhost")
++    names::is_local_name(host.as_bytes())
+ }

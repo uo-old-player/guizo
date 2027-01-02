@@ -1,0 +1,8 @@
+-- What each function may do besides computing: nothing. The entry holds for every function, so none touches the heap.
+
+from Prim.Native.String use String
+from RattleDescriptions.Mode use Allowance, no_more
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
+allowances = [ ("", no_more) ]

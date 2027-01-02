@@ -1,0 +1,67 @@
+//! Text from outside, such as a file's name, for cells that are one column wide.
+
+use std::char::EscapeUnicode;
+
+ghost { from Rattle.core.specs.Text.Utf8 use encode_all };
+ghost { from Rattle.raisedot.specs.Columns use in_columns, is_one_column };
+
+/// The text in characters that take one column each in most terminals and command nothing, so that a frame's row keeps its place. Latin, Greek
+/// and Cyrillic letters and the signs that names have stay. Every other character is spelled by its number, such as `\u{6e56}`:
+/// control characters, those that are two columns wide or none, and those that nobody looked up here.
+///
+/// A terminal can be set to East Asian widths. It then draws some of the kept ones in two columns, such as Greek and Cyrillic
+/// letters and the ellipsis, and the blocks of a frame too.
+pub fn one_column(text: &str) -> String
+    ensures { (symbols : _) × (text.now ≡ encode_all symbols) × (result ≡ encode_all (in_columns symbols)) }
+{
+    let mut shown = String::new();
+    for symbol in text.chars() {
+        if is_one_column(symbol) {
+            shown.push(symbol);
+        } else {
+            spell(symbol.escape_unicode(), &mut shown);
+        }
+    }
+    shown
+}
+
+fn spell(letters: EscapeUnicode, text: &mut String)
+    ensures { text.new ≡ text.old ++ encode_all letters }
+{
+    for letter in letters {
+        text.push(letter);
+    }
+}
+
+/// Whether a frame can count on it: a symbol of that table, or one that drawings are made of, or the mark U+FFFD. Those are arrows, lines,
+/// blocks, geometric shapes, dots, and the smaller blocks from U+1FB00 on.
+pub fn takes_one_column(symbol: char) -> bool {
+    is_one_column(symbol)
+        || matches!(
+            symbol as u32,
+            0x2190..=0x21ff
+                | 0x2500..=0x25fc
+                | 0x2800..=0x28ff
+                | 0xfffd
+                | 0x1fb00..=0x1fb92
+                | 0x1fb94..=0x1fbca
+                | 0x1fbf0..=0x1fbf9
+        )
+}
+
+/// `tools/check-columns.py` compares this table and the ranges above with Unicode's own.
+fn is_one_column(symbol: char) -> bool
+    ensures { result ≡ is_one_column symbol }
+{
+    match symbol as u32 {
+        0x20..=0x7e => true,
+        // Without the soft hyphen, 0xad.
+        0xa1..=0xac | 0xae..=0x24f => true,
+        0x386..=0x38a | 0x38c | 0x38e..=0x3a1 | 0x3a3..=0x3ff => true,
+        // Without the marks that stand over another letter.
+        0x400..=0x482 | 0x48a..=0x52f => true,
+        // Dashes, quotes, a bullet, an ellipsis, and the signs for euro and number.
+        0x2010..=0x2015 | 0x2018..=0x201f | 0x2022 | 0x2026 | 0x20ac | 0x2116 => true,
+        _ => false,
+    }
+}

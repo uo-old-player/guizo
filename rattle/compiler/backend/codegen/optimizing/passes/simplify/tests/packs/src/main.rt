@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: the cases of words that a loop writes, and of slow lines that wait
+// for the turn before.
 
 //! Operations on neighboring doubles, in Mid written by hand, and the near misses that stay apart.
 
 use ids::Class;
-use machine::{Float, Size, Width};
-use mid::{Addr, Base, BinOp, FloatOp, Func, Index, Inst, LaneOp, Reg, Term};
+use machine::{Float, FloatUn, Size, Width};
+use mid::{Addr, Base, BinOp, Cond, FloatOp, Func, Index, Inst, LaneOp, Reg, Term, Test};
 use mid_func::operand::{imm, reg};
 use mid_func::{build, lanes};
 use o3_passes::Tables;
@@ -122,8 +124,188 @@ fn four(f: &mut Func, order: Order) {
     build::end(f, entry, Term::Return { values });
 }
 
+/// Where two words are read side by side that a loop writes in each turn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reader {
+    /// After the loop, each with a word of its own.
+    After,
+    /// The same, and both lines read one word.
+    AfterTwice,
+    /// In the loop, which stores what it makes of them, and after it too.
+    Inside,
+}
+
+/// Works on two neighboring words with `x` and `y`, and stores them.
+fn work_on(f: &mut Func, x: Reg, y: Reg, k: i32) {
+    let mut words = [x, y];
+    for i in 0..2 {
+        let own = load(f, Class::Float, at(FROM, 64 + 8 * (k + i as i32)));
+        let product = float(f, FloatOp::Mul, words[i], own);
+        words[i] = float(f, FloatOp::Add, product, own);
+    }
+    store(f, TO, k, words[0]);
+    store(f, TO, k + 1, words[1]);
+}
+
+/// Adds to two words as often as the third parameter says.
+fn sums(f: &mut Func, reader: Reader) {
+    build::clear(f);
+    for _ in 0..3 {
+        let param = build::fresh(f, Class::Int);
+        build::push_result(f, param);
+    }
+    f.params = support::run::from(0, 3);
+    let (entry, turn, after) = (build::label(f), build::label(f), build::label(f));
+    build::start(f, entry);
+    let (x, y) = (load(f, Class::Float, at(FROM, 0)), load(f, Class::Float, at(FROM, 32)));
+    let (left, step) = (build::fresh(f, Class::Int), load(f, Class::Float, at(FROM, 48)));
+    build::push(f, Inst::Move { dst: left, src: reg(Reg { id: 2 }) });
+    build::end(f, entry, Term::Jump { to: turn });
+    build::start(f, turn);
+    for (word, by) in [(x, step), (y, x)] {
+        let (op, f64) = (FloatOp::Add, Float::F64);
+        build::push(f, Inst::FloatBin { op, f: f64, dst: word, lhs: word, rhs: by });
+    }
+    if let Reader::Inside = reader {
+        work_on(f, x, y, 4);
+    }
+    let (op, s) = (BinOp::Sub, Size::S64);
+    build::push(f, Inst::Bin { op, s, dst: left, lhs: reg(left), rhs: imm(1) });
+    let (cond, w) = (Cond::Ne, Width::W64);
+    let test = Test::Int { cond, w, lhs: reg(left), rhs: imm(0) };
+    build::end(f, turn, Term::Branch { test, yes: turn, no: after });
+    build::start(f, after);
+    match reader {
+        Reader::AfterTwice => work_on(f, x, x, 0),
+        Reader::After | Reader::Inside => work_on(f, x, y, 0),
+    }
+    let values = support::run::from(f.noperands, f.noperands);
+    build::end(f, after, Term::Return { values });
+}
+
+const SQRT: FloatOp = FloatOp::Of { op: FloatUn::Sqrt };
+
+/// Gives each of so many words a new value in each turn, through so many roots and a division for
+/// each, where a root waits for the one before. The third parameter says how many turns.
+fn roots(f: &mut Func, words: usize, in_row: u32) {
+    build::clear(f);
+    for _ in 0..3 {
+        let param = build::fresh(f, Class::Int);
+        build::push_result(f, param);
+    }
+    f.params = support::run::from(0, 3);
+    let (entry, turn, after) = (build::label(f), build::label(f), build::label(f));
+    build::start(f, entry);
+    let mut all = [FROM; 8];
+    for k in 0..words {
+        all[k] = load(f, Class::Float, at(FROM, 16 * k as i32));
+    }
+    let (left, step) = (build::fresh(f, Class::Int), load(f, Class::Float, at(FROM, 256)));
+    build::push(f, Inst::Move { dst: left, src: reg(Reg { id: 2 }) });
+    build::end(f, entry, Term::Jump { to: turn });
+    build::start(f, turn);
+    for k in 0..words {
+        let mut x = float(f, FloatOp::Add, all[k], step);
+        for _ in 0..in_row {
+            x = float(f, SQRT, x, x);
+        }
+        let (op, f64) = (FloatOp::Div, Float::F64);
+        build::push(f, Inst::FloatBin { op, f: f64, dst: all[k], lhs: step, rhs: x });
+    }
+    let (op, s) = (BinOp::Sub, Size::S64);
+    build::push(f, Inst::Bin { op, s, dst: left, lhs: reg(left), rhs: imm(1) });
+    let (cond, w) = (Cond::Ne, Width::W64);
+    let test = Test::Int { cond, w, lhs: reg(left), rhs: imm(0) };
+    build::end(f, turn, Term::Branch { test, yes: turn, no: after });
+    build::start(f, after);
+    for k in 0..words {
+        store(f, TO, 2 * k as i32, all[k]);
+    }
+    let values = support::run::from(f.noperands, f.noperands);
+    build::end(f, after, Term::Return { values });
+}
+
+/// How many divisions and roots of one double are left.
+fn slow_lines(f: &Func) -> u32 {
+    let mut count = 0;
+    for row in 0..f.ninsts {
+        count += matches!(
+            f.insts[row],
+            Inst::FloatBin { op: FloatOp::Div | FloatOp::Of { op: FloatUn::Sqrt }, .. }
+        ) as u32;
+    }
+    count
+}
+
+fn case_of_roots(t: &mut Tables, name: &str, words: usize, in_row: u32, apart: u32) {
+    roots(t.function, words, in_row);
+    let is_kept = matches!(run(t), Outcome::Ok);
+    let left = slow_lines(t.function);
+    let holds = is_kept && left == apart;
+    println!("{}: {}", if holds { "ok" } else { "FAILED" }, name);
+    if !holds {
+        println!("  {left} divisions and roots alone");
+    }
+}
+
+/// Whether the block goes back to itself.
+fn turns(f: &Func, b: usize) -> bool {
+    match f.blocks[b].term {
+        Term::Branch { yes, no, .. } => yes.id as usize == b || no.id as usize == b,
+        _ => false,
+    }
+}
+
+/// How many moves to half a vector register stand in the loops, and how many elsewhere.
+fn halves(f: &Func) -> (u32, u32) {
+    let (mut inside, mut outside) = (0, 0);
+    for b in 0..f.nblocks {
+        let insts = f.blocks[b].insts;
+        for row in insts.first..insts.first + insts.len {
+            if let Inst::Move { dst, .. } = f.insts[row as usize] {
+                if matches!(f.classes[dst.id as usize], Class::Low | Class::High) {
+                    if turns(f, b) {
+                        inside += 1;
+                    } else {
+                        outside += 1;
+                    }
+                }
+            }
+        }
+    }
+    (inside, outside)
+}
+
+fn case_of_loop(t: &mut Tables, name: &str, reader: Reader, apart: u32, copies: bool) {
+    sums(t.function, reader);
+    let is_kept = matches!(run(t), Outcome::Ok);
+    let f = &*t.function;
+    let (inside, outside) = halves(f);
+    let holds = is_kept && doubles(f) == apart && (inside > 0) == copies;
+    let word = if holds { "ok" } else { "FAILED" };
+    println!("{word}: {name}");
+    if !holds {
+        println!("  {} on doubles alone, moves to halves: {inside} in the loop, {outside} after", doubles(f));
+    }
+}
+
+/// How many operations on doubles are left that stand alone.
+fn doubles(f: &Func) -> u32 {
+    let mut count = 0;
+    for row in 0..f.ninsts {
+        count += matches!(f.insts[row], Inst::FloatBin { .. }) as u32;
+    }
+    count
+}
+
 fn case(t: &mut Tables, name: &str, order: Order, apart: u32) {
     four(t.function, order);
+    let outcome = run(t);
+    let holds = matches!(outcome, Outcome::Ok) && doubles(t.function) == apart;
+    println!("{}: {}", if holds { "ok" } else { "FAILED" }, name);
+}
+
+fn run(t: &mut Tables) -> Outcome {
     let effort = Effort {
         unrolls: false,
         vectorizes: false,
@@ -131,10 +313,10 @@ fn case(t: &mut Tables, name: &str, order: Order, apart: u32) {
         unroll_growth: 0,
     };
     let mut machine = lanes::NONE;
-    for op in [FloatOp::Add, FloatOp::Mul] {
+    for op in [FloatOp::Add, FloatOp::Mul, FloatOp::Div, SQRT] {
         lanes::add(&mut machine, LaneOp::Float { op }, Width::W64);
     }
-    let outcome = simplify(
+    simplify(
         t.function,
         t.middle.spare,
         t.middle.saved,
@@ -142,14 +324,7 @@ fn case(t: &mut Tables, name: &str, order: Order, apart: u32) {
         t.equations,
         effort,
         machine,
-    );
-    let f = &*t.function;
-    let mut count = 0;
-    for row in 0..f.ninsts {
-        count += matches!(f.insts[row], Inst::FloatBin { .. }) as u32;
-    }
-    let holds = matches!(outcome, Outcome::Ok) && count == apart;
-    println!("{}: {}", if holds { "ok" } else { "FAILED" }, name);
+    )
 }
 
 fn main() {
@@ -160,5 +335,13 @@ fn main() {
         case(t, "a store through another register", Order::Aliased, 8);
         case(t, "an address from a stored word", Order::Chased, 8);
         case(t, "a word that is also read alone", Order::ReadAlone, 1);
+        case_of_loop(t, "two words of a loop, read after it", Reader::After, 2, false);
+        case_of_loop(t, "a word of a loop, read twice after it", Reader::AfterTwice, 1, false);
+        case_of_loop(t, "two words of a loop, read in it", Reader::Inside, 6, true);
+        case_of_roots(t, "four roots of a loop that wait only for the turn before", 4, 1, 0);
+        case_of_roots(t, "six of them, in fours and twos", 6, 1, 0);
+        case_of_roots(t, "three roots, which leave time to start each alone", 3, 1, 6);
+        case_of_roots(t, "one word through four roots in a row", 1, 4, 5);
+        case_of_roots(t, "two words through two roots each in a row", 2, 2, 6);
     }
 }

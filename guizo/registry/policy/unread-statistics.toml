@@ -1,0 +1,12 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "antt/crates/antt-meter/src/lib.rs"
+kind = "modified"
+reason = "Corrections unread-statistics and long-groups-line of guizo/registry/corrections.toml: a group whose statistics cannot be read keeps its limit, and VmRSS is found past a long line."
+
+[[divergence]]
+path = "antt/crates/antt-meter/src/tests.rs"
+kind = "added"
+reason = "Corrections unread-statistics and long-groups-line of guizo/registry/corrections.toml: their tests."

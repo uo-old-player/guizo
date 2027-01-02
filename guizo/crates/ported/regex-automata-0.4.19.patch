@@ -1,0 +1,389 @@
+regex-automata 0.4.19, MIT OR Apache-2.0, https://github.com/rust-lang/regex
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/dfa/sparse.rs
++++ b/src/dfa/sparse.rs
+@@ -1743,7 +1743,7 @@
+             let npats = wire::read_u32(&state).as_usize();
+             state[4..].split_at_mut(npats * 4)
+         } else {
+-            (&mut [][..], state)
++            (Default::default(), state)
+         };
+ 
+         let accel_len = usize::from(state[0]);
+--- a/src/meta/regex.rs
++++ b/src/meta/regex.rs
+@@ -38,7 +38,7 @@
+ /// The type of the closure we use to create new caches. We need to spell out
+ /// all of the marker traits or else we risk leaking !MARKER impls.
+ type CachePoolFn =
+-    Box<dyn Fn() -> Cache + Send + Sync + UnwindSafe + RefUnwindSafe>;
++    Box<dyn Fn() -> Cache + Send + Sync>;
+ 
+ /// A regex matcher that works by composing several other regex matchers
+ /// automatically.
+--- a/src/nfa/thompson/backtrack.rs
++++ b/src/nfa/thompson/backtrack.rs
+@@ -1439,7 +1439,7 @@
+                     }
+                 }
+                 Frame::RestoreCapture { slot, offset } => {
+-                    slots[slot] = offset;
++                    slots[slot.as_usize()] = offset;
+                 }
+             }
+         }
+@@ -1540,9 +1540,9 @@
+                     if slot.as_usize() < slots.len() {
+                         cache.stack.push(Frame::RestoreCapture {
+                             slot,
+-                            offset: slots[slot],
++                            offset: slots[slot.as_usize()],
+                         });
+-                        slots[slot] = NonMaxUsize::new(at);
++                        slots[slot.as_usize()] = NonMaxUsize::new(at);
+                     }
+                     sid = next;
+                 }
+--- a/src/nfa/thompson/nfa.rs
++++ b/src/nfa/thompson/nfa.rs
+@@ -630,7 +630,7 @@
+     /// ```
+     #[inline]
+     pub fn state(&self, id: StateID) -> &State {
+-        &self.states()[id]
++        &self.states()[id.as_usize()]
+     }
+ 
+     /// Returns a slice of all states in this NFA.
+@@ -1450,10 +1450,10 @@
+         for state in &mut self.states {
+             state.remap(old_to_new);
+         }
+-        self.start_anchored = old_to_new[self.start_anchored];
+-        self.start_unanchored = old_to_new[self.start_unanchored];
++        self.start_anchored = old_to_new[self.start_anchored.as_usize()];
++        self.start_unanchored = old_to_new[self.start_unanchored.as_usize()];
+         for id in self.start_pattern.iter_mut() {
+-            *id = old_to_new[*id];
++            *id = old_to_new[id.as_usize()];
+         }
+     }
+ }
+@@ -1696,29 +1696,29 @@
+     fn remap(&mut self, remap: &[StateID]) {
+         match *self {
+             State::ByteRange { ref mut trans } => {
+-                trans.next = remap[trans.next]
++                trans.next = remap[trans.next.as_usize()]
+             }
+             State::Sparse(SparseTransitions { ref mut transitions }) => {
+                 for t in transitions.iter_mut() {
+-                    t.next = remap[t.next];
++                    t.next = remap[t.next.as_usize()];
+                 }
+             }
+             State::Dense(DenseTransitions { ref mut transitions }) => {
+                 for sid in transitions.iter_mut() {
+-                    *sid = remap[*sid];
++                    *sid = remap[sid.as_usize()];
+                 }
+             }
+-            State::Look { ref mut next, .. } => *next = remap[*next],
++            State::Look { ref mut next, .. } => *next = remap[next.as_usize()],
+             State::Union { ref mut alternates } => {
+                 for alt in alternates.iter_mut() {
+-                    *alt = remap[*alt];
++                    *alt = remap[alt.as_usize()];
+                 }
+             }
+             State::BinaryUnion { ref mut alt1, ref mut alt2 } => {
+-                *alt1 = remap[*alt1];
+-                *alt2 = remap[*alt2];
++                *alt1 = remap[alt1.as_usize()];
++                *alt2 = remap[alt2.as_usize()];
+             }
+-            State::Capture { ref mut next, .. } => *next = remap[*next],
++            State::Capture { ref mut next, .. } => *next = remap[next.as_usize()],
+             State::Fail => {}
+             State::Match { .. } => {}
+         }
+--- a/src/nfa/thompson/pikevm.rs
++++ b/src/nfa/thompson/pikevm.rs
+@@ -1630,7 +1630,7 @@
+         while let Some(frame) = stack.pop() {
+             match frame {
+                 FollowEpsilon::RestoreCapture { slot, offset: pos } => {
+-                    curr_slots[slot] = pos;
++                    curr_slots[slot.as_usize()] = pos;
+                 }
+                 FollowEpsilon::Explore(sid) => {
+                     self.epsilon_closure_explore(
+@@ -1742,10 +1742,10 @@
+                         instrument!(|c| c.record_stack_push(sid));
+                         stack.push(FollowEpsilon::RestoreCapture {
+                             slot,
+-                            offset: curr_slots[slot],
++                            offset: curr_slots[slot.as_usize()],
+                         });
+                         // OK because length of a slice must fit into an isize.
+-                        curr_slots[slot] = Some(NonMaxUsize::new(at).unwrap());
++                        curr_slots[slot.as_usize()] = Some(NonMaxUsize::new(at).unwrap());
+                     }
+                     sid = next;
+                 }
+--- a/src/util/captures.rs
++++ b/src/util/captures.rs
+@@ -776,7 +776,7 @@
+                     None => return,
+                     Some(span) => span,
+                 };
+-                dst.push_str(&haystack[span]);
++                dst.push_str(&haystack[span.range()]);
+             },
+             |name| self.group_info().to_index(self.pattern()?, name),
+             dst,
+@@ -884,7 +884,7 @@
+                     None => return,
+                     Some(span) => span,
+                 };
+-                dst.extend_from_slice(&haystack[span]);
++                dst.extend_from_slice(&haystack[span.range()]);
+             },
+             |name| self.group_info().to_index(self.pattern()?, name),
+             dst,
+@@ -939,10 +939,10 @@
+         haystack: &'h str,
+     ) -> (&'h str, [&'h str; N]) {
+         let mut matched = self.iter().flatten();
+-        let whole_match = &haystack[matched.next().expect("a match")];
++        let whole_match = &haystack[matched.next().expect("a match").range()];
+         let group_matches = [0; N].map(|_| {
+             let sp = matched.next().expect("too few matching groups");
+-            &haystack[sp]
++            &haystack[sp.range()]
+         });
+         (whole_match, group_matches)
+     }
+@@ -995,10 +995,10 @@
+         haystack: &'h [u8],
+     ) -> (&'h [u8], [&'h [u8]; N]) {
+         let mut matched = self.iter().flatten();
+-        let whole_match = &haystack[matched.next().expect("a match")];
++        let whole_match = &haystack[matched.next().expect("a match").range()];
+         let group_matches = [0; N].map(|_| {
+             let sp = matched.next().expect("too few matching groups");
+-            &haystack[sp]
++            &haystack[sp.range()]
+         });
+         (whole_match, group_matches)
+     }
+--- a/src/util/prefilter/byteset.rs
++++ b/src/util/prefilter/byteset.rs
+@@ -36,7 +36,7 @@
+     }
+ 
+     fn find(&self, haystack: &[u8], span: Span) -> Option<Span> {
+-        haystack[span].iter().position(|&b| self.0[usize::from(b)]).map(|i| {
++        haystack[span.range()].iter().position(|&b| self.0[usize::from(b)]).map(|i| {
+             let start = span.start + i;
+             let end = start + 1;
+             Span { start, end }
+--- a/src/util/prefilter/memchr.rs
++++ b/src/util/prefilter/memchr.rs
+@@ -40,7 +40,7 @@
+         }
+         #[cfg(feature = "perf-literal-substring")]
+         {
+-            memchr::memchr(self.0, &haystack[span]).map(|i| {
++            memchr::memchr(self.0, &haystack[span.range()]).map(|i| {
+                 let start = span.start + i;
+                 let end = start + 1;
+                 Span { start, end }
+@@ -105,7 +105,7 @@
+         }
+         #[cfg(feature = "perf-literal-substring")]
+         {
+-            memchr::memchr2(self.0, self.1, &haystack[span]).map(|i| {
++            memchr::memchr2(self.0, self.1, &haystack[span.range()]).map(|i| {
+                 let start = span.start + i;
+                 let end = start + 1;
+                 Span { start, end }
+@@ -171,7 +171,7 @@
+         }
+         #[cfg(feature = "perf-literal-substring")]
+         {
+-            memchr::memchr3(self.0, self.1, self.2, &haystack[span]).map(|i| {
++            memchr::memchr3(self.0, self.1, self.2, &haystack[span.range()]).map(|i| {
+                 let start = span.start + i;
+                 let end = start + 1;
+                 Span { start, end }
+--- a/src/util/prefilter/memmem.rs
++++ b/src/util/prefilter/memmem.rs
+@@ -44,7 +44,7 @@
+         }
+         #[cfg(all(feature = "std", feature = "perf-literal-substring"))]
+         {
+-            self.finder.find(&haystack[span]).map(|i| {
++            self.finder.find(&haystack[span.range()]).map(|i| {
+                 let start = span.start + i;
+                 let end = start + self.finder.needle().len();
+                 Span { start, end }
+@@ -60,7 +60,7 @@
+         #[cfg(all(feature = "std", feature = "perf-literal-substring"))]
+         {
+             let needle = self.finder.needle();
+-            if haystack[span].starts_with(needle) {
++            if haystack[span.range()].starts_with(needle) {
+                 Some(Span { end: span.start + needle.len(), ..span })
+             } else {
+                 None
+--- a/src/util/prefilter/mod.rs
++++ b/src/util/prefilter/mod.rs
+@@ -232,7 +232,7 @@
+                 Choice::ByteSet(p) => Arc::new(p),
+                 Choice::AhoCorasick(p) => Arc::new(p),
+             };
+-            let is_fast = pre.is_fast();
++            let is_fast = (*pre).is_fast();
+             Some(Prefilter { pre, is_fast, max_needle_len })
+         }
+     }
+--- a/src/util/primitives.rs
++++ b/src/util/primitives.rs
+@@ -268,21 +268,9 @@
+     }
+ }
+ 
+-impl<T> core::ops::Index<SmallIndex> for [T] {
+-    type Output = T;
+ 
+-    #[inline]
+-    fn index(&self, index: SmallIndex) -> &T {
+-        &self[index.as_usize()]
+-    }
+-}
+ 
+-impl<T> core::ops::IndexMut<SmallIndex> for [T] {
+-    #[inline]
+-    fn index_mut(&mut self, index: SmallIndex) -> &mut T {
+-        &mut self[index.as_usize()]
+-    }
+-}
++
+ 
+ #[cfg(feature = "alloc")]
+ impl<T> core::ops::Index<SmallIndex> for Vec<T> {
+@@ -549,21 +537,9 @@
+             }
+         }
+ 
+-        impl<T> core::ops::Index<$name> for [T] {
+-            type Output = T;
+ 
+-            #[inline]
+-            fn index(&self, index: $name) -> &T {
+-                &self[index.as_usize()]
+-            }
+-        }
+ 
+-        impl<T> core::ops::IndexMut<$name> for [T] {
+-            #[inline]
+-            fn index_mut(&mut self, index: $name) -> &mut T {
+-                &mut self[index.as_usize()]
+-            }
+-        }
++
+ 
+         #[cfg(feature = "alloc")]
+         impl<T> core::ops::Index<$name> for Vec<T> {
+--- a/src/util/search.rs
++++ b/src/util/search.rs
+@@ -782,6 +782,31 @@
+     }
+ }
+ 
++impl<'h> From<&'h [u8]> for Input<'h> {
++    #[inline]
++    fn from(haystack: &'h [u8]) -> Input<'h> {
++        Input::new_bytes(haystack)
++    }
++}
++
++impl<'h> From<&'h str> for Input<'h> {
++    #[inline]
++    fn from(haystack: &'h str) -> Input<'h> {
++        Input::new_bytes(haystack.as_bytes())
++    }
++}
++
++impl<'h> Input<'h> {
++    fn new_bytes(haystack: &'h [u8]) -> Input<'h> {
++        Input {
++            haystack,
++            span: Span { start: 0, end: haystack.len() },
++            anchored: Anchored::No,
++            earliest: false,
++        }
++    }
++}
++
+ impl<'h, H: ?Sized + AsRef<[u8]>> From<&'h H> for Input<'h> {
+     fn from(haystack: &'h H) -> Input<'h> {
+         Input::new(haystack)
+@@ -869,30 +894,11 @@
+     }
+ }
+ 
+-impl core::ops::Index<Span> for [u8] {
+-    type Output = [u8];
+ 
+-    #[inline]
+-    fn index(&self, index: Span) -> &[u8] {
+-        &self[index.range()]
+-    }
+-}
+ 
+-impl core::ops::IndexMut<Span> for [u8] {
+-    #[inline]
+-    fn index_mut(&mut self, index: Span) -> &mut [u8] {
+-        &mut self[index.range()]
+-    }
+-}
+ 
+-impl core::ops::Index<Span> for str {
+-    type Output = str;
+ 
+-    #[inline]
+-    fn index(&self, index: Span) -> &str {
+-        &self[index.range()]
+-    }
+-}
++
+ 
+ impl From<Range<usize>> for Span {
+     #[inline]
+@@ -1222,7 +1228,7 @@
+ 
+     /// Return true if and only if the given pattern identifier is in this set.
+     pub fn contains(&self, pid: PatternID) -> bool {
+-        pid.as_usize() < self.capacity() && self.which[pid]
++        pid.as_usize() < self.capacity() && self.which[pid.as_usize()]
+     }
+ 
+     /// Insert the given pattern identifier into this set and return `true` if
+@@ -1260,11 +1266,11 @@
+                 capacity: self.capacity(),
+             });
+         }
+-        if self.which[pid] {
++        if self.which[pid.as_usize()] {
+             return Ok(false);
+         }
+         self.len += 1;
+-        self.which[pid] = true;
++        self.which[pid.as_usize()] = true;
+         Ok(true)
+     }
+ 

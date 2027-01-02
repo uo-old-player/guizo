@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Modified by the Guizo project: pull request 205, by 4lxn.
+# Modified by the Guizo project: see guizo/registry/policy/failed-job-passes-wait.toml.
 
 # The steps of ../bootstrap.sh. A crate is named by its Bazel label, without the leading slashes.
 #
@@ -26,9 +27,19 @@ root() {
   ls "${1%:*}"/src/{lib,main}.rt "build/${1%:*}/src/lib.rt" 2> /dev/null || true
 }
 
+# TARGET=x86_64-windows (windows.sh) adds what a crate lists in `windows.deps` beside its BUILD.bazel: one crate a line.
+# TARGET=wasm32-unknown-unknown (../tests/wasm/run.sh) adds `wasm.deps` in the same way.
+# Bazel does not read the files, and a Linux build never sets TARGET.
 dependencies() {
+  local list
   [ "$1" = library/core ] || echo library/core
   sed -En 's|^ *(deps = \[)?"//([^"]*).*|\2|p' "${1%:*}/BUILD.bazel"
+  case "${TARGET:-}" in
+    x86_64-windows) list=windows.deps ;;
+    wasm32-unknown-unknown) list=wasm.deps ;;
+    *) return 0 ;;
+  esac
+  if [ -f "${1%:*}/$list" ]; then cat "${1%:*}/$list"; fi
 }
 
 # Lists a crate and all those below it, each after its dependencies.
@@ -157,9 +168,9 @@ require_plain_files() {
   done
 }
 
-# step COMPILER FOLDER CRATE STEP ARGUMENT..
+# step COMPILER FOLDER CRATE STEP ARGUMENT.. It is for $TARGET, if that is set.
 step() {
-  ${RUN_UNDER:-} "$1" "$4" --library-crates core,os,access,heap,global,alloc,std \
+  ${RUN_UNDER:-} "$1" "$4" ${TARGET:+--target "$TARGET"} --library-crates core,os,access,heap,global,alloc,std \
     --crate-name "$(name "$3")" --output "$2/$(name "$3").$4" "${@:5}"
 }
 
@@ -174,39 +185,85 @@ source_step() {
   step "$@" "${options[@]}" "$(root "$3")"
 }
 
+# Linux can give a finished job's process ID to a later child, and `wait` then reports on that one.
+# So a job makes a file in $finished as its last act, and only that file shows that it succeeded.
+# It is outside the stage's folder, where a hostile compiler could make one. A job can't be followed
+# by && or ||, or be in an `if`, as `set -e` then ignores what fails within it.
+# After a failure, the others end before the folder goes, so that none of them writes there later.
+
+# require_finished JOB..: fails unless each of these jobs succeeded.
+require_finished() {
+  local job failed=
+  for job; do
+    [ -e "$finished/$job" ] || { echo "error: the job $job failed" >&2; failed=yes; }
+  done
+  [ ! "$failed" ] || exit 1
+}
+
 # compile COMPILER FOLDER CRATE [STEP]. Each crate waits only for the interfaces of those before it.
-compile() {
-  local crate job jobs=()
+compile() (
+  finished=$(mktemp -d)
+  trap 'wait; rm -rf "$finished"' EXIT
+  jobs=()
   for crate in $(crates "$3"); do
-    echo "  $(name "$crate")"
-    source_step "$1" "$2" "$crate" "${4:-object}" &
-    jobs+=($!)
+    job=$(name "$crate")
+    echo "  $job"
+    { source_step "$1" "$2" "$crate" "${4:-object}"; : > "$finished/$job.${4:-object}"; } &
+    jobs+=("$job.${4:-object}")
+    { source_step "$1" "$2" "$crate" interface; : > "$finished/$job.interface"; } &
+    source_step "$1" "$2" "$crate" codegen-interface
+    wait $! 2> /dev/null || true
+    require_finished "$job.interface"
+  done
+  wait
+  require_finished "${jobs[@]}"
+)
+
+# write_shims COMPILER FOLDER. Writes FOLDER/antt.shims, the Rust source that the image's functions come from.
+# The interfaces of compiler/antt and of the crates below it have to be in FOLDER already.
+write_shims() {
+  source_step "$@" compiler/antt shims
+}
+
+# write_shims_alone COMPILER FOLDER. The same, for a host that has no stage 2 and only wants the shims, as a Windows
+# build of the image does. It makes just those interfaces, which is a small part of what stage 2 makes.
+write_shims_alone() {
+  local crate
+  for crate in $(crates compiler/antt); do
     source_step "$1" "$2" "$crate" interface &
     source_step "$1" "$2" "$crate" codegen-interface
     wait $!
   done
-  for job in "${jobs[@]}"; do wait "$job"; done
+  write_shims "$@"
 }
 
 # compile_with_prover COMPILER FOLDER. It also writes the two files that the image needs.
 compile_with_prover() {
   compile "$@" compiler/cli/rattle
-  source_step "$@" compiler/antt shims
+  write_shims "$@"
   step "$@" rattle imports "$2"/*.object
 }
 
 # optimize COMPILER FOLDER [-O3]. It compiles the whole compiler, by default as a dev build.
-optimize() {
-  local crate job jobs=()
+optimize() (
   compile "$1" "$2" compiler/cli/rattle bodies
 
+  finished=$(mktemp -d)
+  trap 'wait; rm -rf "$finished"' EXIT
+  jobs=() ids=()
   for crate in $(crates compiler/cli/rattle); do
-    [ ${#jobs[@]} -lt "$(nproc)" ] || { wait "${jobs[0]}"; jobs=("${jobs[@]:1}"); }
-    optimize_crate "$1" "$2" "$crate" "${@:3}" &
-    jobs+=($!)
+    if [ ${#jobs[@]} -ge "$(nproc)" ]; then
+      wait "${ids[0]}" 2> /dev/null || true
+      require_finished "${jobs[0]}"
+      jobs=("${jobs[@]:1}") ids=("${ids[@]:1}")
+    fi
+    job=$(name "$crate").object
+    { optimize_crate "$1" "$2" "$crate" "${@:3}"; : > "$finished/$job"; } &
+    jobs+=("$job") ids+=($!)
   done
-  for job in "${jobs[@]}"; do wait "$job"; done
-}
+  wait
+  require_finished "${jobs[@]}"
+)
 
 # optimize_crate COMPILER FOLDER CRATE [-O3]. A crate may inline any function below it.
 optimize_crate() {

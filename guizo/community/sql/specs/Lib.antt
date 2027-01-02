@@ -1,0 +1,5 @@
+from RattleGenerated.Prelude use Bool, ltb, ℕ
+
+-- Strictly ordered schema migration version invariant: prev_version < next_version.
+abbrev pub ordered_migration_version : ℕ → ℕ → Bool
+ordered_migration_version prev_ver next_ver = ltb prev_ver next_ver

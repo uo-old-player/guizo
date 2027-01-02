@@ -1,0 +1,26 @@
+diff --git a/antt/crates/antt-cli/src/lib.rs b/antt/crates/antt-cli/src/lib.rs
+index 7f7dd7d4e..09c709720 100644
+--- a/antt/crates/antt-cli/src/lib.rs
++++ b/antt/crates/antt-cli/src/lib.rs
+@@ -6317,16 +6317,12 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
+         out.line(format_args!("{help}"));
+         return out.ends(ExitCode::SUCCESS);
+     }
+-    // (`--version` is no command and has no help of its own, so a help word after it asks for antt's)
+-    let after_version = of.is_some() && args[0] == "--version";
+-    if after_version
+-        || matches!(
+-            args.first().map(String::as_str),
+-            Some("help" | "--help" | "-h")
+-        )
+-    {
++    if matches!(
++        args.first().map(String::as_str),
++        Some("help" | "--help" | "-h")
++    ) {
+         // `antt help NAME` for no command says so, as `antt NAME --help` does (#130)
+-        if let Some(cmd) = of.filter(|_| !after_version) {
++        if let Some(cmd) = of {
+             return not_a_command(cmd);
+         }
+         out.line(format_args!("{}", usage_text(registry)));

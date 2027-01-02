@@ -1,0 +1,15 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "screen"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+bytemuck = "1"
+pollster = "0.4"
+wgpu = "30.0.2"
+winit = "0.30.13"

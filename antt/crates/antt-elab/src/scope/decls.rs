@@ -1,6 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Modified by the Guizo project: corrections R89 and E307 of guizo/registry/corrections.toml.
+// Modified by the Guizo project: corrections R89, E307 and E281 of guizo/registry/corrections.toml.
+
+// Modified by the Guizo project: correction e280-own-case of guizo/registry/corrections.toml.
 
 //! Fixities, `module _` blocks, functions, rulesets, data types, records and `mutual` blocks.
 
@@ -843,7 +845,11 @@ impl<'a, 't> Scoper<'a, 't> {
                 true => Hidden::OwnWhere,
                 false => Hidden::SiblingsWhere,
             };
-            self.hidden.push(p.name.clone(), why);
+            let at = HiddenAt {
+                declared: Some(p.frame),
+                hidden: self.frames.top(),
+            };
+            (self.hidden).hide(p.name.clone(), why, at, &mut self.ops);
         }
         (self.frames).cover(self.frames.top(), self.opened_by(decls));
         let r = (|| -> SResult<()> {
@@ -951,7 +957,7 @@ impl<'a, 't> Scoper<'a, 't> {
             self.check_fixities_bound()
         })();
         self.pending.extend(hidden, &mut self.ops);
-        self.hidden.truncate(hidden_before);
+        self.hidden.show_again(hidden_before, &mut self.ops);
         if r.is_err() {
             self.frames.pop(&mut self.ops);
         }
@@ -1378,7 +1384,12 @@ impl<'a, 't> Scoper<'a, 't> {
                 let told = (fields.as_ref()).map(|all| (self.span(line.last), first(all)));
                 grp!(self).last_line().ahead = told;
                 let fields = fields.into_iter().flatten();
-                let lent = fields.filter(|f| self.may_be_lent(&f.labels.concat(), words));
+                // (nor a name that the file declares and a glob would bring: above the declaration it is not in scope)
+                let covers = |name: &str| self.declared_over_a_glob.contains(name);
+                let lent = fields.filter(|f| {
+                    let name = f.labels.concat();
+                    !covers(&name) && self.may_be_lent(&name, words)
+                });
                 let lent: Vec<_> = lent.collect();
                 for field in lent {
                     let name = field.labels.concat();
@@ -1446,6 +1457,7 @@ impl<'a, 't> Scoper<'a, 't> {
             || self.frames.means(word).is_some()
             || self.covered_below(word).is_some()
             || self.level_index(word).is_some()
+            || self.is_offered_alone(word)
     }
 
     /// What the fields `below` the first `open f use *` write. It serves the later lines too, since what is in scope here stays so.
@@ -1581,7 +1593,13 @@ impl<'a, 't> Scoper<'a, 't> {
                     return Err(e);
                 }
             }
-            s.hidden.push(s.text(rd.name).to_string(), Hidden::Fields);
+            // (its own fixity stands in the block around the fields)
+            let at = HiddenAt {
+                declared: Some(s.frames.top() - 1),
+                hidden: s.frames.top(),
+            };
+            let record = s.text(rd.name).to_string();
+            (s.hidden).hide(record, Hidden::Fields, at, &mut s.ops);
             let r = (|| {
                 let base = s.locals.len();
                 let frame = s.frames.len() - 1;
@@ -1673,7 +1691,7 @@ impl<'a, 't> Scoper<'a, 't> {
             if r.is_err() {
                 s.uses.unread.set(true);
             }
-            s.hidden.truncate(s.hidden.len() - 1);
+            s.hidden.show_again(s.hidden.len() - 1, &mut s.ops);
             let fields_base = s.frames.last().expect("frame").locals_base;
             s.frames.pop(&mut s.ops);
             // (the fields were bound for one another's types only)

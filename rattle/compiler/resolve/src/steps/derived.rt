@@ -367,6 +367,7 @@ fn push_written<'s>(
     // `#[derive_where(Trait)]` asks nothing of the type's parameters.
     let bounded = paths(entry.item.attributes(), "derive")?;
     let unbounded = paths(entry.item.attributes(), "derive_where")?;
+    let is_union = matches!(entry.item.kind(), Written::Union(_));
     let has_no_type = !item.generics().has_type_parameter();
     let copies_from = first_with(definitions, entry, LangItem::Copy);
     let orders_from = first_with(definitions, entry, LangItem::LooseOrd);
@@ -381,7 +382,10 @@ fn push_written<'s>(
         }
 
         let derived = derived_trait(definitions, entry.home.module, path)?;
-        if !is_derivable(derived.lang()) {
+        // Nothing says which field of a union to compare or to print.
+        let fits_union = matches!(derived.lang(), Some(LangItem::Copy))
+            || matches!(derived.lang(), Some(LangItem::Clone)) && copies_anywhere;
+        if !is_derivable(derived.lang()) || (is_union && !fits_union) {
             return Err((path.span(), Error::NotDerivable));
         }
 

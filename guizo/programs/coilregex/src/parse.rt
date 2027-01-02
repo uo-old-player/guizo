@@ -2,7 +2,7 @@
 //
 // From iluebbe/coilregex, coilregex/src/parse.rt, commit
 // 5699f986b129d503f6bdb610dc2fe2850ac99053, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and nothing else changed.
+// Modified by the Guizo project: it reads counts, and a pattern that ends with $.
 
 //! From a pattern to an expression. Each function gives what it read and the text that follows, or `None` if the
 //! pattern doesn't fit.
@@ -16,11 +16,36 @@ ghost { use Rattle.coilregex.specs.Machine as machine };
 ghost { use Rattle.coilregex.specs.Meaning as meaning };
 ghost { use Rattle.coilregex.specs.Reading as reading };
 ghost { use Rattle.coilregex.specs.Results as results };
+ghost { use Rattle.coilregex.specs.Syntax as syntax };
 ghost { from native.List use drop, length, take };
 ghost { from std.Logic use ◌↔◌ };
 
 /// How deep groups may nest, so that a hostile pattern can't use up the stack.
 pub(crate) const MAX_DEPTH: u32 = 100;
+
+/// The highest count, and how many sets of bytes a part with a count may have once it is written out. Without it,
+/// `((a{1000}){1000}){1000}` would use up the memory.
+const MAX_SETS: usize = 1000;
+
+/// A pattern without bars outside of groups. A dollar sign at its end says that a match has to end where the text does.
+pub(crate) fn line(text: &[u8]) -> Option<(Node, bool)>
+    ensures { reading.IsLine text.now result }
+{
+    if let [body @ .., b'$'] = text {
+        if let Some(node) = whole(body) {
+            return Some((node, true));
+        }
+    }
+    let node = whole(text)?;
+    Some((node, false))
+}
+
+fn whole(text: &[u8]) -> Option<Node>
+    ensures { reading.IsWhole text.now result }
+{
+    let (node, rest) = sequence(text, MAX_DEPTH)?;
+    if rest.is_empty() { Some(node) } else { None }
+}
 
 /// Alternatives, up to a closing parenthesis or the end.
 pub(crate) fn choice(text: &[u8], depth: u32) -> Option<(Node, &[u8])>
@@ -66,6 +91,11 @@ fn piece(text: &[u8], depth: u32) -> Option<(Node, &[u8])>
         [b'*', rest @ ..] => Some((Node::either(Node::repeat(node), Node::Empty), rest)),
         [b'+', rest @ ..] => Some((Node::repeat(node), rest)),
         [b'?', rest @ ..] => Some((Node::either(node, Node::Empty), rest)),
+        [b'{', rest @ ..] => {
+            let ((least, most), rest) = range(rest)?;
+            let made = times(node, least, most)?;
+            Some((made, rest))
+        }
         _ => Some((node, rest)),
     }
 }
@@ -92,6 +122,85 @@ fn atom(text: &[u8], depth: u32) -> Option<(Node, &[u8])>
     }
 }
 
+/// What follows an opening brace: `2}`, `2,}` or `2,5}`. Without a second number there is no end.
+fn range(text: &[u8]) -> Option<((usize, Option<usize>), &[u8])>
+    ensures { results.seen result ≡ reading.range text.now }
+{
+    let (least, rest) = number(text)?;
+    match rest {
+        [b'}', rest @ ..] => Some(((least, Some(least)), rest)),
+        [b',', b'}', rest @ ..] => Some(((least, None), rest)),
+        [b',', rest @ ..] => {
+            let (most, rest) = number(rest)?;
+            if most < least {
+                return None;
+            }
+            match rest {
+                [b'}', rest @ ..] => Some(((least, Some(most)), rest)),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// A decimal number up to `MAX_SETS`.
+fn number(text: &[u8]) -> Option<(usize, &[u8])>
+    ensures { results.seen result ≡ reading.number text.now }
+{
+    match text {
+        [b'0'..=b'9', ..] => digits(text),
+        _ => None,
+    }
+}
+
+fn digits(text: &[u8]) -> Option<(usize, &[u8])>
+    ensures { results.seen result ≡ reading.digits 0 text.now }
+{
+    let mut value = 0;
+    let mut left = text;
+    while let [byte, rest @ ..] = left {
+        if *byte < b'0' || *byte > b'9' {
+            break;
+        }
+        value = value * 10 + (*byte - b'0') as usize;
+        if value > MAX_SETS {
+            return None;
+        }
+        left = rest;
+    }
+    Some((value, left))
+}
+
+/// The node so many times, or `None` if that has too many sets.
+fn times(node: Node, least: usize, most: Option<usize>) -> Option<Node>
+    requires fresh { machine.IsFresh node }
+    requires limit { reading.IsWithinLimit least most }
+    ensures { reading.Makes (syntax.times (machine.meaning node) least most) result }
+{
+    let often = match most {
+        Some(most) => most,
+        None => least + 1,
+    };
+    if often == 0 {
+        return Some(Node::Empty);
+    }
+    let sets = MAX_SETS - node.left_of(MAX_SETS)?;
+    // Copies of what stands for the empty text alone add nothing.
+    if sets == 0 {
+        return Some(node);
+    }
+    if often * sets > MAX_SETS {
+        return None;
+    }
+    let first = node.copies(least);
+    let second = match most {
+        Some(most) => node.up_to(most - least),
+        None => Node::either(Node::repeat(node), Node::Empty),
+    };
+    Some(Node::sequence(first, second))
+}
+
 /// One node for the next ones. Each half gets a side, so that a long pattern doesn't nest deep.
 fn sequence_of(nodes: &mut IntoIter<Node>, count: usize) -> Node
     requires many { count ≤ length nodes.old }
@@ -101,6 +210,7 @@ fn sequence_of(nodes: &mut IntoIter<Node>, count: usize) -> Node
         machine.IsFresh result
         × ((text : _) → meaning.Matches (machine.meaning result) text ↔ reading.InOrder (take count nodes.old) text)
     }
+    ensures sets { syntax.sets (machine.meaning result) ≡ reading.total (take count nodes.old) }
 {
     if count == 0 {
         return Node::Empty;
@@ -126,6 +236,7 @@ fn either_of(nodes: &mut IntoIter<Node>, count: usize) -> Node
         machine.IsFresh result
         × ((text : _) → meaning.Matches (machine.meaning result) text ↔ reading.OneOf (take count nodes.old) text)
     }
+    ensures sets { syntax.sets (machine.meaning result) ≡ reading.total (take count nodes.old) }
 {
     if count <= 1 {
         return match nodes.next() {

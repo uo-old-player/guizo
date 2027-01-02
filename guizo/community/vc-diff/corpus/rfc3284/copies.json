@@ -1,0 +1,92 @@
+[
+  {
+    "id": "overlapping_copy",
+    "description": "ADD ab, then COPY 6 from target offset 0.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACggAAgIBYWIDFgA=",
+    "expected": {
+      "ok": "YWJhYmFiYWI="
+    }
+  },
+  {
+    "id": "source_copy_run_add",
+    "description": "COPY hello, RUN three exclamation marks, ADD a question mark.",
+    "source_b64": "aGVsbG8gd29ybGQ=",
+    "patch_b64": "1sPEAAABCwAMCQACBAEhPxUAAwIA",
+    "expected": {
+      "ok": "aGVsbG8hISE/"
+    }
+  },
+  {
+    "id": "section_3_example",
+    "description": "Hand encoding of RFC 3284 section 3. COPY 12 at address 24 repeats efgh.",
+    "source_b64": "YWJjZGVmZ2hpamtsbW5vcA==",
+    "patch_b64": "1sPEAAABEAATHAAFBgN3eHl6ehQFFBwABAAEGA==",
+    "expected": {
+      "ok": "YWJjZHd4eXplZmdoZWZnaGVmZ2hlZmdoenp6eg=="
+    }
+  },
+  {
+    "id": "xdelta3_release",
+    "description": "Pinned xdelta3 encoder with -e -D -S none -A -n -s. Three source copies and one ADD.",
+    "source_b64": "cmVsZWFzZT0xCm5hbWU9cmF0dGxlLXZjZGlmZgpmbGFncz1zbWFsbAo=",
+    "patch_b64": "1sPEAAABKQAONQABBQMyGAITHx0ACRw=",
+    "expected": {
+      "ok": "cmVsZWFzZT0yCm5hbWU9cmF0dGxlLXZjZGlmZgpmbGFncz1zbWFsbApmbGFncz1zbWFsbAo="
+    }
+  },
+  {
+    "id": "odd_period",
+    "description": "COPY 10 from the first target byte after a four-byte source.",
+    "source_b64": "V1hZWg==",
+    "patch_b64": "1sPEAAABBAALDQADAgFBQkMEGgQ=",
+    "expected": {
+      "ok": "QUJDQUJDQUJDQUJDQQ=="
+    }
+  },
+  {
+    "id": "source_offset",
+    "description": "Address zero starts at source file offset 4.",
+    "source_b64": "WFhYWEFCQ0RZWVlZ",
+    "patch_b64": "1sPEAAABBAQHBAAAAQEUAA==",
+    "expected": {
+      "ok": "QUJDRA=="
+    }
+  },
+  {
+    "id": "pair_add_self",
+    "description": "Opcode 164 adds one byte before a five-byte SELF copy.",
+    "source_b64": "YWJjZGVm",
+    "patch_b64": "1sPEAAABBgAIBgABAQEhpAE=",
+    "expected": {
+      "ok": "IWJjZGVm"
+    }
+  },
+  {
+    "id": "pair_add_here",
+    "description": "Opcode 175 moves HERE to 1 between operations.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACAUAAQEBQa8B",
+    "expected": {
+      "ok": "QUFBQUE="
+    }
+  },
+  {
+    "id": "pair_add_same",
+    "description": "Opcode 235 adds a byte before reusing SAME bank zero.",
+    "source_b64": "QUJDREU=",
+    "patch_b64": "1sPEAAABBQAKCQABAgIhFOsBAQ==",
+    "expected": {
+      "ok": "QkNERSFCQ0RF"
+    }
+  },
+  {
+    "id": "pair_copy_add",
+    "description": "Opcode 247 copies four bytes before adding one.",
+    "source_b64": "QUJDRA==",
+    "patch_b64": "1sPEAAABBAAIBQABAQEh9wA=",
+    "expected": {
+      "ok": "QUJDRCE="
+    }
+  }
+]

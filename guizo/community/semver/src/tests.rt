@@ -1,0 +1,179 @@
+// Copyright 2026
+// SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: a version before a release stays out of a range that does not name one.
+
+//! Test cases ported from npm `semver`'s suite and the semver.org spec.
+
+use crate::compare::compare;
+use crate::range::satisfies;
+use crate::version::parse;
+use crate::version::parse_range;
+use crate::version::Version;
+
+fn must_parse(text: &str) -> Version {
+    match parse(text) {
+        Ok(v) => v,
+        Err(msg) => panic!("parse failed: {msg}"),
+    }
+}
+
+#[test]
+fn parses_core() {
+    let v = must_parse("1.2.3");
+    assert!(v.major == 1);
+    assert!(v.minor == 2);
+    assert!(v.patch == 3);
+    assert!(v.prerelease.is_none());
+    assert!(v.build.is_none());
+}
+
+#[test]
+fn parses_zero() {
+    let v = must_parse("0.0.0");
+    assert!(v.major == 0);
+    assert!(v.minor == 0);
+    assert!(v.patch == 0);
+}
+
+#[test]
+fn rejects_leading_zeros() {
+    assert!(parse("01.2.3").is_err());
+    assert!(parse("1.02.3").is_err());
+    assert!(parse("1.2.03").is_err());
+}
+
+#[test]
+fn rejects_malformed() {
+    assert!(parse("").is_err());
+    assert!(parse("1.2").is_err());
+    assert!(parse("1.2.3.4").is_err());
+    assert!(parse("1.2.x").is_err());
+    assert!(parse("v1.2.3").is_err());
+    assert!(parse("1.2.3 ").is_err());
+}
+
+#[test]
+fn parses_prerelease() {
+    let v = must_parse("1.2.3-beta.1");
+    assert!(v.prerelease.is_some());
+    match v.prerelease {
+        Some(parts) => {
+            assert!(parts.len() == 2);
+            assert!(parts[0] == "beta");
+            assert!(parts[1] == "1");
+        }
+        None => panic!("expected a prerelease"),
+    }
+}
+
+#[test]
+fn parses_build() {
+    let v = must_parse("1.2.3+build.42");
+    assert!(v.build.is_some());
+    assert!(v.prerelease.is_none());
+}
+
+#[test]
+fn rejects_empty_prerelease() {
+    assert!(parse("1.2.3-").is_err());
+    assert!(parse("1.2.3-beta.").is_err());
+    assert!(parse("1.2.3-beta..1").is_err());
+}
+
+#[test]
+fn release_outranks_its_prerelease() {
+    assert!(compare(&must_parse("1.2.3"), &must_parse("1.2.3-beta")).is_gt());
+    assert!(compare(&must_parse("1.2.3-beta"), &must_parse("1.2.3")).is_lt());
+}
+
+#[test]
+fn precedence_chain() {
+    // semver.org §11: the full order of prerelease identifiers.
+    assert!(compare(&must_parse("1.0.0-alpha"), &must_parse("1.0.0-alpha.1")).is_lt());
+    assert!(compare(&must_parse("1.0.0-alpha.1"), &must_parse("1.0.0-alpha.beta")).is_lt());
+    assert!(compare(&must_parse("1.0.0-alpha.beta"), &must_parse("1.0.0-beta")).is_lt());
+    assert!(compare(&must_parse("1.0.0-beta"), &must_parse("1.0.0-beta.2")).is_lt());
+    assert!(compare(&must_parse("1.0.0-beta.2"), &must_parse("1.0.0-beta.11")).is_lt());
+    assert!(compare(&must_parse("1.0.0-beta.11"), &must_parse("1.0.0-rc.1")).is_lt());
+    assert!(compare(&must_parse("1.0.0-rc.1"), &must_parse("1.0.0")).is_lt());
+}
+
+#[test]
+fn numeric_identifiers_sort_first() {
+    assert!(compare(&must_parse("1.2.3-1"), &must_parse("1.2.3-2")).is_lt());
+    assert!(compare(&must_parse("1.2.3-2"), &must_parse("1.2.3-alpha")).is_lt());
+    assert!(compare(&must_parse("1.2.3-01"), &must_parse("1.2.3-1")).is_eq());
+}
+
+#[test]
+fn build_metadata_is_ignored() {
+    assert!(compare(&must_parse("1.2.3+a"), &must_parse("1.2.3+b")).is_eq());
+}
+
+#[test]
+fn core_ordering() {
+    assert!(compare(&must_parse("2.0.0"), &must_parse("1.9.9")).is_gt());
+    assert!(compare(&must_parse("1.3.0"), &must_parse("1.2.9")).is_gt());
+    assert!(compare(&must_parse("1.2.4"), &must_parse("1.2.3")).is_gt());
+}
+
+#[test]
+fn caret_bounds() {
+    assert!(satisfies("1.2.3", "^1.2.3"));
+    assert!(satisfies("1.9.9", "^1.2.3"));
+    assert!(!satisfies("2.0.0", "^1.2.3"));
+    assert!(!satisfies("1.2.2", "^1.2.3"));
+}
+
+#[test]
+fn caret_zero() {
+    assert!(satisfies("0.2.9", "^0.2.3"));
+    assert!(!satisfies("0.3.0", "^0.2.3"));
+    assert!(satisfies("0.0.3", "^0.0.3"));
+    assert!(!satisfies("0.0.4", "^0.0.3"));
+}
+
+#[test]
+fn tilde_bounds() {
+    assert!(satisfies("1.2.9", "~1.2.3"));
+    assert!(!satisfies("1.3.0", "~1.2.3"));
+    assert!(!satisfies("1.2.2", "~1.2.3"));
+    assert!(satisfies("0.2.9", "~0.2.3"));
+    assert!(!satisfies("0.3.0", "~0.2.3"));
+}
+
+#[test]
+fn exact_range() {
+    assert!(satisfies("1.2.3", "1.2.3"));
+    assert!(!satisfies("1.2.4", "1.2.3"));
+    assert!(!satisfies("1.2.3", "1.2.4"));
+}
+
+#[test]
+fn prerelease_ranges() {
+    assert!(satisfies("1.2.3-beta.4", "^1.2.3-beta.2"));
+    assert!(!satisfies("1.2.3-beta.1", "^1.2.3-beta.2"));
+    assert!(satisfies("1.2.3", "^1.2.3-beta.2"));
+    assert!(!satisfies("1.2.3-beta.1", "^1.2.3"));
+}
+
+#[test]
+fn parses_ranges() {
+    assert!(parse_range("^1.2.3").is_ok());
+    assert!(parse_range("~1.2.3").is_ok());
+    assert!(parse_range("1.2.3").is_ok());
+    assert!(parse_range("").is_err());
+    assert!(parse_range("^").is_err());
+    assert!(parse_range(">1.2.3").is_err());
+    assert!(!satisfies("1.2.3", "junk"));
+}
+
+#[test]
+fn a_version_before_a_release_is_only_in_a_range_that_names_one() {
+    assert!(!satisfies("1.3.0-alpha", "^1.2.3"));
+    assert!(!satisfies("1.2.4-alpha", "~1.2.3"));
+    assert!(!satisfies("1.3.0-alpha", "^1.2.3-alpha"));
+    assert!(satisfies("1.2.3-beta", "^1.2.3-alpha"));
+    assert!(satisfies("1.2.3-beta", "~1.2.3-alpha"));
+    assert!(satisfies("1.3.0", "^1.2.3-alpha"));
+}

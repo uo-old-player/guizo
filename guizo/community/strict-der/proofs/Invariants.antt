@@ -1,0 +1,146 @@
+-- Loop invariants, termination measures, and recursive sizes for `strict_der`.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌≤◌
+from RattleGenerated.Prelude use None, Some, ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.strict_der.crate.given use
+    der-bytes_le-given, der-encode_der_list-given, der-parse_seq_items-given,
+    der-parse_set_items-given, der-try_encode_der_list-given, der-try_encode_der_set-given,
+    oid-is_canonical_oid-given, primitives-normalize_pos_int-given, tlv-push_bytes-given
+from Rattle.strict_der.specs.Der use
+    DerList, DerValue, MAX_DER_DEPTH, ValidDerList, bytes_le, dappend, dcons, der_context_cons,
+    der_seq, der_set, dnil, encode_der_list, is_sorted_der, is_sorted_der_from, parse_der_value,
+    parse_seq_items, parse_set_from, to_der_list, try_encode_der_list, try_encode_der_set
+from Rattle.strict_der.specs.Oid use scan_oid_arcs
+from Rattle.strict_der.specs.Parser use option_map
+from Rattle.strict_der.specs.Primitives use strip_leading_zeros
+from RattleOwnership.References use MutValue, RefValue
+from native.List use length
+from std.Bool use false, true
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- ---- Structural sizes for total recursion & `Drop`
+
+abbrev mutual
+  pub der_size : DerValue → ℕ
+  der_size (der_seq items) = der_list_size items + 1
+  der_size (der_set items) = der_list_size items + 1
+  der_size (der_context_cons _ items) = der_list_size items + 1
+  der_size _ = 0
+
+  pub der_list_size : DerList → ℕ
+  der_list_size dnil = 0
+  der_list_size (dcons v vs) = der_size v + der_list_size vs + 1
+
+abbrev pub der-DerValue-impl-Drop-drop-size : DerValue → ℕ
+der-DerValue-impl-Drop-drop-size = der_size
+
+abbrev pub der-encode_der-size : RefValue DerValue → ℕ
+der-encode_der-size v = der_size v.now
+
+abbrev pub der-encode_der_list-size : RefValue (List DerValue) → ℕ
+der-encode_der_list-size items = der_list_size (to_der_list items.now)
+
+abbrev pub der-parse_der_value-size : ℕ → MutValue (RefValue (List ℕ)) → ℕ
+der-parse_der_value-size depth _ = depth * 2
+
+abbrev pub der-parse_seq_items-size : ℕ → RefValue (List ℕ) → ℕ
+der-parse_seq_items-size depth _ = depth * 2 + 1
+
+abbrev pub der-parse_set_items-size : ℕ → RefValue (List ℕ) → ℕ
+der-parse_set_items-size depth _ = depth * 2 + 1
+
+abbrev pub der-try_encode_der-size : ℕ → RefValue DerValue → ℕ
+der-try_encode_der-size depth _ = depth * 2
+
+abbrev pub der-try_encode_der_list-size : ℕ → RefValue (List DerValue) → ℕ
+der-try_encode_der_list-size depth _ = depth * 2 + 1
+
+abbrev pub der-try_encode_der_set-size : ℕ → RefValue (List DerValue) → ℕ
+der-try_encode_der_set-size depth _ = depth * 2 + 1
+
+-- ---- Loop invariants
+
+abbrev pub tlv-push_bytes {𝓁} : tlv-push_bytes-given {𝓁, _}
+tlv-push_bytes = record {
+  push_bytes = λ now. now.out.old ++ now.push_bytes-iterator ≡ now.args.out.old ++ now.args.bytes.now;
+}
+
+abbrev pub oid-is_canonical_oid {𝓁} : oid-is_canonical_oid-given {𝓁, _}
+oid-is_canonical_oid = record {
+  scan = λ now. scan_oid_arcs now.in_arc now.scan-iterator ≡ scan_oid_arcs false now.args.content.now;
+}
+
+abbrev pub primitives-normalize_pos_int {𝓁} : primitives-normalize_pos_int-given {𝓁, _}
+primitives-normalize_pos_int = record {
+  skip_zeros = λ now. strip_leading_zeros now.rest.now ≡ strip_leading_zeros now.args.be_bytes.now;
+  skip_zeros-measure = λ now. length now.rest;
+}
+
+abbrev pub der-bytes_le {𝓁} : der-bytes_le-given {𝓁, _}
+der-bytes_le = record {
+  cmp = λ now. bytes_le now.a.now now.b.now ≡ bytes_le now.args.a.now now.args.b.now;
+  cmp-measure = λ now. length now.a;
+}
+
+abbrev pub der-encode_der_list {𝓁} : der-encode_der_list-given {𝓁, _}
+der-encode_der_list = record {
+  seq_enc = λ now.
+      (now.body ++ encode_der_list (to_der_list now.seq_enc-iterator) ≡ encode_der_list (to_der_list now.args.items.now))
+      × ((d : ℕ) × (d ≤ MAX_DER_DEPTH) × ValidDerList d (to_der_list now.seq_enc-iterator))
+      × (der_list_size (to_der_list now.seq_enc-iterator) ≤ der_list_size (to_der_list now.args.items.now));
+}
+
+abbrev pub der-parse_seq_items {𝓁} : der-parse_seq_items-given {𝓁, _}
+der-parse_seq_items = record {
+  items = λ now.
+      elim (parse_seq_items (parse_der_value now.args.depth) (length now.body.now) now.body.now) [
+        | None ↦ None
+        | Some tail ↦ Some (dappend (to_der_list now.items) tail)
+      ]
+      ≡ parse_seq_items (parse_der_value now.args.depth) (length now.args.body.now) now.args.body.now;
+  items-measure = λ now. length now.body;
+}
+
+abbrev pub der-parse_set_items {𝓁} : der-parse_set_items-given {𝓁, _}
+der-parse_set_items = record {
+  set_items = λ now.
+      elim (parse_set_from now.args.depth (option_map (λ s. s.now) now.prev) now.body.now) [
+        | None ↦ None
+        | Some tail ↦ Some (dappend (to_der_list now.items) tail)
+      ]
+      ≡ parse_set_from now.args.depth None now.args.body.now;
+  set_items-measure = λ now. length now.body;
+}
+
+abbrev pub der-try_encode_der_list {𝓁} : der-try_encode_der_list-given {𝓁, _}
+der-try_encode_der_list = record {
+  try_seq_enc = λ now.
+      (elim (try_encode_der_list now.args.max_depth (to_der_list now.try_seq_enc-iterator)) [
+        | None ↦ None
+        | Some tail ↦ Some (now.body ++ tail)
+      ]
+      ≡ try_encode_der_list now.args.max_depth (to_der_list now.args.items.now))
+      × (ValidDerList now.args.max_depth (to_der_list now.try_seq_enc-iterator)
+         → ValidDerList now.args.max_depth (to_der_list now.args.items.now))
+      × (now.body ++ encode_der_list (to_der_list now.try_seq_enc-iterator)
+         ≡ encode_der_list (to_der_list now.args.items.now));
+}
+
+abbrev pub der-try_encode_der_set {𝓁} : der-try_encode_der_set-given {𝓁, _}
+der-try_encode_der_set = record {
+  try_set_enc = λ now.
+      (elim (try_encode_der_set now.args.max_depth now.prev (to_der_list now.try_set_enc-iterator)) [
+        | None ↦ None
+        | Some tail ↦ Some (now.body ++ tail)
+      ]
+      ≡ try_encode_der_set now.args.max_depth None (to_der_list now.args.items.now))
+      × ((ValidDerList now.args.max_depth (to_der_list now.try_set_enc-iterator)
+          × (is_sorted_der_from now.prev (to_der_list now.try_set_enc-iterator) ≡ true))
+         → ValidDerList now.args.max_depth (to_der_list now.args.items.now)
+           × (is_sorted_der (to_der_list now.args.items.now) ≡ true))
+      × (now.body ++ encode_der_list (to_der_list now.try_set_enc-iterator)
+         ≡ encode_der_list (to_der_list now.args.items.now));
+}

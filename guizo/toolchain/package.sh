@@ -98,6 +98,8 @@ mv "$rattle/build/checked.tar.gz" "$out/$recorded"
 step library bazel build "${take[@]}" "${crates[@]/#///library/}"
 step code bazel build "${take[@]}" --output_groups=code "${crates[@]/#///library/}"
 
+# The formatter of the base, which `guizo fmt` starts. It is built with no proof, as its BUILD file says.
+step format bazel build "${take[@]}" //tools/format/cli:rattle_format
 mkdir -p "$rattle/$probe/src"
 cp "$rattle/tests/programs/hello/src/main.rt" "$rattle/$probe/src/main.rt"
 cat > "$rattle/$probe/BUILD.bazel" << 'END'
@@ -127,6 +129,17 @@ rm -rf "${rattle:?}/$probe"
 install -m 755 "$compiler" "$stage/bin/rattle"
 install -m 755 "$here/guizo" "$stage/bin/guizo"
 install -m 755 "$root/guizo/cargo/cargo-guizo" "$stage/bin/cargo-guizo"
+install -m 755 "$rattle/bazel-bin/tools/format/cli/rattle_format" "$stage/bin/guizo-fmt"
+# The page writer of guizo/stack/docs, which `guizo doc` starts, built as the server below.
+GUIZO_HOME=$stage "$root/guizo/stack/build.sh" "$root/guizo/stack/docs/src/main.rs" "$stage/bin/guizo-doc" docs
+chmod 755 "$stage/bin/guizo-doc"
+# The language server, of guizo/stack/lsp, built here with the compiler that is packed. No proof of it is checked.
+GUIZO_HOME=$stage "$root/guizo/stack/build.sh" "$root/guizo/stack/lsp/src/main.rs" "$stage/bin/guizo-lsp" lsp
+chmod 755 "$stage/bin/guizo-lsp"
+mkdir -p "$stage/editor/vscode"
+cp "$root"/guizo/stack/lsp/editor/{client.js,language.json,main.js,package.json,rattle.tmLanguage.json} "$stage/editor/vscode/"
+cp -r "$root"/guizo/stack/lsp/editor/{helix,nvim,sublime,zed} "$stage/editor/"
+cp "$root/guizo/stack/LICENSE" "$stage/editor/LICENSE"
 cp -r "$rattle/build/notices" "$stage/notices"
 cp "$root/LICENSE" "$stage/LICENSE"
 cp "$rattle/tests/programs/hello/src/main.rt" "$stage/examples/hello.rt"
@@ -135,6 +148,8 @@ cp -r "$root/guizo/examples/installments" "$stage/examples/installments"
 rm "$stage/examples/installments/BUILD.bazel" "$stage/examples/installments/README.md"
 cp -r "$here/new" "$stage/new"
 cp "$here/README.md" "$stage/README.md"
+# The pages that `guizo guide` prints.
+python3 "$here/guide.py" "$stage/guide"
 awk -v upstream="$root/NOTICE" '$0 == "@NOTICE@" { while ((getline line < upstream) > 0) print line; next } { print }' \
   "$here/NOTICE.in" > "$stage/NOTICE"
 commit=$(git -C "$root" rev-parse HEAD)
@@ -142,7 +157,7 @@ echo "$commit" > "$stage/COMMIT"
 echo "$base" > "$stage/UPSTREAM_COMMIT"
 {
   echo "version: $version"
-  echo "source: https://github.com/cfigueiroa/guizo"
+  echo "source: https://github.com/guizo-project/guizo"
   echo "commit: $commit"
   for folder in rattle antt x86-model; do echo "git_object_of_$folder: $(fact "git_object_of_$folder")"; done
   echo "based_on: https://github.com/anthropics/rattle at commit $base"
@@ -191,6 +206,6 @@ while read -r sum file; do
   printf '%s\t%s\t%s\n' "$file" "$(stat -c %s "$out/$file")" "$sum"
 done < "$out/SHA256SUMS" > "$out/files.tsv"
 cp "$stage/BUILD-INFO" "$out/BUILD-INFO"
-sed "s/@VERSION@/$version/; s/@SHA256_ZST@/$(sha256sum < "$out/$name.tar.zst" | cut -d ' ' -f 1)/; s/@SHA256_GZ@/$(sha256sum < "$out/$name.tar.gz" | cut -d ' ' -f 1)/" \
+sed "s/@VERSION@/$version/; s|@REPOSITORY@|${GITHUB_REPOSITORY:-guizo-lang/guizo}|; s/@SHA256_ZST@/$(sha256sum < "$out/$name.tar.zst" | cut -d ' ' -f 1)/; s/@SHA256_GZ@/$(sha256sum < "$out/$name.tar.gz" | cut -d ' ' -f 1)/" \
   "$here/install.sh" > "$out/install.sh"
 ls -l "$out"

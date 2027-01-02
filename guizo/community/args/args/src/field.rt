@@ -1,0 +1,239 @@
+//! What a field of the struct can be: a flag, a value, a value that may be missing, or many of them.
+
+ghost { use Rattle.args.specs.Fields as fields };
+
+use std::marker::Model;
+use std::vec::Vec;
+
+use crate::scan::Given;
+use crate::table::{Problem, Takes};
+use crate::value::Value;
+
+/// A repeated option or positional argument that has to be given at least once. Help shows it as needed.
+#[derive(Drop)]
+pub struct NonEmpty<T> {
+    pub first: T,
+    pub rest: Vec<T>,
+}
+
+impl<T: Drop> Model for NonEmpty<T> {
+    ghost Value = { T × List T };
+    ghost NonEmpty = { λ first rest. (first, rest) };
+}
+
+impl<T: Drop> NonEmpty<T> {
+    /// All of them, in the order that they were given.
+    pub fn into_vec(self) -> Vec<T>
+        ensures { result ≡ self.0 ∷ self.1 }
+    {
+        let NonEmpty { first, rest } = self;
+        let mut all = Vec::with_capacity(rest.len().saturating_add(1));
+        all.push(first);
+        let mut rest = rest;
+        all.append(&mut rest);
+        all
+    }
+
+    /// How many there are, at least 1.
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.1 + 1 }
+    {
+        self.rest.len().saturating_add(1)
+    }
+}
+
+pub trait Field: Drop {
+    /// What a field becomes: by the option's place, its default, and what was given for it.
+    ghost gathers: { ℕ → Option (List ℕ) → List types.scan-Given → Result Self types.table-Problem → Type 0 };
+    /// The values that a field is written with. A flag that is there has one, which is empty.
+    ghost scatters: { Self → List (List ℕ) → Type 0 };
+    /// Whether what its values write is read back.
+    ghost is_sound: { Type 0 };
+    /// The law of a round trip, for one field.
+    ghost back: { fields.Back TAKES gathers scatters is_sound };
+
+    /// How many values it takes.
+    const TAKES: Takes;
+
+    fn gather(option: usize, default: Option<&'static str>, given: Vec<Given>) -> Result<Self, Problem>
+        ensures { gathers option (fields.text_of default) given result };
+
+    fn scatter(self) -> Vec<Vec<u8>>
+        ensures { scatters self result };
+}
+
+/// Whether a second one was given, and where.
+fn again(given: &[Given]) -> Option<usize>
+    ensures { result ≡ fields.again given.now }
+{
+    if given.len() > 1 { Some(given[1].at) } else { None }
+}
+
+impl Field for bool {
+    ghost gathers = { fields.GathersFlag };
+    ghost scatters = { fields.ScattersFlag };
+    ghost is_sound = { ⊤ };
+
+    const TAKES: Takes = Takes::Nothing;
+
+    fn gather(option: usize, _default: Option<&'static str>, given: Vec<Given>) -> Result<bool, Problem> {
+        match again(&given) {
+            Some(at) => Err(Problem::Repeated { at, option }),
+            None => Ok(given.len() > 0),
+        }
+    }
+
+    fn scatter(self) -> Vec<Vec<u8>> {
+        let mut values = Vec::new();
+        if self {
+            values.push(Vec::new());
+        }
+        values
+    }
+}
+
+impl<T: Value> Field for T {
+    ghost gathers = { fields.GathersOne T-Value.reads };
+    ghost scatters = { fields.ScattersOne T-Value.shows };
+    ghost is_sound = { fields.IsSound T-Value.shows T-Value.reads };
+
+    const TAKES: Takes = Takes::One;
+
+    fn gather(option: usize, default: Option<&'static str>, given: Vec<Given>) -> Result<T, Problem> {
+        match again(&given) {
+            Some(at) => Err(Problem::Repeated { at, option }),
+            None => {
+                if given.len() > 0 {
+                    match T::read(&given[0].value) {
+                        Some(value) => Ok(value),
+                        None => Err(Problem::BadValue { at: given[0].at, option }),
+                    }
+                } else {
+                    match default {
+                        Some(text) => match T::read(text.as_bytes()) {
+                            Some(value) => Ok(value),
+                            None => Err(Problem::BadDefault { option }),
+                        },
+                        None => Err(Problem::Missing { option }),
+                    }
+                }
+            }
+        }
+    }
+
+    fn scatter(self) -> Vec<Vec<u8>> {
+        let mut values = Vec::new();
+        values.push(self.show());
+        values
+    }
+}
+
+impl<T: Value> Field for Option<T> {
+    ghost gathers = { fields.GathersMaybe T-Value.reads };
+    ghost scatters = { fields.ScattersMaybe T-Value.shows };
+    ghost is_sound = { fields.IsSound T-Value.shows T-Value.reads };
+
+    const TAKES: Takes = Takes::Maybe;
+
+    fn gather(option: usize, _default: Option<&'static str>, given: Vec<Given>) -> Result<Option<T>, Problem> {
+        match again(&given) {
+            Some(at) => Err(Problem::Repeated { at, option }),
+            None => {
+                if given.len() > 0 {
+                    match T::read(&given[0].value) {
+                        Some(value) => Ok(Some(value)),
+                        None => Err(Problem::BadValue { at: given[0].at, option }),
+                    }
+                } else {
+                    Ok(None)
+                }
+            }
+        }
+    }
+
+    fn scatter(self) -> Vec<Vec<u8>> {
+        let mut values = Vec::new();
+        if let Some(value) = self {
+            values.push(value.show());
+        }
+        values
+    }
+}
+
+fn gather_many<T: Value>(option: usize, given: &[Given]) -> Result<Vec<T>, Problem>
+    ensures { fields.GathersMany T-Value.reads option None given.now result }
+{
+    let mut values = Vec::new();
+    let mut at = 0;
+    while at < given.len() {
+        match T::read(&given[at].value) {
+            Some(value) => values.push(value),
+            None => return Err(Problem::BadValue { at: given[at].at, option }),
+        }
+        at += 1;
+    }
+    Ok(values)
+}
+
+fn gather_some<T: Value>(option: usize, given: &[Given]) -> Result<NonEmpty<T>, Problem>
+    ensures { fields.GathersSome T-Value.reads option None given.now result }
+{
+    if given.len() == 0 {
+        return Err(Problem::Missing { option });
+    }
+    let first = match T::read(&given[0].value) {
+        Some(value) => value,
+        None => return Err(Problem::BadValue { at: given[0].at, option }),
+    };
+    match gather_many::<T>(option, &given[1..]) {
+        Ok(rest) => return Ok(NonEmpty { first, rest }),
+        Err(problem) => return Err(problem),
+    }
+}
+
+fn scatter_many<T: Value>(values: Vec<T>) -> Vec<Vec<u8>>
+    ensures { fields.ScattersMany T-Value.shows values result }
+{
+    let mut texts = Vec::new();
+    for value in values {
+        texts.push(value.show());
+    }
+    texts
+}
+
+impl<T: Value> Field for NonEmpty<T> {
+    ghost gathers = { fields.GathersSome T-Value.reads };
+    ghost scatters = { fields.ScattersSome T-Value.shows };
+    ghost is_sound = { fields.IsSound T-Value.shows T-Value.reads };
+
+    const TAKES: Takes = Takes::AtLeastOne;
+
+    fn gather(option: usize, _default: Option<&'static str>, given: Vec<Given>) -> Result<NonEmpty<T>, Problem> {
+        gather_some(option, &given)
+    }
+
+    fn scatter(self) -> Vec<Vec<u8>> {
+        let NonEmpty { first, rest } = self;
+        let mut texts = Vec::new();
+        texts.push(first.show());
+        let mut later = scatter_many(rest);
+        texts.append(&mut later);
+        texts
+    }
+}
+
+impl<T: Value> Field for Vec<T> {
+    ghost gathers = { fields.GathersMany T-Value.reads };
+    ghost scatters = { fields.ScattersMany T-Value.shows };
+    ghost is_sound = { fields.IsSound T-Value.shows T-Value.reads };
+
+    const TAKES: Takes = Takes::Many;
+
+    fn gather(option: usize, _default: Option<&'static str>, given: Vec<Given>) -> Result<Vec<T>, Problem> {
+        gather_many(option, &given)
+    }
+
+    fn scatter(self) -> Vec<Vec<u8>> {
+        scatter_many(self)
+    }
+}

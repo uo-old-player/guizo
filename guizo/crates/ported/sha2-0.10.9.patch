@@ -1,0 +1,45 @@
+sha2 0.10.9, MIT OR Apache-2.0, https://github.com/RustCrypto/hashes
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/core_api.rs
++++ b/src/core_api.rs
+@@ -58,7 +58,7 @@
+ 
+     #[inline]
+     fn finalize_variable_core(&mut self, buffer: &mut Buffer<Self>, out: &mut Output<Self>) {
+-        let bs = Self::BlockSize::U64;
++        let bs = Self::BlockSize::U64();
+         let bit_len = 8 * (buffer.get_pos() as u64 + bs * self.block_len);
+         buffer.len64_padding_be(bit_len, |b| compress256(&mut self.state, from_ref(b)));
+ 
+@@ -132,7 +132,7 @@
+ 
+     #[inline]
+     fn finalize_variable_core(&mut self, buffer: &mut Buffer<Self>, out: &mut Output<Self>) {
+-        let bs = Self::BlockSize::U64 as u128;
++        let bs = Self::BlockSize::U64() as u128;
+         let bit_len = 8 * (buffer.get_pos() as u128 + bs * self.block_len);
+         buffer.len128_padding_be(bit_len, |b| compress512(&mut self.state, from_ref(b)));
+ 
+--- a/src/sha256.rs
++++ b/src/sha256.rs
+@@ -7,7 +7,7 @@
+     } else if #[cfg(feature = "force-soft")] {
+         mod soft;
+         use soft::compress;
+-    } else if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
++    } else if #[cfg(target_arch = "none")] {
+         #[cfg(not(feature = "asm"))]
+         mod soft;
+         #[cfg(feature = "asm")]
+--- a/src/sha512.rs
++++ b/src/sha512.rs
+@@ -7,7 +7,7 @@
+     } else if #[cfg(feature = "force-soft")] {
+         mod soft;
+         use soft::compress;
+-    } else if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
++    } else if #[cfg(target_arch = "none")] {
+         #[cfg(not(feature = "asm"))]
+         mod soft;
+         #[cfg(feature = "asm")]

@@ -1,0 +1,151 @@
+zune-jpeg 0.5.15, MIT OR Apache-2.0 OR Zlib, https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/color_convert/avx.rs
++++ b/src/color_convert/avx.rs
+@@ -29,7 +29,7 @@
+ //! O and ~~subscribe to my youtube channel~~
+ 
+ #![cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+-#![cfg(feature = "x86")]
++#![cfg(any())]
+ #![allow(
+     clippy::wildcard_imports,
+     clippy::cast_possible_truncation,
+--- a/src/color_convert.rs
++++ b/src/color_convert.rs
+@@ -52,7 +52,7 @@
+ use zune_core::options::DecoderOptions;
+ 
+ #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+-#[cfg(feature = "x86")]
++#[cfg(any())]
+ pub use crate::color_convert::avx::{ycbcr_to_rgb_avx2, ycbcr_to_rgba_avx2};
+ use crate::decoder::ColorConvert16Ptr;
+ 
+@@ -65,7 +65,7 @@
+     type_need: ColorSpace, options: &DecoderOptions
+ ) -> Option<ColorConvert16Ptr> {
+     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+-    #[cfg(feature = "x86")]
++    #[cfg(any())]
+     {
+         use zune_core::log::debug;
+         if options.use_avx2() {
+--- a/src/idct/avx2.rs
++++ b/src/idct/avx2.rs
+@@ -28,7 +28,7 @@
+ //! `mm256_add_epi16`
+ //! and it also has the advantage of making this implementation easy to maintain.
+ 
+-#![cfg(feature = "x86")]
++#![cfg(any())]
+ #![allow(dead_code)]
+ 
+ #[cfg(target_arch = "x86")]
+--- a/src/idct.rs
++++ b/src/idct.rs
+@@ -39,7 +39,7 @@
+ use crate::decoder::IDCTPtr;
+ use crate::idct::scalar::{idct_int, idct_int_1x1};
+ 
+-#[cfg(feature = "x86")]
++#[cfg(any())]
+ pub mod avx2;
+ #[cfg(feature = "neon")]
+ pub mod neon;
+@@ -50,7 +50,7 @@
+ #[allow(unused_variables)]
+ pub fn choose_idct_func(options: &DecoderOptions) -> IDCTPtr {
+     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+-    #[cfg(feature = "x86")]
++    #[cfg(any())]
+     {
+         if options.use_avx2() {
+             debug!("Using vector integer IDCT");
+@@ -84,7 +84,7 @@
+ /// **The callee must uphold that contract on return**
+ pub fn choose_idct_4x4_func(_options: &DecoderOptions) -> IDCTPtr {
+     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+-    #[cfg(feature = "x86")]
++    #[cfg(any())]
+     {
+         if _options.use_avx2() {
+             debug!("Using vector integer IDCT");
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -160,7 +160,7 @@
+ )]
+ // no_std compatibility
+ #![deny(clippy::std_instead_of_alloc, clippy::alloc_instead_of_core)]
+-#![cfg_attr(not(any(feature = "x86", feature = "neon")), forbid(unsafe_code))]
++#![cfg_attr(not(any(any(), feature = "neon")), forbid(unsafe_code))]
+ #![cfg_attr(not(feature = "std"), no_std)]
+ #![cfg_attr(feature = "portable_simd", feature(portable_simd))]
+ #![macro_use]
+--- a/src/unsafe_utils_avx2.rs
++++ b/src/unsafe_utils_avx2.rs
+@@ -6,7 +6,7 @@
+  * You can redistribute it or modify it under terms of the MIT, Apache License or Zlib license
+  */
+ 
+-#![cfg(all(feature = "x86", any(target_arch = "x86", target_arch = "x86_64")))]
++#![cfg(all(any(), any(target_arch = "x86", target_arch = "x86_64")))]
+ //! This module provides unsafe ways to do some things
+ #![allow(clippy::wildcard_imports)]
+ 
+--- a/src/unsafe_utils.rs
++++ b/src/unsafe_utils.rs
+@@ -1,4 +1,4 @@
+-#[cfg(all(feature = "x86", any(target_arch = "x86", target_arch = "x86_64")))]
++#[cfg(all(any(), any(target_arch = "x86", target_arch = "x86_64")))]
+ pub use crate::unsafe_utils_avx2::*;
+ #[cfg(all(feature = "neon", target_arch = "aarch64"))]
+ pub use crate::unsafe_utils_neon::*;
+--- a/src/upsampler.rs
++++ b/src/upsampler.rs
+@@ -81,7 +81,7 @@
+ use crate::components::UpSampler;
+ 
+ #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+-#[cfg(feature = "x86")]
++#[cfg(any())]
+ mod avx2;
+ #[cfg(target_arch = "aarch64")]
+ #[cfg(feature = "neon")]
+@@ -94,7 +94,7 @@
+ #[allow(unused_variables)]
+ pub fn choose_horizontal_samp_function(options: &DecoderOptions) -> UpSampler {
+     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+-    #[cfg(feature = "x86")]
++    #[cfg(any())]
+     if options.use_avx2() {
+         return |a: &[i16], b: &[i16], c: &[i16], d: &mut [i16], e: &mut [i16]| {
+             // SAFETY: `options.use_avx2()` only returns true if avx2 is supported.
+@@ -117,7 +117,7 @@
+ #[allow(unused_variables)]
+ pub fn choose_hv_samp_function(options: &DecoderOptions) -> UpSampler {
+     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+-    #[cfg(feature = "x86")]
++    #[cfg(any())]
+     if options.use_avx2() {
+         return |a: &[i16], b: &[i16], c: &[i16], d: &mut [i16], e: &mut [i16]| {
+             // SAFETY: `options.use_avx2()` only returns true if avx2 is supported.
+@@ -140,7 +140,7 @@
+ #[allow(unused_variables)]
+ pub fn choose_v_samp_function(options: &DecoderOptions) -> UpSampler {
+     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+-    #[cfg(feature = "x86")]
++    #[cfg(any())]
+     if options.use_avx2() {
+         return |a: &[i16], b: &[i16], c: &[i16], d: &mut [i16], e: &mut [i16]| {
+             // SAFETY: `options.use_avx2()` only returns true if avx2 is supported.
+@@ -200,7 +200,7 @@
+     }
+ 
+     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+-    #[cfg(feature = "x86")]
++    #[cfg(any())]
+     #[cfg(target_feature = "avx2")]
+     mod avx2_impl {
+         use super::*;

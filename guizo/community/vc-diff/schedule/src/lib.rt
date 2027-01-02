@@ -1,0 +1,331 @@
+//! Pure scheduling decisions for independent windows. No file handles or IO.
+#![targets("x86_64-linux")]
+#![total]
+
+use format::DecodeError;
+use format::reader::{byte, number, piece};
+ghost { use Rattle.format.specs.Reader as reader };
+
+#[derive(Clone, Copy)]
+pub struct Job<'a> {
+    pub encoded: &'a [u8],
+    pub delta: &'a [u8],
+    pub offset: usize,
+    pub length: usize,
+    pub size: usize,
+    pub cost: usize,
+    pub checked: bool,
+}
+
+/// A successful shift puts the entire output in the allocation and
+/// leaves every nonempty dictionary beyond its window's write frontier.
+pub fn lead(jobs: &[Job<'_>], size: usize, declared: usize) -> Option<usize>
+    ensures exact {
+        (pad : ℕ) → result ≡ Some pad →
+        (specs.total jobs.now ≡ declared) × (declared ≤ size + pad)
+        × specs.Ahead size pad 0 jobs.now
+    }
+{
+    let mut end: usize = 0;
+    let mut pad = declared.saturating_sub(size);
+    let mut i = 0;
+    while i < jobs.len() {
+        let job = jobs[i];
+        end = end.checked_add(job.size)?;
+        if job.offset.checked_add(job.length)? > size { return None; }
+        if job.length != 0 {
+            pad = pad.max(end.saturating_sub(job.offset));
+        }
+        i += 1;
+    }
+    if end != declared || pad > size / 4 { return None; }
+    Some(pad)
+}
+
+/// Cost only chooses the boundary. The returned offset is always the
+/// exact size of that prefix, including when an estimate saturates.
+pub fn split(jobs: &[Job<'_>], workers: usize) -> (usize, usize)
+    ensures bound { result.0 ≤ length jobs.now }
+    ensures offset { result.1 ≡ specs.total (take result.0 jobs.now) }
+{
+    let mut total: usize = 0;
+    let mut k = 0;
+    while k < jobs.len() {
+        total = total.saturating_add(jobs[k].cost);
+        k += 1;
+    }
+    let goal = total / workers.max(1);
+    let mut cost: usize = 0;
+    let mut i = 0;
+    let mut size: usize = 0;
+    while i < jobs.len() && cost < goal {
+        let job = jobs[i];
+        let Some(next) = size.checked_add(job.size) else { return (0, 0); };
+        size = next;
+        cost = cost.saturating_add(job.cost);
+        i += 1;
+    }
+    (i, size)
+}
+
+/// Copy a prefix from the previous cache only when it represents exactly
+/// the same absolute file offsets that the next batch needs.
+pub fn overlap(start: usize, end: usize, lo: usize, hi: usize, capacity: usize)
+    -> (usize, usize)
+    ensures length { result.1 ≤ hi - lo }
+    ensures retained {
+        0 < result.1 → (start + result.0 ≡ lo)
+        × (result.0 + result.1 ≤ capacity) × (lo + result.1 ≤ end)
+    }
+{
+    if start <= lo && lo < end && lo < hi && end - start <= capacity {
+        (lo - start, end.min(hi) - lo)
+    } else {
+        (0, 0)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Group {
+    pub count: usize,
+    pub lo: usize,
+    pub hi: usize,
+    pub bytes: usize,
+}
+
+/// Select a nonempty prefix whose dictionaries fit in the shared cache.
+/// The byte count is the displacement of the following output group.
+pub fn group(jobs: &[Job<'_>], size: usize, capacity: usize) -> Option<Group>
+    ensures exact {
+        (g : _) → result ≡ Some g →
+        (0 < g.count) × (g.count ≤ length jobs.now)
+        × (g.lo ≤ g.hi) × (g.hi ≤ size) × (g.hi - g.lo ≤ capacity)
+        × (g.bytes ≡ specs.total (take g.count jobs.now))
+        × specs.Covers size g.lo g.hi (take g.count jobs.now)
+    }
+{
+    let mut lo = size;
+    let mut hi: usize = 0;
+    let mut i = 0;
+    let mut bytes: usize = 0;
+    while i < jobs.len() {
+        let j = jobs[i];
+        if j.offset > size || j.length > size - j.offset { return None; }
+        if j.length > 0 {
+            let a = lo.min(j.offset);
+            let b = hi.max(j.offset + j.length);
+            if b - a > capacity { break; }
+            lo = a;
+            hi = b;
+        }
+        bytes = bytes.checked_add(j.size)?;
+        i += 1;
+    }
+    if i == 0 { return None; }
+    if hi == 0 { lo = 0; }
+    Some(Group { count: i, lo, hi, bytes })
+}
+
+#[test]
+fn layout() -> u8 {
+    let j = Job { encoded: b"", delta: b"", offset: 1, length: 7, size: 9, cost: 1, checked: false };
+    let k = Job { encoded: b"", delta: b"", offset: 15, length: 4, size: 4, cost: 1, checked: true };
+    let jobs = [j, k];
+    if lead(&jobs, 32, 13) != Some(8) || lead(&jobs, 18, 13).is_some() { return 1; }
+    let (i, size) = split(&jobs, 2);
+    if i != 1 || size != 9 { return 2; }
+    let Some(g) = group(&jobs, 32, 17) else { return 3; };
+    if g.count != 1 || g.lo != 1 || g.hi != 8 || g.bytes != 9 { return 4; }
+    let (from, keep) = overlap(100, 200, 175, 260, 100);
+    if from != 75 || keep != 25 { return 5; }
+    0
+}
+
+fn segment(rest: &mut &[u8]) -> Result<(usize, usize, bool), DecodeError>
+    ensures parsed { reader.leaving result rest.new.now ≡ specs.segment rest.old.now }
+    ensures bounds { (s : _) → result ≡ Ok s → (s.0 ≤ 4294967295) × (s.1 ≤ 4294967295) }
+    ensures progress { (s : _) → result ≡ Ok s → length rest.new.now < length rest.old.now }
+    ensures tail { (s : _) → result ≡ Ok s → specs.Suffix rest.old.now rest.new.now }
+{
+    let flag = byte(rest)?;
+    let checked = flag >= 4;
+    match flag {
+        0 | 4 => Ok((0, 0, checked)),
+        1 | 5 => Ok((number(rest)?, number(rest)?, checked)),
+        _ => Err(DecodeError::InvalidWindowBounds),
+    }
+}
+
+fn dimensions(delta: &mut &[u8]) -> Result<(usize, usize, usize, usize), DecodeError>
+    ensures parsed { reader.leaving result delta.new.now ≡ specs.dimensions delta.old.now }
+    ensures bounds {
+        (s : _) → result ≡ Ok s →
+        (s.0 ≤ 4294967295) × (s.1 ≤ 4294967295) × (s.2 ≤ 4294967295) × (s.3 ≤ 4294967295)
+        × (length delta.new.now < length delta.old.now) }
+{
+    let size = number(delta)?;
+    if byte(delta)? != 0 { return Err(DecodeError::UnsupportedFeature); }
+    let data = number(delta)?;
+    let instructions = number(delta)?;
+    let addresses = number(delta)?;
+    Ok((size, data, instructions, addresses))
+}
+
+fn sections(body: &[u8], checked: bool) -> Result<(usize, usize), DecodeError>
+    ensures parsed { result ≡ specs.sections checked body.now }
+{
+    let mut delta = body;
+    let (n, data, instructions, addresses) = dimensions(&mut delta)?;
+    let extra = if checked { 4 } else { 0 };
+    if data + instructions + addresses + extra != delta.len() {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    Ok((n, instructions + n / 128))
+}
+
+fn next_job<'a>(rest: &mut &'a [u8], left: usize, count: usize) -> Result<Job<'a>, DecodeError>
+    ensures parsed { (j : _) → result ≡ Ok j → specs.Frame rest.old.now j rest.new.now }
+    ensures failure { (e : _) → result ≡ Err e → specs.attempt rest.old.now left count ≡ Err e }
+    ensures fits { (j : _) → result ≡ Ok j → j.size ≤ left × count < 4096 }
+{
+    let start = *rest;
+    let (length, offset, checked) = segment(rest)?;
+    let len = number(rest)?;
+    let body = piece(rest, len)?;
+    let (size, cost) = sections(body, checked)?;
+    if size > left || size > 16 * 1024 * 1024
+        || rest.len() >= start.len() || count >= 4096 {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    Ok(Job { encoded: start.split_at(start.len() - rest.len()).0,
+             delta: body, length, offset, size, checked, cost })
+}
+
+/// Parse the windows after the file header. This checks framing only.
+/// The decoder still checks dictionary bounds, instructions and checksums.
+pub fn jobs(mut rest: &[u8], size: usize) -> Result<Vec<Job<'_>>, DecodeError>
+    ensures failure { (e : _) → result ≡ Err e → specs.Failure rest.now size e }
+    ensures consumed { (js : _) → result ≡ Ok js → specs.encoded js ≡ rest.now }
+    ensures exact {
+        (js : _) → result ≡ Ok js → (length js ≤ 4096) × (specs.total js ≡ size)
+            × specs.Frames rest.now js [] }
+{
+    let mut result = Vec::new();
+    let mut left = size;
+    while !rest.is_empty() {
+        let job = next_job(&mut rest, left, result.len())?;
+        left -= job.size;
+        result.push(job);
+    }
+    if left != 0 { return Err(DecodeError::InvalidWindowBounds); }
+    Ok(result)
+}
+
+#[test]
+fn independent_frames() -> u8 {
+    // A noncanonical dictionary length, checksum field, and empty second window.
+    // The checksum bytes here are placeholders. Only the decoder verifies them.
+    let input = b"\x05\x80\x08\x01\x0b\x01\x00\x01\x01\x00\x00\x00\x00\x00A\x02\x00\x05\x00\x00\x00\x00\x00";
+    let Ok(list) = jobs(input, 1) else { return 1 };
+    if list.len() != 2 { return 2; }
+    let first = list[0];
+    let second = list[1];
+    if first.size != 1 || first.cost != 1 || first.length != 8 || first.offset != 1 || !first.checked {
+        return 3;
+    }
+    if first.encoded != &input[..16] || first.delta != &input[5..16] { return 4; }
+    if second.encoded != &input[16..] || second.size != 0 || second.checked { return 5; }
+    let Err(DecodeError::InvalidWindowBounds) = jobs(input, 2) else { return 6 };
+    let Err(DecodeError::InvalidWindowBounds) = jobs(input, 0) else { return 7 };
+    0
+}
+
+#[test]
+fn framing_errors() -> u8 {
+    let Err(DecodeError::InvalidWindowBounds) = jobs(b"\x02", 0) else { return 1 };
+    let Err(DecodeError::TruncatedVarint) = jobs(b"\x01\x80", 0) else { return 2 };
+    let Err(DecodeError::Truncated) = jobs(b"\x00\x05\x01", 0) else { return 3 };
+    let Err(DecodeError::UnsupportedFeature) = jobs(b"\x00\x02\x01\x01", 0) else { return 4 };
+    let Err(DecodeError::InvalidWindowBounds) =
+        jobs(b"\x04\x05\x00\x00\x00\x00\x00", 0) else { return 5 };
+    0
+}
+
+#[derive(Clone, Copy)]
+pub struct Frame {
+    pub header: usize,
+    pub length: usize,
+    pub offset: usize,
+    pub size: usize,
+    pub body: usize,
+    pub cost: usize,
+    pub checked: bool,
+}
+
+/// Inspect a window beginning at its indicator. The prefix must include all
+/// section lengths, but the payload can still be on disk. Check the file has
+/// header + body bytes before advancing to the next window.
+pub fn frame(prefix: &[u8], left: usize, count: usize) -> Result<Frame, DecodeError>
+    ensures status {
+        (elim result [ Ok _ ↦ Ok tt | Err e ↦ Err e ]) ≡ specs.inspect prefix.now left count }
+    ensures bounds {
+        (h : _) → result ≡ Ok h →
+        (0 < h.header) × (h.header ≤ length prefix.now) × (0 < h.body)
+        × (h.body ≤ 4294967295) × (h.header < h.header + h.body)
+        × (h.header + h.body < 2 ^ 64)
+        × (h.length ≤ 4294967295) × (h.offset ≤ 4294967295)
+        × (h.size ≤ left) × (h.size ≤ 16777216) × (count < 4096) }
+    ensures parsed { (h : _) → result ≡ Ok h → specs.Preview prefix.now h }
+    ensures complete { (h : _) → result ≡ Ok h → specs.Complete prefix.now h }
+{
+    let mut rest = prefix;
+    let (length, offset, checked) = segment(&mut rest)?;
+    let body = number(&mut rest)?;
+    let header = prefix.len() - rest.len();
+    let mut delta = rest.split_at(body.min(rest.len())).0;
+    let available = delta.len();
+    let (size, data, instructions, addresses) = dimensions(&mut delta)?;
+    let consumed = available - delta.len();
+    let extra = if checked { 4 } else { 0 };
+    if consumed + data + instructions + addresses + extra != body
+        || size > left || size > 16 * 1024 * 1024 || count >= 4096 {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    Ok(Frame { header, length, offset, size, body, cost: instructions + size / 128, checked })
+}
+
+#[test]
+fn prefix_only() -> u8 {
+    // The checksum and both nonempty sections have yet to be read.
+    let prefix = b"\x05\x80\x08\x01\x0b\x01\x00\x01\x01\x00";
+    let Ok(h) = frame(prefix, 1, 4095) else { return 1 };
+    if h.header != 5 || h.length != 8 || h.offset != 1 || h.body != 11 { return 2; }
+    if h.size != 1 || h.cost != 1 || !h.checked { return 3; }
+    let Err(DecodeError::InvalidWindowBounds) = frame(prefix, 1, 4096) else { return 4 };
+    let Err(DecodeError::InvalidWindowBounds) = frame(prefix, 0, 0) else { return 5 };
+    let Ok(full) = frame(b"\x05\x80\x08\x01\x0b\x01\x00\x01\x01\x00\x00\x00\x00\x00A\x02\x00\x05", 1, 0)
+        else { return 6 };
+    if full.header != h.header || full.body != h.body || full.cost != h.cost { return 7; }
+    let Ok(big) = frame(b"\x00\x8f\xff\xff\xff\x7f\x00\x00\x8f\xff\xff\xff\x76\x00\x00", 0, 0)
+        else { return 8 };
+    if big.body != 4294967295 || big.header != 6 || big.checked { return 9; }
+    0
+}
+
+#[test]
+fn prefix_limits() -> u8 {
+    let Err(DecodeError::InvalidWindowBounds) = frame(b"\x02", 0, 0) else { return 1 };
+    let Err(DecodeError::InvalidWindowBounds) = frame(b"\x08", 0, 0) else { return 2 };
+    let Err(DecodeError::UnsupportedFeature) = frame(b"\x00\x05\x00\x01", 0, 0) else { return 3 };
+    // A byte from the next window cannot finish the address length.
+    let Err(DecodeError::TruncatedVarint) = frame(b"\x00\x04\x00\x00\x00\x00\x00", 0, 0)
+        else { return 4 };
+    let Err(DecodeError::InvalidWindowBounds) = frame(b"\x04\x08\x00\x00\x00\x00\x00", 0, 0)
+        else { return 5 };
+    let Ok(h) = frame(b"\x00\x08\x88\x80\x80\x00\x00\x00\x00\x00", 16777216, 0)
+        else { return 6 };
+    if h.size != 16777216 || h.cost != 131072 { return 7; }
+    let Err(DecodeError::InvalidWindowBounds) =
+        frame(b"\x00\x08\x88\x80\x80\x01\x00\x00\x00\x00", 16777217, 0) else { return 8 };
+    0
+}

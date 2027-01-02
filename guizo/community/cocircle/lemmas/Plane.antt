@@ -1,0 +1,143 @@
+-- What users of the predicates can rely on.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.cocircle.specs use circle, cross, sign, square_distance
+from Rattle.cocircle.specs.Lemmas.Ring use casts, int-injective
+from Rattle.cocircle.types use Negative, Point, Positive, Sign, Zero
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleIntegers.Integer use neg_ℤ, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+-- ---- Orientation
+
+pub cross-swap : (a b c : Point) → cross b a c ≡ neg_ℤ (cross a b c)
+cross-swap a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub cross-turn : (a b c : Point) → cross b c a ≡ cross a b c
+cross-turn a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub cross-same : (a b : Point) → cross a a b ≡ pos 0
+cross-same a b = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+abbrev pub moved : (by p : Point) → Point
+moved by p = record { x = p.x +ℤ by.x; y = p.y +ℤ by.y }
+
+pub cross-moved : (v a b c : Point) → cross (moved v a) (moved v b) (moved v c) ≡ cross a b c
+cross-moved v a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- The triangle a b c is the sum of the three that p makes with its sides.
+pub cross-split : (a b c p : Point) → cross a b p +ℤ cross b c p +ℤ cross c a p ≡ cross a b c
+cross-split a b c p = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- The weights of `InTriangle` are the three areas.
+pub weights-x : (a b c p : Point)
+    → cross b c p *ℤ a.x +ℤ cross c a p *ℤ b.x +ℤ cross a b p *ℤ c.x ≡ cross a b c *ℤ p.x
+weights-x a b c p = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub weights-y : (a b c p : Point)
+    → cross b c p *ℤ a.y +ℤ cross c a p *ℤ b.y +ℤ cross a b p *ℤ c.y ≡ cross a b c *ℤ p.y
+weights-y a b c p = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- ---- In-circle
+
+pub circle-swap : (a b c d : Point) → circle b a c d ≡ neg_ℤ (circle a b c d)
+circle-swap a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub circle-turn : (a b c d : Point) → circle b c a d ≡ circle a b c d
+circle-turn a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- Exchange the query with the third corner. Together with circle-turn this gives all permutations.
+pub circle-swap-last : (a b c d : Point) → circle a b d c ≡ neg_ℤ (circle a b c d)
+circle-swap-last a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub circle-at-corner : (a b c : Point) → circle a b c a ≡ pos 0
+circle-at-corner a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- m times as large as p, seen from u: the square of m times the distance from p to the point u / m.
+abbrev pub far : (m : ℤ) (u p : Point) → ℤ
+far m u p = (m *ℤ p.x -ℤ u.x) *ℤ (m *ℤ p.x -ℤ u.x) +ℤ (m *ℤ p.y -ℤ u.y) *ℤ (m *ℤ p.y -ℤ u.y)
+
+by-any-centre : (m : ℤ) (u a b c d : Point)
+    → m *ℤ m *ℤ circle a b c d
+      ≡ far m u a *ℤ cross d b c
+        +ℤ far m u b *ℤ cross d c a
+        +ℤ far m u c *ℤ cross d a b
+        -ℤ far m u d *ℤ cross a b c
+by-any-centre m u a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+gather : (r e : ℤ) (a b c d : Point)
+    → r *ℤ cross d b c +ℤ r *ℤ cross d c a +ℤ r *ℤ cross d a b -ℤ e *ℤ cross a b c
+      ≡ (r -ℤ e) *ℤ cross a b c
+gather r e a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- If a, b and c are on the circle around u / m with the squared radius r / m^2, the determinant is the triangle's
+-- area times what d's squared distance lacks to r.
+pub circle-is-power : (m r : ℤ) (u a b c d : Point)
+    → far m u a ≡ r
+    → far m u b ≡ r
+    → far m u c ≡ r
+    → m *ℤ m *ℤ circle a b c d ≡ (r -ℤ far m u d) *ℤ cross a b c
+circle-is-power m r u a b c d on_a on_b on_c =
+    by-any-centre m u a b c d ∙ rw (on_a, on_b, on_c) (gather r (far m u d) a b c d)
+
+-- Such a circle exists, with m twice the cross product, nonzero for a nonflat triangle.
+abbrev pub centre : (a b c : Point) → Point
+centre a b c = record {
+  x =
+      pos 2 *ℤ cross a b c *ℤ a.x
+      +ℤ square_distance a b *ℤ (c.y -ℤ a.y)
+      -ℤ square_distance a c *ℤ (b.y -ℤ a.y);
+  y =
+      pos 2 *ℤ cross a b c *ℤ a.y
+      +ℤ square_distance a c *ℤ (b.x -ℤ a.x)
+      -ℤ square_distance a b *ℤ (c.x -ℤ a.x);
+}
+
+pub centre-b : (a b c : Point)
+    → far (pos 2 *ℤ cross a b c) (centre a b c) b ≡ far (pos 2 *ℤ cross a b c) (centre a b c) a
+centre-b a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub centre-c : (a b c : Point)
+    → far (pos 2 *ℤ cross a b c) (centre a b c) c ≡ far (pos 2 *ℤ cross a b c) (centre a b c) a
+centre-c a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- ---- Segments
+
+-- If c d is crossed from a to b, these fractions of the two segments are the common point.
+pub crossing-x : (a b c d : Point)
+    → let m = cross c d a -ℤ cross c d b in
+      m *ℤ a.x +ℤ cross c d a *ℤ (b.x -ℤ a.x) ≡ m *ℤ c.x +ℤ (neg_ℤ (cross a b c)) *ℤ (d.x -ℤ c.x)
+crossing-x a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub crossing-y : (a b c d : Point)
+    → let m = cross c d a -ℤ cross c d b in
+      m *ℤ a.y +ℤ cross c d a *ℤ (b.y -ℤ a.y) ≡ m *ℤ c.y +ℤ (neg_ℤ (cross a b c)) *ℤ (d.y -ℤ c.y)
+crossing-y a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub crossing-same : (a b c d : Point) → cross c d a -ℤ cross c d b ≡ cross a b d -ℤ cross a b c
+crossing-same a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- With a common point the right side is 0, so c and d are not both on one side of the line a b.
+pub meeting-balance : (m s t : ℤ) (a b c d : Point)
+    → (m -ℤ t) *ℤ cross a b c +ℤ t *ℤ cross a b d
+      ≡ (b.x -ℤ a.x) *ℤ ((m *ℤ c.y +ℤ t *ℤ (d.y -ℤ c.y)) -ℤ (m *ℤ a.y +ℤ s *ℤ (b.y -ℤ a.y)))
+        -ℤ (b.y -ℤ a.y) *ℤ ((m *ℤ c.x +ℤ t *ℤ (d.x -ℤ c.x)) -ℤ (m *ℤ a.x +ℤ s *ℤ (b.x -ℤ a.x)))
+meeting-balance m s t a b c d =
+    int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub circle-moved :
+    (v a b c d : Point) → circle (moved v a) (moved v b) (moved v c) (moved v d) ≡ circle a b c d
+circle-moved v a b c d = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- ---- Signs
+
+abbrev pub reversed : Sign → Sign
+reversed Negative = Positive
+reversed Zero = Zero
+reversed Positive = Negative
+
+-- With `cross-swap`, `circle-swap` and `circle-swap-last`: what exchanging two points does to an answer.
+pub sign-reversed : (n : ℤ) → sign (neg_ℤ n) ≡ reversed (sign n)
+sign-reversed (pos zero) = refl
+sign-reversed (pos (suc _)) = refl
+sign-reversed (negsuc _) = refl

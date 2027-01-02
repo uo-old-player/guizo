@@ -1,0 +1,164 @@
+//! Writes the lines of a proof file, in the binary DRAT format: see `Proof` in the specs of `formula`.
+
+use crate::literals::{LiteralSet, are_distinct, is_always_true};
+use crate::memory::clause_at;
+use core::cell::Seen;
+use core::marker::Model;
+
+ghost { from Rattle.formula.specs.Proof use adds, code, is_always_true, is_long, line, literals };
+ghost { from Rattle.kernel.specs.Back use Closed };
+ghost { from Rattle.kernel.specs.Proof use AreTold, Lines as AllLines, before_of, fixed, learned, more_lines, removed };
+
+/// The lines since the kernel was as in the snapshots.
+#[derive(Drop)]
+pub struct Lines {
+    memory: Seen<Vec<u32>>,
+    is_fixed: Seen<Vec<bool>>,
+    bytes: Vec<u8>,
+}
+
+impl Model for Lines {
+    ghost Value = { AllLines };
+    ghost Lines = {
+        λ memory is_fixed bytes. record {
+          before = record { memory = memory.1; is_fixed = is_fixed.1 };
+          bytes = bytes;
+        }
+    };
+}
+
+impl Lines {
+    /// None since now.
+    pub fn after(memory: &Vec<u32>, is_fixed: &Vec<bool>) -> Lines
+        ensures { result.before ≡ record { memory = memory.now; is_fixed = is_fixed.now } }
+        ensures empty { result.bytes ≡ [] }
+    {
+        Lines { memory: Seen::of(memory), is_fixed: Seen::of(is_fixed), bytes: Vec::new() }
+    }
+
+    /// With the line that ends the proof.
+    pub fn ended(&self) -> Vec<u8>
+        ensures { result ≡ self.now.bytes ++ line (adds []) }
+    {
+        let mut bytes = Vec::with_capacity(self.bytes.len() + 2);
+        bytes.extend_from_copies(&self.bytes);
+        bytes.push(b'a');
+        bytes.push(0);
+        bytes
+    }
+
+    pub fn into_bytes(self) -> Vec<u8>
+        ensures { result ≡ self.bytes }
+    {
+        self.bytes
+    }
+}
+
+/// Checkers guess from the first bytes whether a file is binary, and there a deletion can pass for text. So the first
+/// line adds a clause that is there already. This may clear `opened`.
+pub fn tell_first(lines: &mut Option<Lines>, memory: &[u32], opened: &mut LiteralSet)
+    requires shaped { specs.Shaped memory.now }
+    requires limited { length memory.now ≤ specs.mark }
+    requires within { specs.Everywhere (specs.below (length opened.old)) memory.now }
+    ensures told {
+        (is_fixed : List Bool) → length is_fixed ≡ length opened.old → AreTold lines.old memory.now is_fixed
+          → AreTold lines.new memory.now is_fixed
+    }
+    ensures from { before_of lines.new ≡ before_of lines.old }
+    ensures sized { length opened.new ≡ length opened.old }
+{
+    let Some(lines) = lines else {
+        return;
+    };
+    let mut at = 0;
+    'find: while at < memory.len() {
+        if let Some(clause) = clause_at(memory, at as u32) {
+            if are_distinct(clause, opened) {
+                push_line(&mut lines.bytes, b'a', clause);
+                return;
+            }
+        }
+        at += 1;
+    }
+}
+
+/// Says that a clause was derived, unless it is always true, since some checkers refuse such a clause. This may clear
+/// `opened`.
+pub fn tell_learned(lines: &mut Option<Lines>, clause: &[u32], opened: &mut LiteralSet)
+    requires below { specs.below (length opened.old) clause.now ≡ true }
+    ensures { lines.new ≡ more_lines lines.old (learned clause.now) }
+    ensures closed { Closed opened.old → Closed opened.new }
+    ensures sized { length opened.new ≡ length opened.old }
+{
+    let Some(lines) = lines else {
+        return;
+    };
+    if !is_always_true(clause, opened) {
+        push_line(&mut lines.bytes, b'a', clause);
+    }
+}
+
+/// Says that a clause was removed. Checkers ignore this for a clause with one literal, so those get no line. Nor does a
+/// clause that is always true, since the checker may not have it.
+pub fn tell_removed(lines: &mut Option<Lines>, clause: &[u32], opened: &mut LiteralSet)
+    requires below { specs.below (length opened.old) clause.now ≡ true }
+    ensures { lines.new ≡ more_lines lines.old (removed clause.now) }
+    ensures closed { Closed opened.old → Closed opened.new }
+    ensures sized { length opened.new ≡ length opened.old }
+{
+    let Some(lines) = lines else {
+        return;
+    };
+    if is_long(clause) && !is_always_true(clause, opened) {
+        push_line(&mut lines.bytes, b'd', clause);
+    }
+}
+
+/// Says that a literal follows from this clause, unless it is the only one there.
+pub fn tell_fixed(lines: &mut Option<Lines>, clause: &[u32], literal: u32)
+    ensures { lines.new ≡ more_lines lines.old (fixed clause.now literal) }
+{
+    let Some(lines) = lines else {
+        return;
+    };
+    if clause.len() != 1 || clause[0] != literal {
+        push_line(&mut lines.bytes, b'a', &[literal]);
+    }
+}
+
+fn push_line(bytes: &mut Vec<u8>, first: u8, clause: &[u32])
+    ensures { bytes.new ≡ bytes.old ++ (first ∷ literals clause.now ++ [ 0 ]) }
+{
+    bytes.push(first);
+    for &literal in clause {
+        push_number(bytes, literal as u64 + 2);
+    }
+    bytes.push(0);
+}
+
+fn push_number(bytes: &mut Vec<u8>, number: u64)
+    requires { number < 2 ^ 34 }
+    ensures { bytes.new ≡ bytes.old ++ code number }
+{
+    let mut rest = number;
+    'digits: while rest >= 128 {
+        bytes.push((rest % 128) as u8 + 128);
+        rest /= 128;
+    }
+    bytes.push(rest as u8);
+}
+
+/// Whether it has two different literals.
+fn is_long(clause: &[u32]) -> bool
+    ensures { result ≡ is_long clause.now }
+{
+    let Some(&first) = clause.first() else {
+        return false;
+    };
+    for &literal in clause {
+        if literal != first {
+            return true;
+        }
+    }
+    false
+}

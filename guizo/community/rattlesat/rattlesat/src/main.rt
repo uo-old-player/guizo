@@ -1,0 +1,300 @@
+//! Reads a formula in the DIMACS format, and says whether it has a model. If it has none and a proof is asked for, it
+//! also writes that. `specs/Lib.antt` has what it claims.
+//!
+//! The claim is about the system calls in their order, so Linux's own call opens the files. They stay open until the
+//! program ends. The loops over reads and writes follow Rattle's example `cat`.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod arguments;
+
+use arguments::{Asked, asked_by, looks_like_formula, text_asked_by};
+use formula::dimacs::{Formula, Reader};
+use solver::prover::{Prover, Step};
+use solver::{Answer, Plan};
+use std::env;
+use std::io::{self, Errno};
+use std::os::linux;
+
+ghost { from Rattle.core.specs.Numbers.Decimal use of_natural };
+ghost { from Rattle.formula.specs use InRange };
+ghost { from Rattle.formula.specs.Dimacs use Formula as FormulaOf };
+ghost { from Rattle.formula.specs.Proof use IsProof };
+ghost { from Rattle.formula.specs.Reading use IsRead };
+ghost { from Rattle.solver.specs use IsAnswer };
+ghost { from Rattle.solver.types use Satisfiable, Unsatisfiable };
+ghost { from Rattle.std.specs.System.Io use WritesOn, bytes_in, is_transfer };
+ghost { from Rattle.std.specs.System.Linux use Appends, is_string };
+ghost { from RattleIntegers.Integer use negsuc };
+ghost { from RattleLanguage.Options use all };
+ghost { from RattleLinuxSignatures.Signatures use may_open };
+
+const INPUT: u32 = 0;
+const OUTPUT: u32 = 1;
+const ERRORS: u32 = 2;
+
+/// For `openat`.
+const WORKING_DIRECTORY: u32 = 0xffff_ff9c;
+const O_WRONLY: u32 = 0x1;
+const O_CREAT: u32 = 0x40;
+const O_EXCL: u32 = 0x80;
+const O_NOCTTY: u32 = 0x100;
+const O_TRUNC: u32 = 0x200;
+const O_CLOEXEC: u32 = 0x8_0000;
+
+const TO_READ: u32 = O_CLOEXEC | O_NOCTTY;
+const TO_WRITE: u32 = O_CLOEXEC | O_NOCTTY | O_WRONLY | O_CREAT | O_TRUNC;
+const TO_WRITE_NEW: u32 = TO_WRITE | O_EXCL;
+
+/// The exit statuses.
+const PRINTED: u8 = 0;
+const UNKNOWN: u8 = 0;
+const FAILED: u8 = 1;
+const SATISFIABLE: u8 = 10;
+const UNSATISFIABLE: u8 = 20;
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Running this-call.inputs.arguments) io.log }
+    ensures io { specs.Ends this-call.inputs.arguments result (specs.all_calls io.log) }
+{
+    let done = match text_asked_by(env::args()) {
+        Some(text) => print(&text),
+        None => run(asked_by(env::args())),
+    };
+    match done {
+        Ok(status) => status,
+        Err(_) => FAILED,
+    }
+}
+
+fn print(text: &[u8]) -> Result<u8, Errno>
+    always io { specs.Own (λ calls. (left : List ℕ) × WritesOn 1 text.now io.old calls left) io.log }
+    ensures io {
+        elim result [
+          | Ok status ↦ (status ≡ 0) × WritesOn 1 text.now io.old io.new []
+          | Err _ ↦ specs.HasFailed io.new
+        ]
+    }
+{
+    write_all(OUTPUT, text)?;
+    Ok(PRINTED)
+}
+
+fn run(asked: Option<Asked>) -> Result<u8, Errno>
+    requires io { [] ≡ io.old }
+    always io { specs.Own (specs.Solving asked) io.log }
+    ensures io { elim result [ Ok status ↦ specs.Exits asked status io.new | Err _ ↦ specs.HasFailed io.new ] }
+{
+    let Some(asked) = asked else {
+        return give_up(b"c usage: rattlesat [-f] [--threads=N] [formula.cnf [proof.out]]\n");
+    };
+    let Some(input) = open_input(&asked) else {
+        return give_up(b"c can't open the formula\n");
+    };
+    let Ok(proof) = open_proof(&asked) else {
+        return give_up(b"c can't create the proof, or it would replace a formula (-f allows that)\n");
+    };
+    let Some(formula) = read_formula(input)? else {
+        return give_up(b"c not a formula in the DIMACS format, or too large\n");
+    };
+    let answer = search(formula, asked.threads, proof)?;
+    let (status, text) = in_words(answer);
+    write_all(OUTPUT, &text)?;
+    Ok(status)
+}
+
+fn give_up(message: &[u8]) -> Result<u8, Errno>
+    always io { specs.Own (λ calls. (left : List ℕ) × WritesOn 2 message.now io.old calls left) io.log }
+    ensures io {
+        elim result [
+          | Ok status ↦ (status ≡ 1) × WritesOn 2 message.now io.old io.new []
+          | Err _ ↦ specs.HasFailed io.new
+        ]
+    }
+{
+    write_all(ERRORS, message)?;
+    Ok(FAILED)
+}
+
+// ---- The files
+
+/// `None` if it can't be opened.
+fn open_input(asked: &Asked) -> Option<u32>
+    requires io { [] ≡ io.old }
+    always io { specs.Own (specs.Working asked.now) io.log }
+    ensures io {
+        elim result [
+          | Some file ↦ (input : Option ℕ) × specs.Opens (specs.for_input asked.now) io.new input
+              × (file ≡ specs.or_standard input)
+          | None ↦ specs.GivesUp (Some asked.now) io.new specs.no_input
+        ]
+    }
+{
+    let Some(path) = &asked.input else {
+        return Some(INPUT);
+    };
+    if path.as_slice() == b"-" {
+        return Some(INPUT);
+    }
+    open(path, TO_READ, 0)
+}
+
+/// Like Kissat, it doesn't replace a file that looks like a formula. If the program was started without its standard
+/// streams, the new file may take the number of one, and then the answer would end up in the proof.
+fn open_proof(asked: &Asked) -> Result<Option<u32>, ()>
+    always io {
+        specs.Own
+          (λ calls. (input : Option ℕ) → specs.Opens (specs.for_input asked.now) io.old input → specs.Working asked.now calls)
+          io.log
+    }
+    ensures io {
+        (input : Option ℕ) → specs.Opens (specs.for_input asked.now) io.old input → elim result [
+          | Ok proof ↦ (it : specs.HasOpened asked.now io.new) × (it.input ≡ input) × (it.proof ≡ proof)
+          | Err _ ↦ specs.GivesUp (Some asked.now) io.new specs.no_proof
+        ]
+    }
+{
+    let Some(path) = &asked.proof else {
+        return Ok(None);
+    };
+    let flags = if looks_like_formula(path) && !asked.may_overwrite { TO_WRITE_NEW } else { TO_WRITE };
+    match open(path, flags, 0o666) {
+        Some(file) if file > ERRORS => Ok(Some(file)),
+        _ => Err(()),
+    }
+}
+
+fn open(path: &[u8], flags: u32, mode: u32) -> Option<u32>
+    requires path { is_string (path.now ++ [ 0 ]) ≡ true }
+    requires flags { may_open flags mode ≡ true }
+    always io { specs.Own (Appends (specs.opening flags mode path.now) io.old) io.log }
+    ensures io {
+        (it : Appends (specs.opening flags mode path.now) io.old io.new)
+        × elim result [ Some file ↦ it.call.result ≡ pos file | None ↦ (error : ℕ) × (it.call.result ≡ negsuc error) ]
+    }
+{
+    let mut text = path.to_vec();
+    text.push(0);
+    let answer = linux::openat(WORKING_DIRECTORY, &text, flags, mode);
+    if answer < 0 { None } else { Some(answer as u32) }
+}
+
+/// `None` if it isn't a formula, or too large. The text is never in memory as a whole.
+fn read_formula(file: u32) -> Result<Option<Formula>, Errno>
+    always io {
+        specs.Own (λ calls. (reads : _) × (io.old ++ reads ≡ calls) × (all (is_transfer "read" file) reads ≡ true))
+          io.log
+    }
+    ensures io {
+        elim result [
+          | Ok formula ↦ (reads : _) × (io.old ++ reads ≡ io.new) × specs.HasRead file reads
+              × IsRead (bytes_in file reads) formula
+          | Err _ ↦ specs.HasFailed io.new
+        ]
+    }
+{
+    let mut reader = Reader::new();
+    let mut buffer = [0; 1 << 16];
+    loop {
+        let count = io::read(file, &mut buffer)?;
+        if count == 0 {
+            return Ok(reader.finish());
+        }
+        reader.read(buffer.split_at(count).0);
+    }
+}
+
+/// A write may take only some of the bytes.
+fn write_all(file: u32, text: &[u8]) -> Result<(), Errno>
+    always io { specs.Own (λ calls. (left : List ℕ) × WritesOn file text.now io.old calls left) io.log }
+    ensures io {
+        elim result [ Ok _ ↦ WritesOn file text.now io.old io.new [] | Err _ ↦ specs.HasFailed io.new ]
+    }
+{
+    let mut rest = text;
+    while rest.len() > 0 {
+        let count = io::write(file, rest)?;
+        rest = rest.split_at(count).1;
+    }
+    Ok(())
+}
+
+// ---- The answer
+
+/// It writes the proof while it searches, and then only with one thread.
+fn search(formula: Formula, threads: u32, proof: Option<u32>) -> Result<Answer, Errno>
+    requires { formula.variables ≤ 2 ^ 30 }
+    requires in_range { InRange formula.variables formula.clauses }
+    always io { specs.Own (λ calls. (writes : _) × (io.old ++ writes ≡ calls) × specs.OnlyProves proof writes) io.log }
+    ensures io {
+        elim result [
+          | Ok answer ↦ IsAnswer formula.variables formula.clauses answer
+              × (writes : _) × (io.old ++ writes ≡ io.new) × specs.OnlyProves proof writes
+              × (answer ≡ Unsatisfiable → proof ≢ None → IsProof formula.clauses (specs.bytes_to proof writes))
+          | Err _ ↦ specs.HasFailed io.new
+        ]
+    }
+{
+    let Some(file) = proof else {
+        return Ok(solver::solve(formula.variables, formula.clauses, Plan::new(threads)));
+    };
+    let mut step = Prover::begin(formula.variables, formula.clauses);
+    loop {
+        match step {
+            Step::Lines(lines, prover) => {
+                write_all(file, &lines)?;
+                step = prover.advance();
+            }
+            Step::Done(lines, answer) => {
+                write_all(file, &lines)?;
+                return Ok(answer);
+            }
+        }
+    }
+}
+
+/// The status to exit with, and the text to print.
+fn in_words(answer: Answer) -> (u8, Vec<u8>)
+    requires { (values : List Bool) → answer ≡ Satisfiable values → length values ≤ 2 ^ 30 }
+    ensures {
+        (formula : FormulaOf)
+          → IsAnswer formula.variables formula.clauses answer → specs.Answers formula result.0 result.1
+    }
+    ensures unsatisfiable { result.0 ≡ 20 → answer ≡ Unsatisfiable }
+{
+    match answer {
+        Answer::Satisfiable(values) => (SATISFIABLE, model_text(&values)),
+        Answer::Unsatisfiable => (UNSATISFIABLE, b"s UNSATISFIABLE\n".to_vec()),
+        // This only happens with at least 8 GB of clauses, as `solve` says.
+        Answer::Full(_) => (UNKNOWN, b"s UNKNOWN\n".to_vec()),
+    }
+}
+
+#[total]
+fn model_text(values: &[bool]) -> Vec<u8>
+    requires { length values.now ≤ 2 ^ 30 }
+    ensures { result ≡ specs.model_text values.now }
+{
+    let mut text = b"s SATISFIABLE\n".to_vec();
+    let mut number = 1;
+    for &value in values {
+        text.extend_from_copies(if value { b"v " } else { b"v -" });
+        push_decimal(&mut text, number);
+        text.push(b'\n');
+        number += 1;
+    }
+    text.extend_from_copies(b"v 0\n");
+    text
+}
+
+#[total]
+fn push_decimal(text: &mut Vec<u8>, n: u32)
+    ensures { text.new ≡ text.old ++ of_natural n }
+{
+    if n >= 10 {
+        push_decimal(text, n / 10);
+    }
+    text.push(b'0' + (n % 10) as u8);
+}

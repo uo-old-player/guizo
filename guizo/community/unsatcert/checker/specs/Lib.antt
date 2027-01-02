@@ -1,0 +1,156 @@
+-- What the checker's theorem says. Read this file down to `Unsatisfiable`, and in `src/lib.rt` the clause of `replay`, or
+-- those of `new`, `add`, `add_rat`, `remove` and `is_refuted`. The rest of this file is what the proofs are made of.
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.Bool use eqb
+from RattleIntegers.Integer use negative, pos, ℤ
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from Rattle.unsatcert.types use Literal
+
+-- Theorems about the definitions below, for callers to cite.
+pub mod Lemmas
+
+-- What a DIMACS file says, and the claim about one.
+pub mod Dimacs
+
+-- What the reader computes.
+pub mod Reading
+
+-- The number that stands for a literal in a file.
+abbrev pub dimacs_number : Literal → ℤ
+dimacs_number l = cond l.negated (negative l.variable) (pos l.variable)
+
+abbrev pub Clause : Type 0
+Clause = List Literal
+
+abbrev pub Formula : Type 0
+Formula = List Clause
+
+abbrev pub Assignment : Type 0
+Assignment = ℕ → Bool
+
+abbrev pub literal_holds : Assignment → Literal → Bool
+literal_holds a l = cond l.negated (not (a l.variable)) (a l.variable)
+
+abbrev pub clause_holds : Assignment → Clause → Bool
+clause_holds _ [] = false
+clause_holds a (l ∷ rest) = literal_holds a l || clause_holds a rest
+
+abbrev pub formula_holds : Assignment → Formula → Bool
+formula_holds _ [] = true
+formula_holds a (c ∷ rest) = clause_holds a c && formula_holds a rest
+
+abbrev pub Unsatisfiable : Formula → Type 0
+Unsatisfiable formula = (a : Assignment) → formula_holds a formula ≡ false
+
+abbrev pub Entails : Formula → Clause → Type 0
+Entails formula clause = (a : Assignment) → formula_holds a formula ≡ true → clause_holds a clause ≡ true
+
+-- What a contract sees of a checker: the formula given to `new`, and whether each clause accepted so far follows from it.
+-- An accepted RAT step makes `implied` false for good.
+pub record Replay : Type 0 where
+  pub formula : Formula
+  pub implied : Bool
+
+-- The rest is what the proofs are made of.
+
+abbrev pub Slots : Type 0
+Slots = List (Option Clause)
+
+-- Stored clauses: every occupied slot is entailed.
+abbrev pub AllEntailed : Formula → Slots → Type 0
+AllEntailed formula slots = (i : ℕ) (c : Clause) → get_elem? slots i ≡ some (some c) → Entails formula c
+
+-- The hints show the candidate to follow from the store, and so from whatever the store follows from.
+abbrev pub Followed : Slots → Clause → Type 0
+Followed slots candidate = (formula : Formula) → AllEntailed formula slots → Entails formula candidate
+
+-- Whatever satisfies the formula and not `narrow` does not satisfy `wide` either, though that has more literals.
+abbrev pub Widens : Slots → (wide narrow : Clause) → Type 0
+Widens slots wide narrow =
+  (formula : Formula) → AllEntailed formula slots → (a : Assignment) → formula_holds a formula ≡ true
+  → clause_holds a narrow ≡ false → clause_holds a wide ≡ false
+
+abbrev pub Satisfies : Assignment → Slots → Type 0
+Satisfies a slots = (i : ℕ) (c : Clause) → get_elem? slots i ≡ some (some c) → clause_holds a c ≡ true
+
+-- If the formula has a satisfying assignment, so has the store: after a RAT step maybe another one.
+abbrev pub Keeps : Formula → Slots → Type 0
+Keeps formula slots = (a : Assignment) → formula_holds a formula ≡ true → (b : Assignment) × Satisfies b slots
+
+-- What a step has to show: the clause can join the store and leave it satisfiable, if it was.
+abbrev pub CanJoin : Slots → Clause → Type 0
+CanJoin slots clause =
+  (b : Assignment) → Satisfies b slots → (d : Assignment) × Satisfies d slots × (clause_holds d clause ≡ true)
+
+-- New slots are empty.
+abbrev pub Within : (new old : Slots) → Type 0
+Within new old = (i : ℕ) (c : Clause) → get_elem? new i ≡ some (some c) → get_elem? old i ≡ some (some c)
+
+abbrev pub negation : Literal → Literal
+negation l = record { variable = l.variable; negated = not l.negated }
+
+abbrev pub same_bool : Bool → Bool → Bool
+same_bool true x = x
+same_bool false x = not x
+
+abbrev pub same_literal : Literal → Literal → Bool
+same_literal l m = eqb l.variable m.variable && same_bool l.negated m.negated
+
+abbrev pub has : Literal → Clause → Bool
+has _ [] = false
+has m (l ∷ rest) = same_literal l m || has m rest
+
+abbrev pub without : Literal → Clause → Clause
+without _ [] = []
+without m (l ∷ rest) = cond (same_literal l m) (without m rest) (l ∷ without m rest)
+
+-- What a partial assignment asserts, seen as a function.
+abbrev pub Values : Type 0
+Values = ℕ → Option Bool
+
+abbrev pub Agrees : Values → Assignment → Type 0
+Agrees values a = (v : ℕ) (b : Bool) → values v ≡ some b → a v ≡ b
+
+-- Recorded values follow from the formula and the falsity of the candidate.
+abbrev pub Forced : Formula → Clause → Values → Type 0
+Forced formula candidate values =
+  (a : Assignment) → formula_holds a formula ≡ true → clause_holds a candidate ≡ false → Agrees values a
+
+abbrev pub assign : Values → ℕ → Bool → Values
+assign values v b = λ w. cond (eqb w v) (some b) (values w)
+
+abbrev pub is_false : Values → Literal → Type 0
+is_false values l = values l.variable ≡ some l.negated
+
+abbrev pub AllFalse : Values → Clause → Type 0
+AllFalse _ [] = Unit
+AllFalse values (l ∷ rest) = is_false values l × AllFalse values rest
+
+-- Every literal but `unit` (and its repeats) is false.
+abbrev pub AllFalseBut : Values → Literal → Clause → Type 0
+AllFalseBut _ _ [] = Unit
+AllFalseBut values unit (l ∷ rest) = (is_false values l ⊎ (l ≡ unit)) × AllFalseBut values unit rest
+
+-- The fast table: one (stamp, value) for each variable. Raising the stamp forgets every value at once.
+abbrev pub Marks : Type 0
+Marks = List (ℕ × Bool)
+
+abbrev pub current : ℕ → Option (ℕ × Bool) → Option Bool
+current stamp none = none
+current stamp (some mark) = cond (eqb mark.0 stamp) (some mark.1) none
+
+abbrev pub values_of : Marks → ℕ → Values
+values_of marks stamp v = current stamp (get_elem? marks v)
+
+abbrev pub Older : Marks → ℕ → Type 0
+Older marks stamp = (v : ℕ) (mark : ℕ × Bool) → get_elem? marks v ≡ some mark → mark.0 < stamp
+
+-- The table after one more value is recorded: it says nothing but the old values and the new one.
+abbrev pub Records : (new old : Marks) (stamp variable : ℕ) (value : Bool) → Type 0
+Records new old stamp variable value =
+  (v : ℕ) (b : Bool) → values_of new stamp v ≡ some b → assign (values_of old stamp) variable value v ≡ some b

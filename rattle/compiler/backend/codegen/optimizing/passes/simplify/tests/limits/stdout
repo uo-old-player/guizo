@@ -1,2 +1,3 @@
 ok: a second loop has no such test
 ok: an index from memory keeps its loop
+ok: a product takes low values, so its turns are copied

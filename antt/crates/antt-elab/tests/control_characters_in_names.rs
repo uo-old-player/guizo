@@ -36,12 +36,12 @@ fn a_refused_name_is_quoted_with_its_control_characters_written_out() {
     is_quoted(&two, "`a.\\u{1b}[2J` is not one segment");
 }
 
-/// What a reader sees as it is stays so, and a tab only moves what follows it.
+/// A quote and a backslash have a backslash in front, so that no name reads as another one that was written out.
 #[test]
-fn a_quote_a_backslash_and_a_tab_are_quoted_as_they_are() {
-    for name in ["a\"b", "a\\b", "a\tb"] {
+fn a_quote_a_backslash_and_a_tab_are_written_out_too() {
+    for (name, shown) in [("a\"b", "a\\\"b"), ("a\\b", "a\\\\b"), ("a\tb", "a\\u{9}b")] {
         let why = check_module_name(name).expect_err(name);
-        assert!(why.starts_with(&format!("`{name}` is not")), "{why:?}");
+        assert!(why.starts_with(&format!("`{shown}` is not")), "{why:?}");
     }
 }
 

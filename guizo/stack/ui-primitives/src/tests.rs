@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/ui-primitives/src/tests.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
 // Modified by the Guizo project: this note was added, and nothing else changed.
 
 //! Keyboard and accessibility-tree tests, one file per component. Each
@@ -25,14 +25,19 @@ mod loading;
 mod menu;
 mod navigation_menu;
 mod number_field;
+mod otp_field;
+mod password_field;
 mod pagination;
 mod popover;
 mod progress;
 mod pull_to_refresh;
+mod rating;
 mod resizable_panels;
+mod rich_text;
 mod right_to_left;
 mod roving;
 mod scroll_area;
+mod search_field;
 mod select;
 mod separator;
 mod sidebar;

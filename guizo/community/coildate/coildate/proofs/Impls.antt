@@ -1,0 +1,45 @@
+-- The laws of the order.
+
+from Prim.Native.Nat use ℕ
+from Rattle.coildate.specs.Order use compare
+from Rattle.coildate.types use date-Date as Date
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+use Rattle.core.specs.Lemmas.Traits.PartialCmp as partial_laws
+use Rattle.core.specs.Traits.Cmp as cmp
+from std.Bool use Bool, false, true, ◌&&◌
+from std.Option use some
+from std.Path use refl, subst, sym, ◌≡◌
+
+pub date-impl-Ord-for-Date-total : cmp.IsTotalOrder compare
+date-impl-Ord-for-Date-total =
+    laws.then_total (laws.total_on (λ (it : Date). it.year) laws.nat_total) (
+      laws.then_total (laws.total_on (λ (it : Date). it.month) laws.nat_total)
+        (laws.total_on (λ (it : Date). it.day) laws.nat_total))
+
+pub date-impl-Ord-for-Date-matches_partial_cmp :
+    (x y : Date) → some (compare x y) ≡ some (compare x y)
+date-impl-Ord-for-Date-matches_partial_cmp _ _ = refl
+
+-- What `==`, which is derived, says.
+abbrev same : Date → Date → Bool
+same x y =
+    cmp.is_eq (cmp.nat_cmp x.year y.year)
+    && (cmp.is_eq (cmp.nat_cmp x.month y.month) && (cmp.is_eq (cmp.nat_cmp x.day y.day) && true))
+
+ends : (it : Bool) → (it && true) ≡ it
+ends true = refl
+ends false = refl
+
+pub date-impl-Ord-for-Date-matches_eq : (x y : Date) → same x y ≡ cmp.is_eq (compare x y)
+date-impl-Ord-for-Date-matches_eq x y =
+    let months = cmp.nat_cmp x.month y.month in
+    let days = cmp.nat_cmp x.day y.day in
+    laws.then_eq (cmp.nat_cmp x.year y.year) (cmp.and_then months days) refl
+      (laws.then_eq months days refl (ends (cmp.is_eq days)))
+
+pub date-impl-PartialOrd-for-Date-laws : cmp.IsPartialOrder same λ x y. some (compare x y)
+date-impl-PartialOrd-for-Date-laws =
+    let each : (λ x y. cmp.is_eq (compare x y)) ≡ same =
+      λ i x y. sym (date-impl-Ord-for-Date-matches_eq x y) i in
+    subst (λ it. cmp.IsPartialOrder it λ x y. some (compare x y)) each
+      (partial_laws.of_total date-impl-Ord-for-Date-total)

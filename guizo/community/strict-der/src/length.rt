@@ -1,0 +1,99 @@
+//! Strict ASN.1 DER length codec (ITU-T X.690 §10.1), capped strictly below `2^32`.
+
+ghost { use Rattle.strict_der.specs.Length as twin };
+ghost { from Rattle.strict_der.specs.Parser use if◌then◌else◌, ◌leaving◌, ◌<?◌ };
+
+pub const MAX_DER_LEN: usize = 0x1_0000_0000;
+
+pub fn push_length(len: usize, out: &mut Vec<u8>)
+    requires { len < twin.MAX_DER_LEN }
+    ensures { out.new ≡ out.old ++ twin.encode_length len }
+{
+    if len < 0x80 {
+        out.push(len as u8);
+    } else if len < 0x100 {
+        out.push(0x81);
+        out.push(len as u8);
+    } else if len < 0x1_0000 {
+        out.push(0x82);
+        out.push((len / 256) as u8);
+        out.push((len % 256) as u8);
+    } else if len < 0x100_0000 {
+        out.push(0x83);
+        out.push((len / 65536) as u8);
+        out.push(((len / 256) % 256) as u8);
+        out.push((len % 256) as u8);
+    } else {
+        out.push(0x84);
+        out.push((len / 16777216) as u8);
+        out.push(((len / 65536) % 256) as u8);
+        out.push(((len / 256) % 256) as u8);
+        out.push((len % 256) as u8);
+    }
+}
+
+pub fn encode_length(len: usize) -> Vec<u8>
+    requires { len < twin.MAX_DER_LEN }
+    ensures { result ≡ twin.encode_length len }
+{
+    let mut out = Vec::new();
+    push_length(len, &mut out);
+    out
+}
+
+/// Runtime-checked length appender; returns `false` without mutating `out` if `len >= MAX_DER_LEN`.
+pub fn try_push_length(len: usize, out: &mut Vec<u8>) -> bool
+    ensures { result ≡ (len <? twin.MAX_DER_LEN) }
+    ensures out_eq { out.new ≡ if result then out.old ++ twin.encode_length len else out.old }
+{
+    if len >= MAX_DER_LEN { return false; }
+    push_length(len, out);
+    true
+}
+
+/// Runtime-checked length encoder; returns `None` if `len >= MAX_DER_LEN`.
+pub fn try_encode_length(len: usize) -> Option<Vec<u8>>
+    ensures { result ≡ if len <? twin.MAX_DER_LEN then Some (twin.encode_length len) else None }
+{
+    if len >= MAX_DER_LEN { return None; }
+    Some(encode_length(len))
+}
+
+/// Parses canonical DER length octets, advancing `*input` only on success.
+/// Rejects indefinite (`0x80`), non-minimal long forms, leading zeros, `0xFF`, and >4-byte lengths.
+pub fn parse_length(input: &mut &[u8]) -> Option<usize>
+    ensures { result leaving input.new.now ≡ twin.parse_length input.old.now }
+    ensures unchanged { result ≡ None → input.new.now ≡ input.old.now }
+    ensures bounds { elim result [ None ↦ ⊤ | Some n ↦ n < twin.MAX_DER_LEN ] }
+{
+    let &[first, ref rest @ ..] = *input else { return None };
+    if first < 0x80 {
+        *input = rest;
+        return Some(first as usize);
+    }
+    let (val, tl) = match first {
+        0x81 => {
+            let &[b0, ref tl @ ..] = rest else { return None };
+            if b0 < 0x80 { return None; }
+            (b0 as usize, tl)
+        }
+        0x82 => {
+            let &[b1, b0, ref tl @ ..] = rest else { return None };
+            if b1 == 0 { return None; }
+            (b1 as usize * 256 + b0 as usize, tl)
+        }
+        0x83 => {
+            let &[b2, b1, b0, ref tl @ ..] = rest else { return None };
+            if b2 == 0 { return None; }
+            (b2 as usize * 65536 + b1 as usize * 256 + b0 as usize, tl)
+        }
+        0x84 => {
+            let &[b3, b2, b1, b0, ref tl @ ..] = rest else { return None };
+            if b3 == 0 { return None; }
+            (b3 as usize * 16777216 + b2 as usize * 65536 + b1 as usize * 256 + b0 as usize, tl)
+        }
+        _ => return None,
+    };
+    *input = tl;
+    Some(val)
+}

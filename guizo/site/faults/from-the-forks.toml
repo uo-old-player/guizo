@@ -1,0 +1,81 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "`grind` matches a listed lemma with a number that is equal and not written the same, and proves that powers grow. `omega` reads equations of comparisons of natural numbers. By mwquantified, in a fork of Rattle."
+files = [
+  "antt/crates/antt-tactics/src/grind/chosen.rs",
+  "antt/crates/antt-tactics/src/grind/matching.rs",
+  "antt/crates/antt-tactics/src/grind/powers.rs",
+  "antt/crates/antt-tactics/src/grind/products.rs",
+  "antt/crates/antt-tactics/src/grind/search.rs",
+  "antt/crates/antt-tactics/src/grind/sums.rs",
+  "antt/crates/antt-tactics/src/omega.rs",
+  "antt/crates/antt-tactics/src/omega/compare.rs",
+  "antt/crates/antt-tactics/src/omega/goal.rs",
+  "antt/crates/antt-tactics/src/omega/hand.rs",
+  "antt/crates/antt-tactics/src/omega/kit.rs",
+  "antt/crates/antt-tactics/src/omega/proof.rs",
+  "antt/crates/antt-tactics/src/omega/write.rs",
+]
+
+[[tests]]
+text = "`grind` tries for a text the literals that later fields of a record name. By Alok Ranjan, in a fork of Rattle."
+files = [
+  "antt/crates/antt-tactics/src/grind/witness.rs",
+  "antt/docs/primer-tactics.md",
+]
+
+[[tests]]
+text = "AnTT's library has the sum, the count and the greatest member of a native list, with their laws. By 0xgny, in a fork of Rattle."
+files = [
+  "antt/lib/README.md",
+  "antt/lib/native/src/List.antt",
+  "skills/rattle/references/lemmas.md",
+]
+
+[[tests]]
+text = "Where a clause takes a signed integer for a natural number, the message says how to write it. By Jimmy Chung, in a fork of Rattle."
+files = [
+  "rattle/compiler/proving/prover/src/contracts/unkept.rt",
+  "rattle/tests/prover/advice.sh",
+]
+
+[[tests]]
+text = "The driver of the zlib benchmark no longer cuts an input above 64 MiB without a word. By Bhanu Prakash Bathini, in a fork of Rattle."
+files = [
+  "rattle/examples/zlib/benchmark/drivers/main.c",
+]
+
+[[tests]]
+text = "The library asks no name server about a name under `localhost`. By Arif Esat Güngör, in a fork of Rattle."
+files = [
+  "rattle/library/std/tests/system/dns/BUILD.bazel",
+  "rattle/library/std/tests/system/dns/localhost.rt",
+  "rattle/library/std/tests/system/dns/localhost.txt",
+  "rattle/library/third_party/rust/std/src/net/lookup.rt",
+]
+
+[[tests]]
+text = "In the text of a contract that a macro writes, an argument such as `_1` is a name, and not the number 1."
+files = [
+  "rattle/compiler/syntax/expand/src/contracts.rt",
+  "rattle/tests/language/errors/macro_contracts.rt",
+  "rattle/tests/language/errors/macro_contracts.stderr",
+]
+
+[[tests]]
+text = "A constant can be the size or the alignment of a value, as in Rust."
+files = [
+  "rattle/library/core/src/lang/rust/sizes.rt",
+]
+
+[[tests]]
+text = "The tree took the core of Open Rattle. A test of a program that starts another expects that it starts, a refused program has its text to compare with, and one file has its copyright line again."
+files = [
+  "rattle/library/std/tests/system/commands_refused/BUILD.bazel",
+  "rattle/library/std/tests/system/commands_refused/expected.txt",
+  "rattle/library/std/tests/system/commands_refused/src/main.rt",
+  "rattle/compiler/borrowck/tests/fn_param_promotion.stderr",
+  "rattle/library/alloc/proofs/Slot/Laws.antt",
+]

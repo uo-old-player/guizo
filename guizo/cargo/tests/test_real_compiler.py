@@ -31,6 +31,15 @@ class WhatCounts(unittest.TestCase):
         self.assertFalse(real_compiler.ran_all(self.result("fail")))
         self.assertFalse(real_compiler.ran_all(unittest.TestResult()))
 
+    def test_what_no_published_compiler_has_yet_is_named_and_not_counted(self):
+        class Case(unittest.TestCase):
+            def test_later(self):
+                self.skipTest(real_compiler.LATER + "it does not know this")
+        result = unittest.defaultTestLoader.loadTestsFromTestCase(Case).run(unittest.TestResult())
+        skipped, later = real_compiler.left_out(result)
+        self.assertEqual((len(skipped), len(later)), (0, 1))
+        self.assertFalse(real_compiler.ran_all(result))  # nothing else ran
+
     def test_every_module_of_the_list_has_such_a_test(self):
         self.assertIn("test_libc_image", real_compiler.MODULES)
         for name in real_compiler.MODULES:

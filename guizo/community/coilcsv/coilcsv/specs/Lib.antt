@@ -1,0 +1,4 @@
+-- What CSV is. Read `Csv` to know what the crate promises. `Machine` is only about how it reads.
+
+pub mod Csv
+pub mod Machine

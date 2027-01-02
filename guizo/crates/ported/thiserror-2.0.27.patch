@@ -1,0 +1,101 @@
+thiserror 2.0.27, MIT OR Apache-2.0, https://github.com/dtolnay/thiserror
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/aserror.rs
++++ b/src/aserror.rs
+@@ -1,5 +1,5 @@
+ use core::error::Error;
+-use core::panic::UnwindSafe;
++use std::boxed::Box;
+ 
+ #[doc(hidden)]
+ pub trait AsDynError<'a>: Sealed {
+@@ -13,38 +13,40 @@
+     }
+ }
+ 
+-impl<'a> AsDynError<'a> for dyn Error + 'a {
+-    #[inline]
+-    fn as_dyn_error(&self) -> &(dyn Error + 'a) {
+-        self
+-    }
++
++
++
++
++
++
++
++
++#[doc(hidden)]
++pub trait Sealed {}
++impl<T: Error> Sealed for T {}
++// `dyn Error` is not a type, so its box has a trait of its own, with the same method.
++#[doc(hidden)]
++pub trait AsDynErrorBox<'a> {
++    fn as_dyn_error(&self) -> &(dyn Error + 'a);
+ }
+ 
+-impl<'a> AsDynError<'a> for dyn Error + Send + 'a {
++impl<'a> AsDynErrorBox<'a> for Box<dyn Error + 'a> {
+     #[inline]
+     fn as_dyn_error(&self) -> &(dyn Error + 'a) {
+-        self
++        &**self
+     }
+ }
+ 
+-impl<'a> AsDynError<'a> for dyn Error + Send + Sync + 'a {
++impl<'a> AsDynErrorBox<'a> for Box<dyn Error + Send + 'a> {
+     #[inline]
+     fn as_dyn_error(&self) -> &(dyn Error + 'a) {
+-        self
++        &**self
+     }
+ }
+ 
+-impl<'a> AsDynError<'a> for dyn Error + Send + Sync + UnwindSafe + 'a {
++impl<'a> AsDynErrorBox<'a> for Box<dyn Error + Send + Sync + 'a> {
+     #[inline]
+     fn as_dyn_error(&self) -> &(dyn Error + 'a) {
+-        self
++        &**self
+     }
+ }
+-
+-#[doc(hidden)]
+-pub trait Sealed {}
+-impl<T: Error> Sealed for T {}
+-impl Sealed for dyn Error + '_ {}
+-impl Sealed for dyn Error + Send + '_ {}
+-impl Sealed for dyn Error + Send + Sync + '_ {}
+-impl Sealed for dyn Error + Send + Sync + UnwindSafe + '_ {}
+--- a/src/display.rs
++++ b/src/display.rs
+@@ -23,7 +23,7 @@
+ }
+ 
+ #[cfg(feature = "std")]
+-impl<'a> AsDisplay<'a> for Path {
++impl<'a> AsDisplay<'a> for &Path {
+     type Target = path::Display<'a>;
+ 
+     #[inline]
+@@ -46,7 +46,7 @@
+ pub trait Sealed {}
+ impl<T: Display + ?Sized> Sealed for &T {}
+ #[cfg(feature = "std")]
+-impl Sealed for Path {}
++impl Sealed for &Path {}
+ #[cfg(feature = "std")]
+ impl Sealed for PathBuf {}
+ 
+--- a/src/private.rs
++++ b/src/private.rs
+@@ -1,5 +1,5 @@
+ #[doc(hidden)]
+-pub use crate::aserror::AsDynError;
++pub use crate::aserror::{AsDynError, AsDynErrorBox};
+ #[doc(hidden)]
+ pub use crate::display::AsDisplay;
+ #[cfg(error_generic_member_access)]

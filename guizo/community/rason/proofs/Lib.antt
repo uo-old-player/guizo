@@ -1,0 +1,189 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod RoundTrip
+pub mod ByteArray
+pub mod Masks
+pub mod Whitespace
+pub mod StringScan
+pub mod StringRun
+pub mod Digits
+pub mod FractionRun
+pub mod Fixed
+pub mod Boundary
+pub mod Eight
+pub mod Tail
+pub mod Utf8Masks
+pub mod Utf8Steps
+pub mod Utf8
+
+from Rattle.rason.crate.needs use parser-direct-same_header-returns-goal, number-spelling-from_utf8_unchecked-requires-goal
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
+from Rattle.core.specs.Lemmas.Text.Utf8 use encode_ascii, utf8_before, utf8_empty
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from std.Logic use inl
+from std.Path use ap, sym
+from native.Bool use eqb
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.rason.specs use accepts, decimal, run, step, coefficient, digit, after_point
+from Rattle.rason.types use Start, Minus, ZeroInt, Integer, Dot, Fraction, Exp, ExpSign, Exponent, Invalid, number-State as State
+from native.List use get_elem?, get_elem?-eq-get_or, drop-length, take-length, take, take-take, length-take
+from RattleGenerated.Prelude use length, Some, cond, true, ◌<◌, ◌≤◌, List, [], refl, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌++◌, ◌∷◌, ◌≡◌
+
+from Rattle.rason.crate.needs use number-fixed-read-loop-i-preserved-goal, number-fixed-prefix-returns-then-n-extra-goal
+from Rattle.rason.crate.needs use number-fixed-fraction_tail-loop-i-preserved-goal
+from Rattle.rason.crate.needs use number-fixed-whole_decimal-fraction_tail-end-requires-goal
+from native.Nat use pow-add, min-eq_left
+from Prim.Native.Nat use ◌^◌
+from Rattle.rason.crate.needs use number-fixed-last_digit-returns-clause-prefix-goal
+from Rattle.rason.crate.needs use number-fixed-read-append_eight-requires-clause-prefix-goal
+from Rattle.rason.crate.needs use number-fixed-read-append_tail-requires-clause-prefix-goal
+from Rattle.rason.crate.needs use number-fixed-read-loop-i-then-bytes-eq46-init-goal
+from Rattle.rason.crate.needs use number-fixed-read-loop-i-then-bytes-eq46-preserved-goal
+
+pub run_next : (s : State) (xs : List ℕ) (b : ℕ) → run s (xs ++ [ b ]) ≡ step (run s xs) b
+run_next _ [] _ = refl
+run_next s (x ∷ xs) b = run_next (step s x) xs b
+
+pub invalid_stays : (xs : List ℕ) → run Invalid xs ≡ Invalid
+invalid_stays [] = refl
+invalid_stays (_ ∷ xs) = invalid_stays xs
+
+pub decimal_next : (acc : ℕ) (xs : List ℕ) (b : ℕ) →
+    decimal acc (xs ++ [ b ]) ≡ 10 * decimal acc xs + (b - 48)
+decimal_next _ [] _ = refl
+decimal_next acc (x ∷ xs) b = decimal_next (10 * acc + (x - 48)) xs b
+
+pub coefficient_next : (n : ℕ) (xs : List ℕ) (b : ℕ) →
+    coefficient n (xs ++ [ b ]) ≡ cond (digit b) (10 * coefficient n xs + (b - 48)) (coefficient n xs)
+coefficient_next _ [] _ = refl
+coefficient_next n (x ∷ xs) b = coefficient_next (cond (digit x) (10 * n + (x - 48)) n) xs b
+
+pub point_next : (n : ℕ) (xs : List ℕ) (b : ℕ) →
+    after_point n (xs ++ [ b ]) ≡ cond (eqb b 46) 1 (cond (eqb (after_point n xs) 0) 0 (after_point n xs + 1))
+point_next _ [] _ = refl
+point_next n (x ∷ xs) b = point_next (cond (eqb x 46) 1 (cond (eqb n 0) 0 (n + 1))) xs b
+
+pub ruleset default_tactic = (auto, coefficient_next, point_next, decimal_next, take_next, run_next, drop_next, drop-length, take-length, invalid_stays)
+
+pub parser-direct-same_header-returns {𝓁} : parser-direct-same_header-returns-goal {𝓁}
+parser-direct-same_header-returns known matched =
+    same_if_list_eq eqb known.args.bytes.now known.args.header.now
+        (grind_qf only (matched, known.eq.ensures.value))
+        (λ x y equal. grind_qf only equal)
+
+-- Every high byte takes the automaton to its absorbing rejection state.
+non_ascii : (s : State) (b : ℕ) → 128 ≤ b → step s b ≡ Invalid
+non_ascii Start b high = grind_qf only high
+non_ascii Minus b high = grind_qf only high
+non_ascii ZeroInt b high = grind_qf only high
+non_ascii Integer b high = grind_qf only high
+non_ascii Dot b high = grind_qf only high
+non_ascii Fraction b high = grind_qf only high
+non_ascii Exp b high = grind_qf only high
+non_ascii ExpSign b high = grind_qf only high
+non_ascii Exponent b high = grind_qf only high
+non_ascii Invalid _ _ = refl
+
+accepted_utf8 : (s : State) (xs : List ℕ) → accepts (run s xs) ≡ true → IsUtf8 xs
+accepted_utf8 _ [] _ = utf8_empty
+accepted_utf8 s (b ∷ xs) ok =
+    let small : b < 128 = grind_qf only (ok, non_ascii s b, invalid_stays xs) in
+    utf8_before b xs (inl (omega only small), ap (λ it. it ++ xs) (sym (encode_ascii small)))
+        (accepted_utf8 (step s b) xs ok)
+
+pub number-spelling-from_utf8_unchecked-requires {𝓁} : number-spelling-from_utf8_unchecked-requires-goal {𝓁}
+number-spelling-from_utf8_unchecked-requires known =
+    accepted_utf8 Start known.args.bytes.now known.requires
+
+pub number-fixed-read-loop-i-preserved {𝓁} : number-fixed-read-loop-i-preserved-goal {𝓁}
+number-fixed-read-loop-i-preserved known =
+    let xs = known.args.bytes.now in
+    let i = known.loop-i.i in
+    let b = known.element-bytes-2.value in
+    grind_qf (take_next xs i known.element-bytes-2.is, run_next Start (take i xs) b,
+        point_next 0 (take i xs) b, coefficient_next 0 (take i xs) b)
+
+pub number-fixed-last_digit-returns-clause-prefix {𝓁} : number-fixed-last_digit-returns-clause-prefix-goal {𝓁}
+number-fixed-last_digit-returns-clause-prefix known n found =
+    let xs = known.args.bytes.now in
+    let i = known.args.start in
+    let b = known.element-bytes.value in
+    grind_qf (found, take_next xs i known.element-bytes.is, run_next Start (take i xs) b,
+        point_next 0 (take i xs) b, coefficient_next 0 (take i xs) b)
+
+pub number-fixed-read-append_eight-requires-clause-prefix {𝓁} : number-fixed-read-append_eight-requires-clause-prefix-goal {𝓁}
+number-fixed-read-append_eight-requires-clause-prefix known =
+    let xs = known.args.bytes.now in
+    let i = known.after-match-state-2.i in
+    let b = known.element-bytes-2.value in
+    grind_qf (take_next xs i known.element-bytes-2.is, run_next Start (take i xs) b,
+        point_next 0 (take i xs) b, coefficient_next 0 (take i xs) b)
+
+pub number-fixed-read-append_tail-requires-clause-prefix {𝓁} : number-fixed-read-append_tail-requires-clause-prefix-goal {𝓁}
+number-fixed-read-append_tail-requires-clause-prefix known =
+    let xs = known.args.bytes.now in
+    let i = known.after-match-state-2.i in
+    let b = known.element-bytes-2.value in
+    grind_qf (known.append_eight.ensures.bound known.after-match-append_eight.value,
+        known.append_eight.ensures.prefix known.after-match-append_eight.value,
+        take_next xs i known.element-bytes-2.is, run_next Start (take i xs) b,
+        point_next 0 (take i xs) b, coefficient_next 0 (take i xs) b)
+
+pub number-fixed-read-loop-i-then-bytes-eq46-init {𝓁} : number-fixed-read-loop-i-then-bytes-eq46-init-goal {𝓁}
+number-fixed-read-loop-i-then-bytes-eq46-init known =
+    let xs = known.args.bytes.now in
+    let i = known.after-match-state-2.i in
+    let b = known.element-bytes-2.value in
+    let next : ℕ × ℕ = (known.after-match-append_tail.value, known.after-match-append_tail.i - known.after-match-append_eight.i) in
+    grind_qf (known.append_tail.ensures.bound next, known.append_tail.ensures.prefix next,
+        known.append_eight.ensures.bound known.after-match-append_eight.value,
+        known.append_eight.ensures.prefix known.after-match-append_eight.value,
+        take_next xs i known.element-bytes-2.is, run_next Start (take i xs) b,
+        point_next 0 (take i xs) b, coefficient_next 0 (take i xs) b)
+
+pub number-fixed-read-loop-i-then-bytes-eq46-preserved {𝓁} : number-fixed-read-loop-i-then-bytes-eq46-preserved-goal {𝓁}
+number-fixed-read-loop-i-then-bytes-eq46-preserved known =
+    let xs = known.args.bytes.now in
+    let i = known.loop-i-then-bytes-eq46.i in
+    let b = known.element-bytes-3.value in
+    grind_qf (take_next xs i known.element-bytes-3.is, run_next Start (take i xs) b,
+        point_next 0 (take i xs) b, coefficient_next 0 (take i xs) b)
+
+-- Appending one decimal digit multiplies the retained prefix's scale by
+-- ten. The new digit cannot reach the next prefix at that scale.
+pub number-fixed-fraction_tail-loop-i-preserved {𝓁} : number-fixed-fraction_tail-loop-i-preserved-goal {𝓁}
+number-fixed-fraction_tail-loop-i-preserved it =
+    let xs = it.args.bytes.now in
+    let i = it.loop-i.i in
+    let b = it.element-bytes.value in
+    let start = it.args.start in
+    let step : it.i.result - start ≡ i - start + 1 = omega only (it.loop-i.invariant.0, it.i.is) in
+    let scale : 10 ^ (it.i.result - start) ≡ 10 ^ (i - start) * 10 =
+          grind_qf only (step, pow-add 10 (i - start) 1) in
+    grind_qf (scale, take_next xs i it.element-bytes.is, run_next Start (take i xs) b,
+        point_next 0 (take i xs) b, coefficient_next 0 (take i xs) b)
+
+-- The first SIMD boundary caps the slice. A valid prefix of that slice
+-- is the same prefix of the original input.
+pub number-fixed-prefix-returns-then-n-extra {𝓁} : number-fixed-prefix-returns-then-n-extra-goal {𝓁}
+number-fixed-prefix-returns-then-n-extra known p found =
+    let n = known.in-Some.field-0 in
+    let result = known.extended-then-n-extra.ensures.value p found in
+    let fits : p.1 ≤ n = grind_qf only (result, known.index.ensures.value, length-take n known.args.bytes.now) in
+    grind_qf (result, length-take n known.args.bytes.now, take-take p.1 n known.args.bytes.now, min-eq_left fits)
+
+pub number-fixed-whole_decimal-fraction_tail-end-requires {𝓁} :
+    number-fixed-whole_decimal-fraction_tail-end-requires-goal {𝓁}
+number-fixed-whole_decimal-fraction_tail-end-requires it =
+    let xs = it.args.bytes.now in
+    let i = it.args.start + 19 in
+    let first = it.element-bytes.value in
+    let whole = it.whole-value.ensures.prefix _ it.in_ok-value.is in
+    let fits : i < length xs = omega only it.requires.bound in
+    let dot : get_elem? xs i ≡ Some 46 =
+        grind_qf only (it.requires.point, get_elem?-eq-get_or xs 0 fits) in
+    grind_qf only (it.requires.bound, whole.0, whole.1, it.if-first-lt48.is, it.if-first-gt57.is,
+        take_next xs i dot, run_next Start (take i xs) 46, point_next 0 (take i xs) 46,
+        take_next xs (it.args.start + 20) it.element-bytes.is, run_next Start (take (it.args.start + 20) xs) first,
+        point_next 0 (take (it.args.start + 20) xs) first)

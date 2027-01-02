@@ -1,0 +1,76 @@
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use opus::{OggOpusReader, OggOpusStep};
+use std::string::String;
+use std::vec::Vec;
+
+fn die(message: &str, code: u8) -> ! {
+    println!("error: {}", message);
+    std::process::exit(code as i32)
+}
+
+fn framecrc(data: &[u8]) -> u32 {
+    let mut low: u32 = 0;
+    let mut high: u32 = 0;
+    let mut index: usize = 0;
+    while index < data.len() {
+        low = (low + (data[index] as u32)) % 65521;
+        high = (high + low) % 65521;
+        index += 1;
+    }
+    (high << 16) | low
+}
+
+fn main() {
+    let path: String = match std::env::args().nth(1) {
+        Some(value) => value,
+        None => die("usage: inspect FILE", 2),
+    };
+    let bytes: Vec<u8> = match std::fs::read(path.as_str()) {
+        Ok(value) => value,
+        Err(_) => die("cannot read the file", 1),
+    };
+    let mut reader = OggOpusReader::from_bytes(bytes.as_slice());
+    loop {
+        match reader.next_packet() {
+            Ok(OggOpusStep::Packet(packet)) => {
+                println!("packet {} {} {}", packet.samples(), packet.data().len(), framecrc(packet.data()));
+            }
+            Ok(OggOpusStep::NeedData) => break,
+            Ok(OggOpusStep::End) => break,
+            Err(_) => die("not an Ogg Opus file", 1),
+        }
+    }
+    match reader.head() {
+        Some(head) => println!(
+            "head channels {} pre_skip {} rate {} gain {} family {}",
+            head.channels(),
+            head.pre_skip(),
+            head.input_sample_rate(),
+            head.output_gain(),
+            head.mapping_family()
+        ),
+        None => {}
+    }
+    match reader.tags() {
+        Some(tags) => {
+            println!("vendor {}", tags.vendor());
+            println!("comments {}", tags.len());
+        }
+        None => println!("comments none"),
+    }
+    let playable: u64 = match reader.playable_samples() {
+        Some(value) => value,
+        None => 0,
+    };
+    println!(
+        "total packets {} samples {} playable {} skipped {} dropped {} malformed {}",
+        reader.packets_read(),
+        reader.samples_read(),
+        playable,
+        reader.skipped_bytes(),
+        reader.dropped_packets(),
+        reader.malformed_packets()
+    );
+}

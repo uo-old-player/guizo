@@ -16136,6 +16136,10 @@ fn a_name_that_cannot_be_read_by_eye_is_an_error_not_a_skip() {
         ("tail", "src/Thm.antt ", r#""Thm.antt ""#, space),
         ("head", "src/ Thm.antt", r#"" Thm.antt""#, space),
     ] {
+        // (Windows has no file whose name ends in a space or holds a line break; the other names are made there)
+        if cfg!(windows) && (extra.ends_with(' ') || extra.contains(['\n', '\r'])) {
+            continue;
+        }
         let e = check(tag, plain, extra).expect_err(extra);
         assert!(e.contains(shown) && e.contains(why), "{extra:?}: {e}");
         assert!(
@@ -16671,9 +16675,12 @@ fn a_check_of_modules_lists_those_whose_elaboration_came_from_the_cache() {
         (listed.into_iter().map(String::from).collect(), loaded)
     };
     let names = |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
-    let all = names(&["Prim.Derive", "Nat", "Bare", "M"]);
+    // (a program with no build id, as the tests are on Windows, keeps no built-in modules)
+    let derive = crate::tests::has_a_build_id().then_some("Prim.Derive");
+    let own = names(&["Nat", "Bare", "M"]);
+    let all = Vec::from_iter(derive.map(String::from).into_iter().chain(own.clone()));
     assert_eq!(run(m("Nat.suc one")), (vec![], vec![]));
-    assert_eq!(run(m("Nat.suc one")), (all.clone(), all[1..].to_vec()));
+    assert_eq!(run(m("Nat.suc one")), (all.clone(), own));
     assert_eq!(run(m("one")), (all, names(&["Nat", "Bare"])));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -17101,12 +17108,16 @@ fn one_artifact_per_module_across_library_sessions() {
         );
         assert_eq!(
             held(cache.join("records")),
-            [
-                "app.Main.decls.oantt",
-                "base.Data.Flip.decls.oantt",
-                "base.Data.Two.decls.oantt",
-                "built-in",
-            ]
+            // (a program with no build id, as the tests are on Windows, keeps no built-in modules)
+            Vec::from_iter(
+                [
+                    "app.Main.decls.oantt",
+                    "base.Data.Flip.decls.oantt",
+                    "base.Data.Two.decls.oantt",
+                ]
+                .into_iter()
+                .chain(crate::tests::has_a_build_id().then_some("built-in"))
+            )
         );
     }
 
@@ -21579,14 +21590,16 @@ fn an_artifact_that_failed_to_load_is_marked_or_removed_and_the_words_say_which(
     assert!(retired_words(&retired).contains("recorded source-only"));
     // through a symbolic link nothing is written, whichever way the artifact goes: the link goes, and the file
     // behind it keeps its bytes
-    let behind = dir.join("somebody-elses");
     for (name, marked) in [
         ("L.oantt".to_string(), true),
         (format!("{}.oantt", "L".repeat(249)), false),
     ] {
+        let behind = dir.join("somebody-elses");
         std::fs::write(&behind, b"somebody else's file").unwrap();
         let link = dir.join(name);
-        std::os::unix::fs::symlink(&behind, &link).unwrap();
+        if !crate::tests::try_link(&behind, &link) {
+            continue;
+        }
         let retired = retire_artifact(&link, "sha256:0", why, false);
         match marked {
             true => assert!(matches!(retired, Retired::Marked), "{retired:?}"),
@@ -29589,11 +29602,11 @@ fn a_module_shares_a_name_with_a_type_of_the_prelude() {
     assert_ne!(error.expect("refused").0, EK::Scope);
 }
 
-/// A definition that antt derives for a data type is a member only of a type that has it. An indexed family has no `diag`, so `T.diag` is the module's there, on an
-/// `unfolding` line too; it has a `below`, which covers the module's. A plain type has both.
+/// A definition that antt derives for a data type is a member only of a type that has it. An indexed family has no `set_by_fields`, so `T.set_by_fields` is the module's there, on an
+/// `unfolding` line too; it has a `below` and a `diag`, which cover the module's. A plain type has both.
 #[test]
 fn a_derived_definition_that_the_type_does_not_have_covers_nothing() {
-    let names = "unfoldable pub diag : Type 1\ndiag = Type 0\n\nabbrev pub below : Type 1\nbelow = Type 0\n";
+    let names = "unfoldable pub set_by_fields : Type 1\nset_by_fields = Type 0\n\nabbrev pub below : Type 1\nbelow = Type 0\n\nabbrev pub diag : Type 1\ndiag = Type 0\n";
     let files = [
         (
             "c.T",
@@ -29608,20 +29621,22 @@ fn a_derived_definition_that_the_type_does_not_have_covers_nothing() {
     ];
     let body = |t: &str| {
         format!(
-            "use c.{t}\nfrom c.{t} use {t}\n\nabbrev d : Type 1\nd = {t}.diag\n\nabbrev b : Type 1\nb = {t}.below\n\n\
-             l : Id (Type 1) {t}.diag (Type 0)\nunfolding {t}.diag\nl = refl\n"
+            "use c.{t}\nfrom c.{t} use {t}\n\nabbrev d : Type 1\nd = {t}.set_by_fields\n\nabbrev b : Type 1\nb = {t}.below\n\nabbrev g : Type 1\ng = {t}.diag\n\n\
+             l : Id (Type 1) {t}.set_by_fields (Type 0)\nunfolding {t}.set_by_fields\nl = refl\n"
         )
     };
     let c = run_as(&files, "c.App", &body("T"));
     assert!(c.stopped.is_none(), "{:?}", c.stopped);
     assert_eq!(told_of(&c, "d"), (Status::Admitted, None));
     assert_eq!(told_of(&c, "l"), (Status::Admitted, None));
-    let (status, error) = told_of(&c, "b");
-    assert_eq!(status, Status::Rejected);
-    assert_ne!(error.expect("refused").0, EK::Scope);
+    for name in ["b", "g"] {
+        let (status, error) = told_of(&c, name);
+        assert_eq!(status, Status::Rejected, "{name}");
+        assert_ne!(error.expect("refused").0, EK::Scope, "{name}");
+    }
     let c = run_as(&files, "c.App", &body("W"));
     assert!(c.stopped.is_none(), "{:?}", c.stopped);
-    for name in ["d", "b"] {
+    for name in ["d", "b", "g"] {
         let (status, error) = told_of(&c, name);
         assert_eq!(status, Status::Rejected, "{name}");
         assert_ne!(error.expect("refused").0, EK::Scope, "{name}");
@@ -29942,7 +29957,7 @@ fn a_name_behind_a_shared_spelling_uses_the_leaf_that_answers() {
 #[test]
 fn a_type_that_gains_a_member_has_its_readers_checked_anew() {
     const LIST: &str = "pub data List : Type 0 where\n  nil : List\n  cons : List → List\n\nabbrev pub map : List\nmap = nil\n";
-    const T: &str = "pub data I : Type 0 where\n  i0 : I\n\npub data T : I → Type 0 where\n  t : T i0\n\nabbrev pub diag : Type 1\ndiag = Type 0\n";
+    const T: &str = "pub data I : Type 0 where\n  i0 : I\n\npub data T : I → Type 0 where\n  t : T i0\n\nabbrev pub set_by_fields : Type 1\nset_by_fields = Type 0\n";
     let tree = Tree::new(
         "shared-name",
         &[
@@ -29964,7 +29979,7 @@ fn a_type_that_gains_a_member_has_its_readers_checked_anew() {
             ),
             (
                 "src/Derived.antt",
-                "use lib.T\nfrom lib.T use T\n\npub d : Type 1\nd = T.diag\n",
+                "use lib.T\nfrom lib.T use T\n\npub d : Type 1\nd = T.set_by_fields\n",
             ),
         ],
     );
@@ -29996,7 +30011,7 @@ fn a_type_that_gains_a_member_has_its_readers_checked_anew() {
     for root in ["App", "Through"] {
         assert_eq!(checked(root), (false, false), "{root}");
     }
-    // (without its index the type has a `diag`)
+    // (without its index the type has a `set_by_fields`)
     std::fs::write(
         tree.path("src/T.antt"),
         T.replace("T : I → Type 0", "T : Type 0")

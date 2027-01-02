@@ -1,0 +1,913 @@
+//! File execution for validated plans. A batch reads a small, contiguous range
+//! of the dictionary, then writes slices of that range and the patch in order.
+#![targets("x86_64-linux")]
+
+use format::DecodeError;
+use plan::{Part, Window};
+use std::ffi::OsStr;
+use std::fs::{File, OpenOptions};
+use std::io::{self, Error, ErrorKind, IoSlice, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::linux;
+use std::os::unix::fs::{FileExt, MetadataExt};
+use std::thread;
+use std::sync::{Barrier, Mutex};
+use core::sync::atomic::{AtomicBool, Ordering};
+
+const BLOCK: usize = 65_536;
+const VECTORS: usize = 128;
+
+#[unconfined]
+fn send(out: &mut File, list: &mut [IoSlice<'_>]) -> io::Result<()> {
+    let mut first = 0;
+    while first < list.len() {
+        let mut count = match out.write_vectored(&list[first..]) {
+            Ok(0) => return Err(Error::from(ErrorKind::WriteZero)),
+            Ok(n) => n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        while first < list.len() && count >= list[first].len() {
+            count -= list[first].len();
+            first += 1;
+        }
+        if count != 0 {
+            if first >= list.len() || count > list[first].len() {
+                return Err(Error::from(ErrorKind::InvalidData));
+            }
+            list[first].advance(count);
+        }
+    }
+    Ok(())
+}
+
+/// Try to transfer a long source range without materializing it. Short transfers
+/// advance both file positions. Unsupported filesystems resume at the first
+/// unwritten byte through the same bounded scratch buffer used for small reads.
+#[inline(never)]
+#[unconfined]
+fn transfer(src: &File, out: &mut File, mut pos: usize, mut left: usize, buf: &mut Vec<u8>) -> io::Result<()> {
+    let mut offset = (pos as u64).to_le_bytes();
+    while left != 0 {
+        let done = linux::copy_file_range(src.as_raw_fd().cast_unsigned(), Some(&mut offset),
+            out.as_raw_fd().cast_unsigned(), None, left, 0);
+        // A cross-filesystem copy may still work via sendfile. Use the
+        // explicit offset so the source cursor never affects another read.
+        let done = if done == -18 && left >= BLOCK {
+            linux::sendfile(out.as_raw_fd().cast_unsigned(), src.as_raw_fd().cast_unsigned(), Some(&mut offset), left)
+        } else { done };
+        if done == -4 {
+            continue;
+        }
+        if done <= 0 {
+            // Zero means no progress. The portable path handles unsupported
+            // filesystems, pipes, old kernels and disabled range copying.
+            if done == 0 || done == -18 || done == -22 || done == -38 || done == -95 || done == -1 || done == -9 {
+                break;
+            }
+            return Err(Error::from(ErrorKind::Other));
+        }
+        if done as usize > left {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
+        pos = pos.checked_add(done as usize).ok_or(Error::from(ErrorKind::InvalidData))?;
+        left -= done as usize;
+    }
+    if left > 0 && buf.len() < BLOCK {
+        *buf = Vec::zeroed(BLOCK);
+    }
+    while left > 0 {
+        let n = left.min(buf.len());
+        if n == 0 {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
+        src.read_exact_at(&mut buf[..n], pos as u64)?;
+        out.write_all(&buf[..n])?;
+        pos = pos.checked_add(n).ok_or(Error::from(ErrorKind::InvalidData))?;
+        left -= n;
+    }
+    Ok(())
+}
+
+// Reusing a whole number of periods keeps the phase unchanged between writes.
+// The last write alone may contain an incomplete period.
+#[inline(never)]
+#[unconfined]
+fn repeat(out: &mut File, seed: &[u8], n: usize, scratch: &mut Vec<u8>) -> io::Result<()> {
+    if n == 0 {
+        return Ok(());
+    }
+    if seed.len() == 0 {
+        return Err(Error::from(ErrorKind::InvalidData));
+    }
+    if n <= seed.len() {
+        return out.write_all(&seed[..n]);
+    }
+    if seed.len() >= 4096 {
+        return send_repeated(out, seed, n);
+    }
+    let size = n.min(32768);
+    if scratch.len() < size {
+        *scratch = Vec::zeroed(size);
+    }
+    if size > scratch.len() {
+        return Err(Error::from(ErrorKind::InvalidData));
+    }
+    plan::fill_tile(&mut scratch[..size], seed);
+    if size == n {
+        return out.write_all(&scratch[..n]);
+    }
+    let whole = size - size % seed.len();
+    send_repeated(out, &scratch[..whole], n)
+}
+
+#[inline(never)]
+#[unconfined]
+fn send_repeated(out: &mut File, tile: &[u8], mut left: usize) -> io::Result<()> {
+    if tile.len() == 0 {
+        return Err(Error::from(ErrorKind::InvalidData));
+    }
+    let mut chunks = [IoSlice::new(tile); VECTORS];
+    while left >= tile.len() {
+        let count = (left / tile.len()).min(VECTORS);
+        send(out, &mut chunks[..count])?;
+        // A short write may have advanced a descriptor in the list.
+        if count == VECTORS {
+            chunks = [IoSlice::new(tile); VECTORS];
+        }
+        left -= count * tile.len();
+    }
+    if left > 0 {
+        out.write_all(&tile[..left])?;
+    }
+    Ok(())
+}
+
+// Estimate how often nearby reads would have to start a new batch. A dense,
+// scrambled dictionary is cheaper to load once. Keep sparse ranges on pread.
+#[derive(Clone, Copy)]
+enum Strategy {
+    Gather(bool),
+    Sparse(bool, bool),
+    History,
+}
+
+fn classify(w: &Window<'_>) -> Strategy {
+    let mut source_bytes: usize = 0;
+    let mut back = false;
+    let mut expanded: usize = 0;
+    let mut next: usize = 0;
+    let mut jumps: usize = 0;
+    for &part in w.parts.as_slice() {
+        match part {
+            Part::Back(_, n) => {
+                back = true;
+                expanded = expanded.saturating_add(n);
+            }
+            Part::Tile(_, n) => expanded = expanded.saturating_add(n),
+            Part::Fill(_, n) => expanded = expanded.saturating_add(n),
+            Part::Read(a, n) if n != 0 => {
+                source_bytes = source_bytes.saturating_add(n);
+                if a < next || a > next.saturating_add(4096) {
+                    jumps = jumps.saturating_add(1);
+                }
+                next = a.saturating_add(n);
+            }
+            _ => {}
+        }
+    }
+    let cached = jumps >= 128 && w.length <= 16 * 1024 * 1024 && jumps >= w.length / 3072;
+    if !back {
+        Strategy::Gather(cached)
+    } else if w.size >= 262144 && expanded <= w.size / 16 {
+        Strategy::Sparse(cached, !cached && source_bytes >= w.size / 2)
+    } else {
+        Strategy::History
+    }
+}
+
+#[unconfined]
+fn gather(src: &File, out: &mut File, w: &Window<'_>, parts: &[Part<'_>], buf: &mut Vec<u8>, cached: bool) -> io::Result<()> {
+    // Repeating a short pattern must not overwrite the cached dictionary.
+    let mut tile = Vec::new();
+    let mut i = 0;
+    while i < parts.len() {
+        match parts[i] {
+            Part::Fill(b, n) => {
+                repeat(out, &[b], n, &mut tile)?;
+                i += 1;
+                continue;
+            }
+            Part::Tile(seed, n) => {
+                repeat(out, seed, n, &mut tile)?;
+                i += 1;
+                continue;
+            }
+            Part::Back(_, _) => return Err(Error::from(ErrorKind::InvalidData)),
+            _ => {}
+        }
+        if let Part::Read(a, n) = parts[i] {
+            if !cached && (n >= BLOCK || parts.len() == 1) {
+                transfer(src, out, w.offset.checked_add(a).ok_or(Error::from(ErrorKind::InvalidData))?, n, buf)?;
+                i += 1;
+                continue;
+            }
+        }
+        let mut first = i;
+        let (stop, lo, hi) = layout::batch(parts, first, cached)
+            .ok_or(Error::from(ErrorKind::InvalidData))?;
+        i = stop;
+        if hi > lo {
+            if buf.len() < BLOCK {
+                *buf = Vec::zeroed(BLOCK);
+            }
+            if hi - lo > buf.len() || lo > 4_294_967_295 || w.offset > 4_294_967_295 {
+                return Err(Error::from(ErrorKind::InvalidData));
+            }
+            src.read_exact_at(&mut buf[..hi - lo], (w.offset + lo) as u64)?;
+        }
+        let mut chunks = [IoSlice::new(b""); VECTORS];
+        let mut used: usize = 0;
+        while first < i && first < parts.len() {
+            let bytes = match parts[first] {
+                Part::Literal(b) => b,
+                Part::Read(a, n) if n != 0 => layout::read_span(buf, lo, a, n)
+                    .ok_or(Error::from(ErrorKind::InvalidData))?,
+                Part::Read(_, _) => b"",
+                _ => return Err(Error::from(ErrorKind::InvalidData)),
+            };
+            if bytes.len() != 0 {
+                if used >= VECTORS {
+                    return Err(Error::from(ErrorKind::InvalidData));
+                }
+                chunks[used] = IoSlice::new(bytes);
+                used += 1;
+            }
+            first += 1;
+        }
+        if used > VECTORS { return Err(Error::from(ErrorKind::InvalidData)); }
+        send(out, &mut chunks[..used])?;
+    }
+    Ok(())
+}
+
+fn size_of_part(part: Part<'_>) -> usize {
+    match part {
+        Part::Literal(bytes) => bytes.len(),
+        Part::Back(_, n) => n,
+        Part::Tile(_, n) => n,
+        Part::Read(_, n) => n,
+        Part::Fill(_, n) => n,
+    }
+}
+
+#[inline(never)]
+#[unconfined]
+fn sparse(src: &File, out: &mut File, w: &Window<'_>, buf: &mut Vec<u8>, cached: bool, fragments: bool) -> io::Result<()> {
+    let mut index = Vec::<u32>::zeroed(layout::slots(w.size));
+    let needed = layout::prepare(&mut index, w.parts.as_slice(), w.size, fragments)
+        .ok_or(Error::from(ErrorKind::InvalidData))?;
+    let mut saved = scratch_buffer(needed);
+    let mut end = 0usize;
+    for &part in w.parts.as_slice() {
+        let n = layout::size_of_part(part);
+        if n == 0 { continue; }
+        let next = end.checked_add(n).ok_or(Error::from(ErrorKind::InvalidData))?;
+        if layout::retained(part, fragments) {
+            let at = layout::range(&index, end, n, saved.len())
+                .ok_or(Error::from(ErrorKind::InvalidData))?;
+            match part {
+                Part::Back(d, _) => {
+                    let gap = layout::back_distance(&index, end, d, n, at)
+                        .ok_or(Error::from(ErrorKind::InvalidData))?;
+                    bulk::extend(&mut saved, at, n, gap);
+                }
+                Part::Read(a, _) => {
+                    let pos = w.offset.checked_add(a).ok_or(Error::from(ErrorKind::InvalidData))?;
+                    src.read_exact_at(&mut saved[at..at + n], pos as u64)?;
+                }
+                Part::Fill(b, _) => core::slice::fill_bytes(&mut saved[at..at + n], b),
+                Part::Tile(seed, _) => {
+                    if seed.is_empty() {
+                        return Err(Error::from(ErrorKind::InvalidData));
+                    }
+                    plan::fill_tile(&mut saved[at..at + n], seed);
+                }
+                _ => return Err(Error::from(ErrorKind::InvalidData)),
+            }
+        } else {
+            let mut at = end;
+            while at < next {
+                let (stop, location) = layout::fragment(&index, end, at, next, saved.len())
+                    .ok_or(Error::from(ErrorKind::InvalidData))?;
+                if let Some(pos) = location {
+                    let dst = &mut saved[pos..pos + (stop - at)];
+                    match part {
+                        Part::Literal(bytes) => {
+                            let piece = layout::read_span(bytes, end, at, stop - at)
+                                .ok_or(Error::from(ErrorKind::InvalidData))?;
+                            dst.copy_from_slice(piece);
+                        }
+                        Part::Read(a, _) => {
+                            let start = a.checked_add(at - end).ok_or(Error::from(ErrorKind::InvalidData))?;
+                            if cached {
+                                let piece = layout::read_span(buf, 0, start, dst.len())
+                                    .ok_or(Error::from(ErrorKind::InvalidData))?;
+                                dst.copy_from_slice(piece);
+                            } else {
+                                let pos = w.offset.checked_add(start).ok_or(Error::from(ErrorKind::InvalidData))?;
+                                src.read_exact_at(dst, pos as u64)?;
+                            }
+                        }
+                        _ => return Err(Error::from(ErrorKind::InvalidData)),
+                    }
+                }
+                at = stop;
+            }
+        }
+        end = next;
+    }
+    let mut flat = Vec::with_capacity(w.parts.len());
+    end = 0;
+    for &part in w.parts.as_slice() {
+        let n = layout::size_of_part(part);
+        if n == 0 { continue; }
+        if layout::retained(part, fragments) {
+            let pos = layout::range(&index, end, n, saved.len())
+                .ok_or(Error::from(ErrorKind::InvalidData))?;
+            flat.push(Part::Literal(&saved[pos..pos + n]));
+        } else {
+            flat.push(part);
+        }
+        end = end.checked_add(n).ok_or(Error::from(ErrorKind::InvalidData))?;
+    }
+    gather(src, out, w, flat.as_slice(), buf, cached)
+}
+
+// The unconsumed span ending at target_end came from the equally long
+// span ending at source_end. Only a copy at the same offset may use it.
+#[total]
+fn reusable(a: usize, end: usize, n: usize, source_end: usize, target_end: usize) -> usize
+    ensures bound { result ≤ n }
+    ensures aligned {
+        0 < result → (a + result ≤ source_end) × (end + result ≤ target_end)
+            × (a + target_end ≡ end + source_end)
+    }
+{
+    if end >= target_end { return 0; }
+    let left = target_end - end;
+    if left <= source_end && source_end - left == a { n.min(left) } else { 0 }
+}
+
+const READ_AHEAD: usize = 128 * 1024;
+const WRITE_BATCH: usize = 256 * 1024;
+
+// Reading ahead may fill the unused suffix. Always execute edits in order.
+// A backward copy sees only the finished prefix, even after a batch write.
+#[unconfined]
+fn populate(src: &File, w: &Window<'_>, parts: &[Part<'_>], buf: &mut [u8],
+            sink: Option<(&File, usize)>) -> io::Result<()> {
+    let mut written: usize = 0;
+    let mut end: usize = 0;
+    let mut source_end = 0;
+    let mut target_end = 0;
+    for &part in parts {
+        let n = size_of_part(part);
+        if end > buf.len() || n > buf.len() - end {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
+        let next = end + n;
+        match part {
+            Part::Read(a, _) => {
+                let skip = reusable(a, end, n, source_end, target_end);
+                if skip < n {
+                    let first = end + skip;
+                    let addr = a.checked_add(skip).ok_or(Error::from(ErrorKind::InvalidData))?;
+                    let pos = w.offset.checked_add(addr).ok_or(Error::from(ErrorKind::InvalidData))?;
+                    let mut stop = next;
+                    if first >= target_end && n >= 512 && addr <= w.length {
+                        stop = first.saturating_add(READ_AHEAD.min(w.length - addr)).min(buf.len()).max(next);
+                        target_end = stop;
+                        source_end = addr.checked_add(stop - first).ok_or(Error::from(ErrorKind::InvalidData))?;
+                    }
+                    if stop > buf.len() { return Err(Error::from(ErrorKind::InvalidData)); }
+                    src.read_exact_at(&mut buf[first..stop], pos as u64)?;
+                }
+            }
+            Part::Literal(bytes) => buf[end..next].copy_from_slice(bytes),
+            Part::Fill(b, _) => core::slice::fill_bytes(&mut buf[end..next], b),
+            Part::Tile(seed, _) => {
+                if seed.is_empty() {
+                    return Err(Error::from(ErrorKind::InvalidData));
+                }
+                plan::fill_tile(&mut buf[end..next], seed);
+            }
+            Part::Back(distance, _) => {
+                if distance == 0 || distance > end {
+                    return Err(Error::from(ErrorKind::InvalidData));
+                }
+                bulk::extend(buf, end, n, distance);
+            }
+        }
+        end = next;
+        if let Some((out, pos)) = sink {
+            if written > end { return Err(Error::from(ErrorKind::InvalidData)); }
+            if end > written && (end - written >= WRITE_BATCH || end == buf.len()) {
+                let start = pos.checked_add(written).ok_or(Error::from(ErrorKind::InvalidData))?;
+                out.write_all_at(&buf[written..end], start as u64)?;
+                written = end;
+            }
+        }
+    }
+    if end != buf.len() {
+        return Err(Error::from(ErrorKind::InvalidData));
+    }
+    Ok(())
+}
+
+// Each validated window depends only on the source and its own prefix.
+// Workers use separate scratch space and write to disjoint output ranges.
+#[unconfined]
+fn positioned(src: &File, out: &File, windows: &[Window<'_>], mut pos: usize) -> io::Result<()> {
+    let mut buf = Vec::new();
+    let mut frontier = 0usize;
+    for w in windows {
+        frontier = advise_window(src, w.offset, w.length, w.size, frontier);
+        if buf.len() < w.size {
+            buf = scratch_buffer(w.size);
+        }
+        if w.size > buf.len() {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
+        let bytes = &mut buf[..w.size];
+        populate(src, w, w.parts.as_slice(), bytes, Some((out, pos)))?;
+        pos = pos.checked_add(w.size).ok_or(Error::from(ErrorKind::InvalidData))?;
+    }
+    Ok(())
+}
+
+// Leave long, mostly unchanged runs to the writer. Preparing sparse
+// history for a window dominated by repeats would cost another full buffer.
+fn direct_window(w: &Window<'_>) -> bool {
+    if w.parts.len() > 256 { return false; }
+    match classify(w) {
+        Strategy::History => false,
+        _ => true,
+    }
+}
+
+// The reader and writer alternate between two buffers. A failed participant
+// must keep arriving until its partner has left the last round.
+#[unconfined]
+fn pipeline(src: &File, out: &mut File, windows: &[Window<'_>]) -> io::Result<bool> {
+    let mut largest = 0usize;
+    for w in windows { largest = largest.max(w.size); }
+    let slots = [Mutex::new(scratch_buffer(largest)), Mutex::new(scratch_buffer(largest))];
+    let lane = Barrier::new(2);
+    let broken = AtomicBool::new(false);
+    thread::scope(|scope| -> io::Result<bool> {
+        let Ok(child) = thread::Builder::new().spawn_scoped(scope, || {
+            let mut pick = 0usize;
+            let mut direct = Vec::new();
+            for w in windows {
+                lane.wait();
+                if !broken.load(Ordering::Acquire) {
+                    if direct_window(w) {
+                        if sparse(src, out, w, &mut direct, false, true).is_err() {
+                            broken.store(true, Ordering::Release);
+                        }
+                    } else {
+                        let bytes = slots[pick % 2].lock();
+                        if w.size > bytes.len() || out.write_all(&bytes[..w.size]).is_err() {
+                            broken.store(true, Ordering::Release);
+                        }
+                    }
+                }
+                pick ^= 1;
+            }
+        }) else { return Ok(false); };
+        let mut pick = 0usize;
+        let mut frontier = 0usize;
+        for w in windows {
+            if !broken.load(Ordering::Acquire) {
+                frontier = advise_window(src, w.offset, w.length, w.size, frontier);
+                if !direct_window(w) {
+                    let mut bytes = slots[pick % 2].lock();
+                    if w.size > bytes.len() || populate(src, w, w.parts.as_slice(), &mut bytes[..w.size], None).is_err() {
+                        broken.store(true, Ordering::Release);
+                    }
+                }
+            }
+            pick ^= 1;
+            lane.wait();
+        }
+        child.join();
+        if broken.load(Ordering::Acquire) { return Err(Error::from(ErrorKind::Other)); }
+        Ok(true)
+    })
+}
+
+#[unconfined]
+fn distribute(src: &File, out: &File, windows: &[Window<'_>], start: usize, three: bool) -> io::Result<()> {
+    // Empty and short windows need not represent an equal share of work.
+    let mut total: usize = 0;
+    for w in windows {
+        total = total.saturating_add(w.size);
+    }
+    let goal = if three { total / 3 } else { total / 2 };
+    let mut count: usize = 0;
+    let mut span: usize = 0;
+    while count < windows.len() && span < goal {
+        span = span.checked_add(windows[count].size).ok_or(Error::from(ErrorKind::InvalidData))?;
+        count += 1;
+    }
+    if count == 0 || count >= windows.len() {
+        return positioned(src, out, windows, start);
+    }
+    let (first, rest) = windows.split_at(count);
+    let split = start.checked_add(span).ok_or(Error::from(ErrorKind::InvalidData))?;
+    let done = thread::scope(|scope| -> io::Result<bool> {
+        match thread::Builder::new().spawn_scoped(scope, move || positioned(src, out, first, start)) {
+            Ok(child) => {
+                let later = if three {
+                    distribute(src, out, rest, split, false)
+                } else {
+                    positioned(src, out, rest, split)
+                };
+                child.join()?;
+                later
+            }
+            Err(_) => return Ok(false),
+        }?;
+        Ok(true)
+    });
+    if !done? {
+        positioned(src, out, windows, start)?;
+    }
+    Ok(())
+}
+
+// Keep direct range transfers for simple copies. Only use separate buffers
+// for long lists of edits with a bounded amount of per-worker storage.
+fn buffered(windows: &[Window<'_>]) -> bool {
+    let mut total: usize = 0;
+    let mut ops: usize = 0;
+    for w in windows {
+        if w.size > 16 * MIB { return false; }
+        total = total.saturating_add(w.size);
+        ops = ops.saturating_add(w.parts.len());
+    }
+    total >= 64 * MIB && ops >= 16384
+}
+
+// Frequent target copies favor a fully materialized window.
+// Keep the same allocation for later windows. Every read is from the prefix.
+#[inline(never)]
+#[unconfined]
+fn history(src: &File, out: &mut File, w: &Window<'_>, buf: &mut Vec<u8>, tile: &mut Vec<u8>) -> io::Result<()> {
+    // A suffix with no backward copies needs no target history. Stream
+    // the final long repetition and the independent suffix directly.
+    let mut parts = w.parts.as_slice();
+    let mut needed = w.size;
+    let mut tail = None;
+    let mut cut = parts.len();
+    let mut end = needed;
+    while cut > 0 {
+        cut -= 1;
+        if cut >= parts.len() { return Err(Error::from(ErrorKind::InvalidData)); }
+        let part = parts[cut];
+        end = end.checked_sub(size_of_part(part)).ok_or(Error::from(ErrorKind::InvalidData))?;
+        if let Part::Back(d, n) = part {
+            if n >= 32768 {
+                needed = end;
+                tail = Some((d, n, &parts[cut + 1..]));
+                parts = &parts[..cut];
+            }
+            break;
+        }
+    }
+    if needed > buf.len() {
+        *buf = scratch_buffer(needed);
+    }
+    if needed > buf.len() { return Err(Error::from(ErrorKind::InvalidData)); }
+    populate(src, w, parts, &mut buf[..needed], None)?;
+    out.write_all(&buf[..needed])?;
+    if let Some((d, n, suffix)) = tail {
+        if d == 0 || d > needed {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
+        repeat(out, &buf[needed - d..needed], n, tile)?;
+        gather(src, out, w, suffix, buf, false)?;
+    }
+    Ok(())
+}
+
+#[unconfined]
+fn write(src: &File, out: &mut File, windows: &[Window<'_>]) -> io::Result<()> {
+    let mut scratch = Vec::new();
+    let mut tile = Vec::new();
+    for w in windows {
+        let strategy = classify(w);
+        let cached = match strategy {
+            Strategy::Gather(load) => load,
+            Strategy::Sparse(load, _) => load,
+            Strategy::History => {
+                history(src, out, w, &mut scratch, &mut tile)?;
+                continue;
+            }
+        };
+        if cached {
+            if scratch.len() < w.length {
+                scratch = scratch_buffer(w.length);
+            }
+            if w.length > scratch.len() {
+                return Err(Error::from(ErrorKind::InvalidData));
+            }
+            read_range(src, &mut scratch[..w.length], w.offset as u64)?;
+        }
+        if let Strategy::Sparse(_, fragments) = strategy {
+            sparse(src, out, w, &mut scratch, cached, fragments)?;
+        } else {
+            gather(src, out, w, w.parts.as_slice(), &mut scratch, cached)?;
+        }
+    }
+    Ok(())
+}
+
+pub enum Outcome {
+    Written,
+    Rejected(DecodeError),
+    Fallback,
+}
+
+/// Only the OS boundary supplies a representative for the erased source.
+/// The planner proves its result for *any* file contents of this length.
+#[unconfined]
+pub fn attempt(src: &File, patch: &[u8], output: &OsStr, limit: usize) -> io::Result<Outcome> {
+    let meta = src.metadata()?;
+    if !meta.is_file() {
+        return Ok(Outcome::Fallback);
+    }
+    stream(src, patch, output, limit, meta.len() as usize, meta.dev(), meta.ino())
+}
+
+#[unconfined]
+fn stream(src: &File, patch: &[u8], output: &OsStr, limit: usize,
+          source_len: usize, device: u64, inode: u64) -> io::Result<Outcome> {
+    let windows = match plan::compile(source_len, patch, limit) {
+        Err(e) => return Ok(Outcome::Rejected(e)),
+        Ok(None) => return Ok(Outcome::Fallback),
+        Ok(Some(w)) => w,
+    };
+    // Check the actual open handle before truncation. Two different names
+    // can still refer to the same file, even if a link changed after open.
+    let mut out = OpenOptions::new().write(true).create(true).open(output)?;
+    let dest = out.metadata()?;
+    if dest.dev() == device && dest.ino() == inode {
+        return Ok(Outcome::Fallback);
+    }
+    if dest.is_file() {
+        out.set_len(0)?;
+        if plan::small_update(source_len, patch.len()) && buffered(&windows) {
+            if let Ok(cpus) = thread::available_parallelism() && cpus.get() >= 2 {
+                if cpus.get() >= 4 {
+                    distribute(src, &out, &windows, 0, true)?;
+                } else if !pipeline(src, &mut out, &windows)? {
+                    positioned(src, &out, &windows, 0)?;
+                }
+            } else {
+                positioned(src, &out, &windows, 0)?;
+            }
+            return Ok(Outcome::Written);
+        }
+    }
+    write(src, &mut out, &windows)?;
+    Ok(Outcome::Written)
+}
+
+const MIB: usize = 1_048_576;
+const BLOCK_BYTES: usize = 2 * MIB;
+
+// Begin just inside the allocator's 2 MiB size class. A growth in whole
+// multiples may keep that mapping's huge-page advice. Neither the layout
+// nor Linux accepting the advice is needed for correctness.
+#[total]
+fn reserve_size(size: usize) -> usize
+    ensures { size ≤ result }
+{
+    let first = BLOCK_BYTES - 4096;
+    // Keep spare room for an EOF probe, even just below a block boundary.
+    let extra = (size.saturating_add(8192) / BLOCK_BYTES).saturating_mul(BLOCK_BYTES);
+    extra.saturating_add(first).max(size)
+}
+
+#[total]
+fn reserved(size: usize) -> Vec<u8>
+    ensures { length result ≡ 0 }
+{
+    let mut bytes = Vec::with_capacity(BLOCK_BYTES - 4096);
+    bytes.reserve_exact(reserve_size(size));
+    bytes
+}
+
+// The source starts at pad and the retained buffer starts at base.
+// A successful lookup must refer to exactly the requested source bytes.
+#[total]
+pub fn dictionary(bytes: &[u8], base: usize, pad: usize, offset: usize, count: usize)
+    -> Option<&[u8]>
+    ensures aligned {
+        (s : _) → result ≡ Some s →
+            (base ≤ pad + offset) × (length s.now ≡ count)
+            × (s.now ≡ take count (drop (pad + offset - base) bytes.now))
+    }
+{
+    let pos = pad.checked_add(offset)?;
+    if pos < base || pos - base > bytes.len() { return None; }
+    let rest = bytes.split_at(pos - base).1;
+    if count > rest.len() { return None; }
+    Some(rest.split_at(count).0)
+}
+
+#[unconfined]
+pub fn load_shifted(input: &mut File, size: usize, pad: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = reserved(size.saturating_add(pad));
+    bytes.extend_with_copies(0u8, pad);
+    input.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+// A declared size is only a hint. If the reservation fails, the
+// caller can still double its buffer and ask the decoder for the next error.
+#[total]
+fn try_output(size: usize) -> Option<Vec<u8>>
+    ensures { (bs : _) → result ≡ Some bs → length bs ≡ size }
+{
+    let mut bytes = Vec::new();
+    if bytes.try_reserve_exact(BLOCK_BYTES - 4096).is_err()
+        || bytes.try_reserve_exact(reserve_size(size)).is_err() {
+        return None;
+    }
+    bytes.extend_with_copies(0u8, size);
+    Some(bytes)
+}
+
+#[total]
+fn prepare(size: usize) -> Vec<u8>
+    ensures { length result ≡ size }
+{
+    let mut bytes = reserved(size);
+    bytes.extend_with_copies(0u8, size);
+    bytes
+}
+
+// Keep the cheap, demand-zero allocation for small or very large workspaces.
+#[total]
+pub fn scratch_buffer(size: usize) -> Vec<u8>
+    ensures { length result ≡ size }
+{
+    if size >= BLOCK_BYTES && size <= 128 * MIB {
+        prepare(size)
+    } else {
+        Vec::zeroed(size)
+    }
+}
+
+// Reserve once. A small prefix tells us whether preparing the rest is
+// expensive. On ordinary pages, keep only the requested block. A faulty
+// estimate changes the choice of workspace, never the bytes to decode.
+#[unconfined]
+pub fn probe_buffer(size: usize, preferred: usize) -> (Vec<u8>, bool) {
+    let mut buf = reserved(size);
+    let prefix = size.min(128 * 1024);
+    let before = faults();
+    buf.extend_with_copies(0u8, prefix);
+    let compact = faults().saturating_sub(before) >= 16;
+    let len = if compact { preferred.max(prefix).min(size) } else { size };
+    buf.extend_with_copies(0u8, len.saturating_sub(prefix));
+    (buf, compact)
+}
+
+// A header is only a hint. Keep small operations serial and avoid eagerly
+// touching a large allocation just because a patch declares a huge output.
+#[unconfined]
+pub fn load(input: &mut File, capacity: usize, declared: usize) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    let meta = input.metadata()?;
+    let size = meta.len() as usize;
+    let regular = meta.is_file() && size >= BLOCK_BYTES && size <= 2048 * MIB;
+    let mut source = if regular { reserved(size) }
+        else if meta.is_file() && size < BLOCK_BYTES { Vec::with_capacity(size) }
+        else { Vec::new() };
+    let medium = regular && size <= 64 * MIB && capacity >= BLOCK_BYTES && capacity <= 32 * MIB;
+    // Require a complete size estimate within the caller's explicit limit
+    // and a comparable real source. A small patch alone cannot request this.
+    let large = regular && declared > 32 * MIB && declared <= 2048 * MIB && size >= declared / 2;
+    if medium || large {
+        let requested = if large { declared } else { capacity };
+        if let Ok(cpus) = thread::available_parallelism() && cpus.get() > 1
+            && let Ok(child) = thread::Builder::new().spawn(move || try_output(requested)) {
+            let read = if medium && cpus.get() >= 4 {
+                source.extend_with_copies(0u8, size);
+                parallel_read(input, &mut source, 0, 2)
+            } else {
+                input.read_to_end(&mut source).map(|_| ())
+            };
+            let ready = child.join();
+            read?;
+            return Ok((source, match ready {
+                Some(bytes) => bytes,
+                None => Vec::zeroed(capacity),
+            }));
+        }
+    }
+    input.read_to_end(&mut source)?;
+    if large && let Some(bytes) = try_output(declared) {
+        return Ok((source, bytes));
+    }
+    Ok((source, if medium { prepare(capacity) } else { Vec::zeroed(capacity) }))
+}
+
+#[unconfined]
+pub fn read_patch(file: &mut File) -> io::Result<Vec<u8>> {
+    let meta = file.metadata()?;
+    let size = meta.len() as usize;
+    let mut bytes = if meta.is_file() && size >= BLOCK_BYTES && size <= 2048 * MIB {
+        reserved(size)
+    } else if meta.is_file() && size < BLOCK_BYTES {
+        Vec::with_capacity(size)
+    } else {
+        Vec::new()
+    };
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[unconfined]
+fn read_range(src: &File, dest: &mut [u8], offset: u64) -> io::Result<()> {
+    if dest.len() >= 2 * MIB {
+        if let Ok(cpus) = thread::available_parallelism() && cpus.get() >= 2 {
+            return parallel_read(src, dest, offset, if cpus.get() >= 4 { 3 } else { 2 });
+        }
+    }
+    src.read_exact_at(dest, offset)
+}
+
+#[unconfined]
+fn parallel_read(src: &File, dest: &mut [u8], offset: u64, readers: usize) -> io::Result<()> {
+    if readers <= 1 { return src.read_exact_at(dest, offset); }
+    let mid = dest.len() / readers;
+    let split = offset.checked_add(mid as u64).ok_or(Error::from(ErrorKind::InvalidData))?;
+    let (first, last) = dest.split_at_mut(mid);
+    let done = thread::scope(|scope| -> io::Result<bool> {
+        match thread::Builder::new().spawn_scoped(scope, move || src.read_exact_at(first, offset)) {
+            Ok(child) => {
+                let rest = parallel_read(src, last, split, readers - 1);
+                child.join()?;
+                rest
+            }
+            Err(_) => return Ok(false),
+        }?;
+        Ok(true)
+    });
+    if !done? {
+        src.read_exact_at(dest, offset)?;
+    }
+    Ok(())
+}
+
+// The proof uses a representative source of this length. At runtime the
+// validator touches only the patch and its small address cache.
+#[unconfined]
+pub fn valid_window(source_len: usize, body: &[u8], size: usize) -> bool {
+    plan::validate_window(source_len, body, size).is_ok()
+}
+
+// Linux x86-64 struct rusage.ru_minflt is a long at byte 64.
+// The count is a scheduling hint only. A failed measurement stays serial.
+#[unconfined]
+pub fn faults() -> u64 {
+    let mut data = [0u8; 144];
+    if linux::getrusage(0, &mut data) != 0 { return 0; }
+    u64::from_le_bytes([data[64], data[65], data[66], data[67],
+                        data[68], data[69], data[70], data[71]])
+}
+
+
+// Ask Linux for the new portion of a sliding dictionary. Never issue
+// hints for tiny outputs or a large dictionary behind a small slice.
+// The hint is optional. Every required byte still goes through a checked
+// read and a failed hint never selects a decode error.
+#[unconfined]
+pub fn advise_window(src: &File, offset: usize, length: usize, size: usize, frontier: usize) -> usize {
+    if size < MIB || length < 4 * MIB || length > 128 * MIB
+        || length > size.saturating_mul(12) {
+        return frontier;
+    }
+    let Some(stop) = offset.checked_add(length) else { return frontier; };
+    let mut pos = offset.max(frontier);
+    while pos < stop {
+        let n = (stop - pos).min(MIB);
+        if linux::readahead(src.as_raw_fd().cast_unsigned(), pos, n) != 0 { break; }
+        pos += n;
+    }
+    stop.max(frontier)
+}

@@ -1,0 +1,18 @@
+id = "rattle"
+name = "Rattle & AnTT"
+version = "0.1.0"
+schema_version = 1
+authors = ["strict_der contributors"]
+description = "Tree-sitter syntax highlighting for Rattle (.rt) with embedded AnTT contracts and AnTT (.antt)"
+repository = "https://github.com/anthropics/rattle"
+
+# Before running `zed: install dev extension`, point these two repositories at your
+# local git checkouts of `tree-sitter-antt/` and `tree-sitter-rattle/` (or their GitHub URLs)
+# and set `rev` to each repository's HEAD commit SHA (see `zed-rattle/README.md`).
+[grammars.antt]
+repository = "file:///PATH/TO/rattle-demo/tree-sitter-antt"
+rev = "HEAD"
+
+[grammars.rattle]
+repository = "file:///PATH/TO/rattle-demo/tree-sitter-rattle"
+rev = "HEAD"

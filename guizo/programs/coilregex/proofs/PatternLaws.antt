@@ -1,0 +1,160 @@
+-- Copyright 2026 Caio Figueirôa
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- The Guizo project wrote it for coilregex. The rest of the library comes from iluebbe/coilregex, commit
+-- 5699f986b129d503f6bdb610dc2fe2850ac99053.
+
+-- What `Regex::new` makes of a whole pattern: ^ in front, $ at the end, or neither.
+
+from Prim.Native.Nat use suc, ℕ, ◌-◌, ◌<◌
+from Rattle.coilregex.crate.proofs.ReadingLaws use
+    no-caret-choice, no-caret-sequence, pattern-read, pattern-right, whole-read, whole-right
+from Rattle.coilregex.crate.proofs.StepLaws use append-nothing
+from Rattle.coilregex.specs.Machine use IsFresh, Node, meaning
+from Rattle.coilregex.specs.Meaning use Expression, Pattern
+from Rattle.coilregex.specs.Reading use IsLine, IsWhole, Read, Same, choice, group_in, parts
+from Rattle.coilregex.specs.Syntax use
+    IsChoice, IsPattern, IsSequence, Takes, anywhere, ending, opening, placed
+from native.List use drop, length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use Path, ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- A last byte
+
+not-empty : (body : List ℕ) (last : ℕ) → [] ≡ body ++ [ last ] → ⊥
+not-empty [] last is = absurd (cc only is)
+not-empty (x ∷ body) last is = absurd (cc only is)
+
+same-front : (last : ℕ) (one other : List ℕ) → one ++ [ last ] ≡ other ++ [ last ] → one ≡ other
+same-front last [] [] is = refl
+same-front last [] (y ∷ other) is =
+    let left : [] ≡ other ++ [ last ] = grind only is in absurd (not-empty other last left)
+same-front last (x ∷ one) [] is =
+    let left : [] ≡ one ++ [ last ] = grind only is in absurd (not-empty one last left)
+same-front last (x ∷ one) (y ∷ other) is =
+    let heads : x ≡ y = grind only is in
+    let tails : one ++ [ last ] ≡ other ++ [ last ] = grind only is in
+    ap (λ h. h ∷ one) heads ∙ ap (λ t. y ∷ t) (same-front last one other tails)
+
+longer-by-one : (body : List ℕ) (last : ℕ) → length (body ++ [ last ]) ≡ suc (length body)
+longer-by-one [] last = refl
+longer-by-one (x ∷ body) last = ap suc (longer-by-one body last)
+
+drop-front : (body : List ℕ) (last : ℕ) → drop (length body) (body ++ [ last ]) ≡ [ last ]
+drop-front [] last = refl
+drop-front (x ∷ body) last = drop-front body last
+
+last-is : (text body : List ℕ) (last byte : ℕ)
+    → text ≡ body ++ [ last ]
+    → drop (length text - 1) text ≡ byte ∷ []
+    → byte ≡ last
+last-is text body last byte is starts =
+    let count : length text ≡ suc (length body) = ap length is ∙ longer-by-one body last in
+    let place : length text - 1 ≡ length body = omega only count in
+    let same : byte ∷ [] ≡ last ∷ [] =
+      sym starts
+      ∙ ap (λ n. drop n text) place
+      ∙ ap (drop (length body)) is
+      ∙ drop-front body last in
+    grind only same
+
+-- ---- One sequence
+
+pub whole-some : (text : List ℕ) (it : Expression) (node : Node)
+    → parts (group_in 100) text ≡ some (it, [])
+    → IsFresh node
+    → Same (meaning node) it
+    → IsWhole text (some node)
+whole-some text it node read fresh same = (it, whole-right text it read, fresh, same)
+
+pub whole-none : (text : List ℕ)
+    → ((it : Expression) → parts (group_in 100) text ≡ some (it, []) → ⊥)
+    → IsWhole text none
+whole-none text nothing = λ it are. nothing it (whole-read text it are)
+
+pub line-ends : (text body : List ℕ) (node : Node)
+    → text ≡ body ++ [ 36 ]
+    → IsWhole body (some node)
+    → IsLine text (some (node, true))
+line-ends text body node is (it, are, fresh, same) = (body, it, is, are, fresh, same)
+
+pub line-goes-on :
+    (text : List ℕ) (node : Node) → IsWhole text (some node) → IsLine text (some (node, false))
+line-goes-on text node (it, are, fresh, same) =
+    (text, it, sym (append-nothing text), are, fresh, same)
+
+-- There is a dollar sign at the end and what is before it isn't a sequence, or there is none.
+abbrev pub NoEnd : (text : List ℕ) → Type 0
+NoEnd text =
+    ((body : List ℕ) × (text ≡ body ++ [ 36 ]) × IsWhole body none)
+    ⊎ ((length text < 1)
+      ⊎ ((byte : ℕ) × (drop (length text - 1) text ≡ byte ∷ []) × ¬ (byte ≡ 36)))
+
+pub line-none : (text : List ℕ) → NoEnd text → IsWhole text none → IsLine text none
+line-none text no-end nothing body false it is are =
+    nothing it (subst (λ t. IsSequence 100 t it) (sym (is ∙ append-nothing body)) are)
+line-none text (inl (front, front-is, none-before)) nothing body true it is are =
+    none-before it
+      (subst (λ t. IsSequence 100 t it) (same-front 36 body front (sym is ∙ front-is)) are)
+line-none text (inr (inl short)) nothing body true it is are =
+    let count : length text ≡ suc (length body) = ap length is ∙ longer-by-one body 36 in
+    omega only (short, count)
+line-none text (inr (inr (byte, starts, other))) nothing body true it is are =
+    other (last-is text body 36 byte is starts)
+
+-- ---- The whole pattern
+
+pub caret-line : (text rest : List ℕ) (node : Node) (at_end : Bool)
+    → text ≡ 94 ∷ rest
+    → IsLine rest (some (node, at_end))
+    → Takes text (some (record { it = meaning node; at_start = true; at_end = at_end }))
+caret-line text rest node at_end text-is (body, it, is, are, fresh, same) =
+    (it, placed body (text-is ∙ ap (λ t. 94 ∷ t) is) are, same.1)
+
+pub no-caret-line : (text : List ℕ) (node : Node) (at_end : Bool)
+    → IsLine text (some (node, at_end))
+    → Takes text (some (record { it = meaning node; at_start = false; at_end = at_end }))
+no-caret-line text node at_end (body, it, is, are, fresh, same) = (it, placed body is are, same.1)
+
+pub caret-none : (text rest : List ℕ) → text ≡ 94 ∷ rest → IsLine rest none → Takes text none
+caret-none text rest text-is nothing it (anywhere _ _ is-choice) =
+    no-caret-choice rest it.it (subst (λ t. IsChoice 100 t it.it) text-is is-choice)
+caret-none text rest text-is nothing it (placed body is are) =
+    front it.at_start body (sym text-is ∙ is) are
+  where
+    front : (at_start : Bool) (body : List ℕ)
+        → 94 ∷ rest ≡ opening at_start ++ (body ++ ending it.at_end)
+        → IsSequence 100 body it.it
+        → ⊥
+    front true body is are = nothing body it.at_end it.it (grind only is) are
+    front false (c ∷ more) is are =
+        let first : c ≡ 94 = grind only is in
+        no-caret-sequence more it.it (subst (λ d. IsSequence 100 (d ∷ more) it.it) first are)
+    front false [] is are = only-end it.at_end is
+      where
+        only-end : (at_end : Bool) → 94 ∷ rest ≡ ending at_end → ⊥
+        only-end true is =
+            absurd (cc only is)
+        only-end false is = absurd (cc only is)
+
+pub pattern-none : (text : List ℕ)
+    → ((rest : List ℕ) → text ≡ 94 ∷ rest → ⊥)
+    → IsLine text none
+    → ((it : Expression) → choice 100 text ≡ some (it, []) → ⊥)
+    → Takes text none
+pattern-none text no-caret no-line nothing it (anywhere _ _ is-choice) =
+    nothing it.it (pattern-read text it.it is-choice)
+pattern-none text no-caret no-line nothing it (placed body is are) = front it.at_start is
+  where
+    front : (at_start : Bool) → text ≡ opening at_start ++ (body ++ ending it.at_end) → ⊥
+    front true is = no-caret (body ++ ending it.at_end) is
+    front false is = no-line body it.at_end it.it is are
+
+pub pattern-some : (text : List ℕ) (it : Expression) (node : Node)
+    → choice 100 text ≡ some (it, [])
+    → Same (meaning node) it
+    → Takes text (some (record { it = meaning node; at_start = false; at_end = false }))
+pattern-some text it node read same = (it, anywhere refl refl (pattern-right text it read), same.1)

@@ -1,0 +1,13 @@
+quick-xml 0.41.0, MIT, https://github.com/tafia/quick-xml
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/utils.rs
++++ b/src/utils.rs
+@@ -93,6 +93,7 @@
+     }
+ }
+ 
++#[cfg(feature = "serialize")]
+ impl<'i, 's> CowRef<'i, 's, str> {
+     /// Supply to the visitor a borrowed string, a string slice, or an owned
+     /// string depending on the kind of input. Unlike [`Self::deserialize_all`],

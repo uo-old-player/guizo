@@ -1,0 +1,19 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! Copies the word before it gives the list away.
+
+#![targets("x86_64-linux")]
+
+fn consume(words: Vec<String>) -> usize {
+    words.len()
+}
+
+#[unconfined]
+fn main() {
+    let mut words: Vec<String> = Vec::new();
+    words.push(String::from("a word that is long enough to live on the heap"));
+    let first = words.first().unwrap().clone();
+    let count = consume(words);
+    println!("{} {}", count, first);
+}

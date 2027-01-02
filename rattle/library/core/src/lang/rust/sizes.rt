@@ -1,0 +1,62 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: these are `const`, so a constant can be the size of a value.
+
+//! The size of what a reference leads to, which may be a slice or text.
+
+use crate::mem::{align_of, size_of};
+use crate::slice::RefSlice;
+use crate::str::RefStr;
+
+/// A shared reference. A slice's has a type of its own, so the reference is the parameter here.
+pub trait Measured {
+    const fn size(&self) -> usize;
+    const fn align(&self) -> usize;
+}
+
+impl<T> Measured for &T {
+    #[inline]
+    const fn size(&self) -> usize {
+        size_of::<T>()
+    }
+
+    #[inline]
+    const fn align(&self) -> usize {
+        align_of::<T>()
+    }
+}
+
+impl<'a, T> Measured for RefSlice<'a, T> {
+    /// A slice in memory is never larger than the memory, so this doesn't wrap.
+    #[inline]
+    const fn size(&self) -> usize {
+        self.len().wrapping_mul(size_of::<T>())
+    }
+
+    #[inline]
+    const fn align(&self) -> usize {
+        align_of::<T>()
+    }
+}
+
+impl<'a> Measured for RefStr<'a> {
+    #[inline]
+    const fn size(&self) -> usize {
+        self.len()
+    }
+
+    #[inline]
+    const fn align(&self) -> usize {
+        1
+    }
+}
+
+#[inline]
+pub const fn size_of_val<P: Measured + Drop>(value: P) -> usize {
+    value.size()
+}
+
+#[inline]
+pub const fn align_of_val<P: Measured + Drop>(value: P) -> usize {
+    value.align()
+}

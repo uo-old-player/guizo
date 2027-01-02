@@ -1,0 +1,79 @@
+-- The circle test and the triangle test concern the same three corners.
+-- In positive winding each summand of the determinant is nonnegative.
+-- Away from the corners all three squared distances are positive.
+
+from Rattle.cocircle.specs use InTriangle, cross, sign, square_distance
+from Rattle.cocircle.specs.Lemmas.Agreement use Matches, triangle-by-turns
+from Rattle.cocircle.specs.Lemmas.Boundary use point-segment
+from Rattle.cocircle.specs.Lemmas.Order use not-negative, product-positive
+from Rattle.cocircle.specs.Lemmas.Plane use cross-split, cross-turn, reversed
+from Rattle.cocircle.specs.Lemmas.Segments use at-start, same_or_not
+from Rattle.cocircle.specs.Lemmas.Signs use
+    incircle, incircle-swap, positive-sign, square-sign, turn, turn-swap, zero-sign
+from Rattle.cocircle.specs.Lemmas.Symmetry use triangle-swap
+from Rattle.cocircle.types use Negative, Point, Positive, Sign, Zero
+from RattleIntegers.Integer use pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+square : (n : ℤ) → (n ≡ pos 0 × n *ℤ n ≡ pos 0) ⊎ (pos 0 <ℤ n *ℤ n)
+square n = elim (same_or_not n (pos 0)) [
+  | inl z ↦ inl (z, rw z refl)
+  | inr nz ↦ inr ((positive-sign _).0 (square-sign n nz))
+]
+
+pub apart-distance : (a b : Point) → a ≢ b → pos 0 <ℤ square_distance a b
+apart-distance a b apart =
+    let some : ¬ (b.x -ℤ a.x ≡ pos 0 × b.y -ℤ a.y ≡ pos 0) =
+          λ h. apart ((point-segment a b).0 (at-start a b b
+            (omega only (integers, h.0)) (omega only (integers, h.1)))) in
+    grind only (integers, some, square (b.x -ℤ a.x), square (b.y -ℤ a.y))
+
+sum-positive : (x y z i j k : ℤ) →
+    pos 0 <ℤ x → pos 0 <ℤ y → pos 0 <ℤ z →
+    pos 0 ≤ℤ i → pos 0 ≤ℤ j → pos 0 ≤ℤ k → pos 0 <ℤ k +ℤ i +ℤ j →
+    pos 0 <ℤ x *ℤ i +ℤ y *ℤ j +ℤ z *ℤ k
+sum-positive x y z i j k hx hy hz hi hj hk some =
+    let xi = not-negative x i (omega only (integers, hx)) hi in
+    let yj = not-negative y j (omega only (integers, hy)) hj in
+    let zk = not-negative z k (omega only (integers, hz)) hk in
+    let cases : (pos 0 <ℤ i) ⊎ ((pos 0 <ℤ j) ⊎ (pos 0 <ℤ k)) = grind only (integers, some) in
+    elim cases [
+      | inl h ↦ omega only (integers, product-positive x i hx h, yj, zk)
+      | inr (inl h) ↦ omega only (integers, xi, product-positive y j hy h, zk)
+      | inr (inr h) ↦ omega only (integers, xi, yj, product-positive z k hz h)
+    ]
+
+left-disc : (p a b c : Point) → turn a b c ≡ Positive →
+    InTriangle p a b c → p ≢ a → p ≢ b → p ≢ c → incircle a b c p ≡ Positive
+left-disc p a b c left inside pa pb pc =
+    let sides = (triangle-by-turns p a b c (λ z. cc (left, z))).0 inside in
+    (positive-sign _).1 (sum-positive _ _ _ (cross p b c) (cross p c a) (cross p a b)
+      (apart-distance p a pa) (apart-distance p b pb) (apart-distance p c pc)
+      (rw (← cross-turn p b c) (side _ _ left sides.1))
+      (rw (← cross-turn p c a) (side _ _ left sides.2))
+      (rw (← cross-turn p a b) (side _ _ left sides.0))
+      (rw (← cross-turn p a b, ← cross-turn p b c, ← cross-turn p c a, cross-split a b c p)
+        ((positive-sign _).0 left)))
+  where
+    side : (s : Sign) (n : ℤ) → s ≡ Positive → Matches s (sign n) → pos 0 ≤ℤ n
+    side s n h (inl z) = omega only (integers, (zero-sign n).0 z)
+    side s n h (inr eq) = omega only (integers, (positive-sign n).0 (eq ∙ h))
+
+-- Even a point on a side, other than its ends, lies strictly inside the circle.
+pub triangle-disc : (p a b c : Point) → turn a b c ≢ Zero →
+    InTriangle p a b c → p ≢ a → p ≢ b → p ≢ c → incircle a b c p ≡ turn a b c
+triangle-disc p a b c nonflat inside pa pb pc =
+    elim (either (turn a b c) nonflat) [
+      | inl left ↦ left-disc p a b c left inside pa pb pc ∙ sym left
+      | inr right ↦
+          let left = turn-swap a b c ∙ ap reversed right in
+          incircle-swap b a c p ∙ ap reversed
+            (left-disc p b a c left ((triangle-swap p a b c).0 inside) pb pa pc) ∙ sym right
+    ]
+  where
+    either : (s : Sign) → s ≢ Zero → (s ≡ Positive) ⊎ (s ≡ Negative)
+    either Positive _ = inl refl
+    either Negative _ = inr refl
+    either Zero nz = absurd (nz refl)

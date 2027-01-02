@@ -1,0 +1,283 @@
+-- When a point is in a triangle, by the signs of the three areas that it makes with the sides.
+
+from Rattle.cocircle.specs.Lemmas.Order use cancel, cancel-≤, not-negative
+from Rattle.cocircle.specs.Lemmas.Segments use along-x, along-y, at-start
+from Rattle.cocircle.specs use Between, InTriangle, OnSegment, Opposite, cross
+from Rattle.cocircle.specs.Lemmas.Plane use cross-turn
+from Rattle.cocircle.specs.Lemmas.Ring use casts, int-injective
+from Rattle.cocircle.types use Point
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleIntegers.Integer use neg_ℤ, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- ---- From the three areas to the weights
+
+mean-x : (p a b c : Point)
+    → (cross b c p +ℤ cross c a p +ℤ cross a b p) *ℤ p.x
+      ≡ cross b c p *ℤ a.x +ℤ cross c a p *ℤ b.x +ℤ cross a b p *ℤ c.x
+mean-x p a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+mean-y : (p a b c : Point)
+    → (cross b c p +ℤ cross c a p +ℤ cross a b p) *ℤ p.y
+      ≡ cross b c p *ℤ a.y +ℤ cross c a p *ℤ b.y +ℤ cross a b p *ℤ c.y
+mean-y p a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub left-of-all : (p a b c : Point)
+    → pos 0 ≤ℤ cross a b p
+    → pos 0 ≤ℤ cross b c p
+    → pos 0 ≤ℤ cross c a p
+    → pos 0 <ℤ cross b c p +ℤ cross c a p +ℤ cross a b p
+    → InTriangle p a b c
+left-of-all p a b c ab bc ca some =
+    (cross b c p, cross c a p, cross a b p, bc, ca, ab, some, mean-x p a b c, mean-y p a b c)
+
+negated : (u v w n a b c : ℤ)
+    → (u +ℤ v +ℤ w) *ℤ n ≡ u *ℤ a +ℤ v *ℤ b +ℤ w *ℤ c
+    → (neg_ℤ u +ℤ neg_ℤ v +ℤ neg_ℤ w) *ℤ n ≡ neg_ℤ u *ℤ a +ℤ neg_ℤ v *ℤ b +ℤ neg_ℤ w *ℤ c
+negated u v w n a b c same = left u v w n ∙ ap neg_ℤ same ∙ sym (right u v w a b c)
+  where
+    left : (u v w n : ℤ) → (neg_ℤ u +ℤ neg_ℤ v +ℤ neg_ℤ w) *ℤ n ≡ neg_ℤ ((u +ℤ v +ℤ w) *ℤ n)
+    left u v w n = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+    right : (u v w a b c : ℤ)
+        → neg_ℤ u *ℤ a +ℤ neg_ℤ v *ℤ b +ℤ neg_ℤ w *ℤ c ≡ neg_ℤ (u *ℤ a +ℤ v *ℤ b +ℤ w *ℤ c)
+    right u v w a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub right-of-all : (p a b c : Point)
+    → cross a b p ≤ℤ pos 0
+    → cross b c p ≤ℤ pos 0
+    → cross c a p ≤ℤ pos 0
+    → cross b c p +ℤ cross c a p +ℤ cross a b p <ℤ pos 0
+    → InTriangle p a b c
+right-of-all p a b c ab bc ca some = (neg_ℤ (cross b c p), neg_ℤ (cross c a p), neg_ℤ (cross a b p),
+    omega only (integers, bc), omega only (integers, ca), omega only (integers, ab),
+    omega only (integers, some), negated _ _ _ p.x a.x b.x c.x (mean-x p a b c),
+    negated _ _ _ p.y a.y b.y c.y (mean-y p a b c))
+
+side-mean : (m s n a b c : ℤ)
+    → m *ℤ (n -ℤ a) ≡ s *ℤ (b -ℤ a)
+    → ((m -ℤ s) +ℤ s +ℤ pos 0) *ℤ n ≡ (m -ℤ s) *ℤ a +ℤ s *ℤ b +ℤ pos 0 *ℤ c
+side-mean m s n a b c same = omega (integers, same, split m s n a b c)
+  where
+    split : (m s n a b c : ℤ)
+        → ((m -ℤ s) +ℤ s +ℤ pos 0) *ℤ n
+          ≡ ((m -ℤ s) *ℤ a +ℤ s *ℤ b +ℤ pos 0 *ℤ c) +ℤ (m *ℤ (n -ℤ a) -ℤ s *ℤ (b -ℤ a))
+    split m s n a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub on-side : (p a b c : Point) → OnSegment p a b → InTriangle p a b c
+on-side p a b c (m, s, some, least, most, same_x, same_y) = (m -ℤ s, s, pos 0,
+    omega only (integers, most), least, omega only integers, omega only (integers, some),
+    side-mean m s p.x a.x b.x c.x same_x, side-mean m s p.y a.y b.y c.y same_y)
+
+turned-mean : (u v w n a b c : ℤ)
+    → (u +ℤ v +ℤ w) *ℤ n ≡ u *ℤ a +ℤ v *ℤ b +ℤ w *ℤ c
+    → (w +ℤ u +ℤ v) *ℤ n ≡ w *ℤ c +ℤ u *ℤ a +ℤ v *ℤ b
+turned-mean u v w n a b c same = left u v w n ∙ same ∙ right (u *ℤ a) (v *ℤ b) (w *ℤ c)
+  where
+    left : (u v w n : ℤ) → (w +ℤ u +ℤ v) *ℤ n ≡ (u +ℤ v +ℤ w) *ℤ n
+    left u v w n = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+    right : (i j k : ℤ) → i +ℤ j +ℤ k ≡ k +ℤ i +ℤ j
+    right i j k = omega integers
+
+pub turned : (p a b c : Point) → InTriangle p a b c → InTriangle p c a b
+turned p a b c (u, v, w, least_u, least_v, least_w, some, same_x, same_y) = (w, u, v, least_w,
+    least_u, least_v, omega only (integers, some), turned-mean u v w p.x a.x b.x c.x same_x,
+    turned-mean u v w p.y a.y b.y c.y same_y)
+
+-- ---- From the weights to the three areas
+
+scaled : (u v w : ℤ) (p a b c : Point)
+    → (u +ℤ v +ℤ w) *ℤ cross a b p
+      ≡ (b.x -ℤ a.x) *ℤ ((u +ℤ v +ℤ w) *ℤ p.y -ℤ (u +ℤ v +ℤ w) *ℤ a.y)
+        -ℤ (b.y -ℤ a.y) *ℤ ((u +ℤ v +ℤ w) *ℤ p.x -ℤ (u +ℤ v +ℤ w) *ℤ a.x)
+scaled u v w p a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+share : (u v w : ℤ) (a b c : Point)
+    → (b.x -ℤ a.x) *ℤ ((u *ℤ a.y +ℤ v *ℤ b.y +ℤ w *ℤ c.y) -ℤ (u +ℤ v +ℤ w) *ℤ a.y)
+        -ℤ (b.y -ℤ a.y) *ℤ ((u *ℤ a.x +ℤ v *ℤ b.x +ℤ w *ℤ c.x) -ℤ (u +ℤ v +ℤ w) *ℤ a.x)
+      ≡ w *ℤ cross a b c
+share u v w a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+area : (u v w : ℤ) (p a b c : Point)
+    → (u +ℤ v +ℤ w) *ℤ p.x ≡ u *ℤ a.x +ℤ v *ℤ b.x +ℤ w *ℤ c.x
+    → (u +ℤ v +ℤ w) *ℤ p.y ≡ u *ℤ a.y +ℤ v *ℤ b.y +ℤ w *ℤ c.y
+    → (u +ℤ v +ℤ w) *ℤ cross a b p ≡ w *ℤ cross a b c
+area u v w p a b c same_x same_y = scaled u v w p a b c ∙ rw (same_x, same_y) (share u v w a b c)
+
+pub one-side : (p a b c : Point)
+    → InTriangle p a b c
+    → (pos 0 ≤ℤ cross a b c → pos 0 ≤ℤ cross a b p) × (cross a b c ≤ℤ pos 0 → cross a b p ≤ℤ pos 0)
+one-side p a b c (u, v, w, least_u, least_v, least_w, some, same_x, same_y) =
+    let same = area u v w p a b c same_x same_y in
+    (λ left. cancel-≤ _ _ some (rw same (not-negative w _ least_w left)),
+      λ right. omega only (integers,
+        cancel-≤ (u +ℤ v +ℤ w) (neg_ℤ (cross a b p)) some (
+          rw (minus-right (u +ℤ v +ℤ w) (cross a b p), same, ← minus-right w (cross a b c))
+            (not-negative w (neg_ℤ (cross a b c)) least_w (omega only (integers, right))))))
+  where
+    minus-right : (m n : ℤ) → m *ℤ neg_ℤ n ≡ neg_ℤ (m *ℤ n)
+    minus-right m n = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+-- ---- A flat triangle
+
+above : (u v w n a b c low : ℤ)
+    → pos 0 ≤ℤ u
+    → pos 0 ≤ℤ v
+    → pos 0 ≤ℤ w
+    → pos 0 <ℤ u +ℤ v +ℤ w
+    → (u +ℤ v +ℤ w) *ℤ n ≡ u *ℤ a +ℤ v *ℤ b +ℤ w *ℤ c
+    → low ≤ℤ a
+    → low ≤ℤ b
+    → low ≤ℤ c
+    → low ≤ℤ n
+above u v w n a b c low least_u least_v least_w some same on_a on_b on_c =
+    let part_a = not-negative u (a -ℤ low) least_u (omega only (integers, on_a)) in
+    let part_b = not-negative v (b -ℤ low) least_v (omega only (integers, on_b)) in
+    let part_c = not-negative w (c -ℤ low) least_w (omega only (integers, on_c)) in
+    let parts : (u +ℤ v +ℤ w) *ℤ (n -ℤ low)
+        ≡ (u *ℤ (a -ℤ low) +ℤ v *ℤ (b -ℤ low) +ℤ w *ℤ (c -ℤ low))
+          +ℤ ((u +ℤ v +ℤ w) *ℤ n -ℤ (u *ℤ a +ℤ v *ℤ b +ℤ w *ℤ c)) =
+      split u v w n a b c low in
+    let ahead : pos 0 ≤ℤ n -ℤ low =
+      cancel-≤ (u +ℤ v +ℤ w) _ some (rw parts (sum-≤ _ _ _ _ _ part_a part_b part_c same)) in
+    omega only (integers, ahead)
+  where
+    split : (u v w n a b c low : ℤ)
+        → (u +ℤ v +ℤ w) *ℤ (n -ℤ low)
+          ≡ (u *ℤ (a -ℤ low) +ℤ v *ℤ (b -ℤ low) +ℤ w *ℤ (c -ℤ low))
+            +ℤ ((u +ℤ v +ℤ w) *ℤ n -ℤ (u *ℤ a +ℤ v *ℤ b +ℤ w *ℤ c))
+    split u v w n a b c low = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+    sum-≤ : (i j k one other : ℤ)
+        → pos 0 ≤ℤ i
+        → pos 0 ≤ℤ j
+        → pos 0 ≤ℤ k
+        → one ≡ other
+        → pos 0 ≤ℤ (i +ℤ j +ℤ k) +ℤ (one -ℤ other)
+    sum-≤ i j k one other hi hj hk same = omega only (integers, hi, hj, hk, same)
+
+below : (u v w n a b c high : ℤ)
+    → pos 0 ≤ℤ u
+    → pos 0 ≤ℤ v
+    → pos 0 ≤ℤ w
+    → pos 0 <ℤ u +ℤ v +ℤ w
+    → (u +ℤ v +ℤ w) *ℤ n ≡ u *ℤ a +ℤ v *ℤ b +ℤ w *ℤ c
+    → a ≤ℤ high
+    → b ≤ℤ high
+    → c ≤ℤ high
+    → n ≤ℤ high
+below u v w n a b c high least_u least_v least_w some same on_a on_b on_c =
+    let mirrored =
+      above u v w (neg_ℤ n) (neg_ℤ a) (neg_ℤ b) (neg_ℤ c) (neg_ℤ high) least_u least_v least_w some
+        (left u v w n ∙ ap neg_ℤ same ∙ sym (right u v w a b c)) (omega only (integers, on_a))
+        (omega only (integers, on_b)) (omega only (integers, on_c)) in
+    omega only (integers, mirrored)
+  where
+    left : (u v w n : ℤ) → (u +ℤ v +ℤ w) *ℤ neg_ℤ n ≡ neg_ℤ ((u +ℤ v +ℤ w) *ℤ n)
+    left u v w n = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+    right : (u v w a b c : ℤ)
+        → u *ℤ neg_ℤ a +ℤ v *ℤ neg_ℤ b +ℤ w *ℤ neg_ℤ c ≡ neg_ℤ (u *ℤ a +ℤ v *ℤ b +ℤ w *ℤ c)
+    right u v w a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+abbrev Apart : (n a b : ℤ) → Type 0
+Apart n a b = a ≢ b × Between n a b
+
+among : (n a b c : ℤ)
+    → ((low : ℤ) → low ≤ℤ a → low ≤ℤ b → low ≤ℤ c → low ≤ℤ n)
+    → ((high : ℤ) → a ≤ℤ high → b ≤ℤ high → c ≤ℤ high → n ≤ℤ high)
+    → (a ≡ b × b ≡ c × n ≡ a) ⊎ (Apart n a b ⊎ (Apart n b c ⊎ Apart n c a))
+among n a b c least most = grind only (integers, least a, least b, least c, most a, most b, most c)
+
+pub flat : (p a b c : Point)
+    → cross a b p ≡ pos 0
+    → cross b c p ≡ pos 0
+    → cross c a p ≡ pos 0
+    → InTriangle p a b c
+    → OnSegment p a b ⊎ (OnSegment p b c ⊎ OnSegment p c a)
+flat p a b c ab bc ca (u, v, w, least_u, least_v, least_w, some, same_x, same_y) =
+    let in_x =
+      among p.x a.x b.x c.x
+        (λ low. above u v w p.x a.x b.x c.x low least_u least_v least_w some same_x)
+        λ high. below u v w p.x a.x b.x c.x high least_u least_v least_w some same_x in
+    let in_y =
+      among p.y a.y b.y c.y
+        (λ low. above u v w p.y a.y b.y c.y low least_u least_v least_w some same_y)
+        λ high. below u v w p.y a.y b.y c.y high least_u least_v least_w some same_y in
+    elim in_x [
+      | inr (inl (apart, between)) ↦ inl (along-x p a b ab apart between)
+      | inr (inr (inl (apart, between))) ↦ inr (inl (along-x p b c bc apart between))
+      | inr (inr (inr (apart, between))) ↦ inr (inr (along-x p c a ca apart between))
+      | inl (_, _, start_x) ↦ elim in_y [
+        | inr (inl (apart, between)) ↦ inl (along-y p a b ab apart between)
+        | inr (inr (inl (apart, between))) ↦ inr (inl (along-y p b c bc apart between))
+        | inr (inr (inr (apart, between))) ↦ inr (inr (along-y p c a ca apart between))
+        | inl (_, _, start_y) ↦ inl (at-start p a b start_x start_y)
+      ]
+    ]
+
+-- ---- The test by signs
+
+one-sign : (i j k : ℤ)
+    → ¬ Opposite i j
+    → ¬ Opposite j k
+    → ¬ Opposite k i
+    → ¬ (i ≡ pos 0 × j ≡ pos 0 × k ≡ pos 0)
+    → (pos 0 ≤ℤ i × pos 0 ≤ℤ j × pos 0 ≤ℤ k × pos 0 <ℤ j +ℤ k +ℤ i)
+      ⊎ (i ≤ℤ pos 0 × j ≤ℤ pos 0 × k ≤ℤ pos 0 × j +ℤ k +ℤ i <ℤ pos 0)
+one-sign i j k ij jk ki some = grind only (integers, ij, jk, ki, some)
+
+pub in-by-signs : (p a b c : Point)
+    → ¬ Opposite (cross a b p) (cross b c p)
+    → ¬ Opposite (cross b c p) (cross c a p)
+    → ¬ Opposite (cross c a p) (cross a b p)
+    → ¬ (cross a b p ≡ pos 0 × cross b c p ≡ pos 0 × cross c a p ≡ pos 0)
+    → InTriangle p a b c
+in-by-signs p a b c ab_bc bc_ca ca_ab some = elim (one-sign _ _ _ ab_bc bc_ca ca_ab some) [
+  | inl (ab, bc, ca, sum) ↦ left-of-all p a b c ab bc ca sum
+  | inr (ab, bc, ca, sum) ↦ right-of-all p a b c ab bc ca sum
+]
+
+-- `a b c` and `b c a` are one triangle, so one pair of sides stands for all three.
+pub not-opposite : (p a b c : Point) → InTriangle p a b c → ¬ Opposite (cross a b p) (cross b c p)
+not-opposite p a b c inside opposite =
+    let ab = one-side p a b c inside in
+    let bc = one-side p b c a (turned p c a b (turned p a b c inside)) in
+    let sides : (pos 0 ≤ℤ cross a b c) ⊎ (cross a b c ≤ℤ pos 0) = grind only integers in
+    elim sides [
+      | inl left ↦ apart _ _ opposite (inl (ab.0 left, bc.0 (rw (cross-turn a b c) left)))
+      | inr right ↦ apart _ _ opposite (inr (ab.1 right, bc.1 (rw (cross-turn a b c) right)))
+    ]
+  where
+    apart : (i j : ℤ) → Opposite i j → (pos 0 ≤ℤ i × pos 0 ≤ℤ j) ⊎ (i ≤ℤ pos 0 × j ≤ℤ pos 0) → ⊥
+    apart i j opposite alike_sides = grind only (integers, opposite, alike_sides)
+
+-- A point in a nonflat triangle on the line AB has zero weight at C.
+pub on-edge-line : (p a b c : Point) → cross a b c ≢ pos 0 →
+    InTriangle p a b c → cross a b p ≡ pos 0 → OnSegment p a b
+on-edge-line p a b c nonflat (u, v, w, hu, hv, hw, some, x, y) line =
+    let same = area u v w p a b c x y in
+    let none = cancel (cross a b c) w nonflat
+          (commute (cross a b c) w ∙ sym same ∙ ap (λ n. (u +ℤ v +ℤ w) *ℤ n) line ∙
+            times-zero (u +ℤ v +ℤ w)) in
+    (u +ℤ v, v, omega only (integers, none, some), hv, omega only (integers, hu),
+      along u v p.x a.x b.x c.x (rw none at x), along u v p.y a.y b.y c.y (rw none at y))
+  where
+    commute : (m n : ℤ) → m *ℤ n ≡ n *ℤ m
+    commute m n = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+    times-zero : (m : ℤ) → m *ℤ pos 0 ≡ pos 0
+    times-zero m = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+    along : (u v n a b c : ℤ) →
+        (u +ℤ v +ℤ pos 0) *ℤ n ≡ u *ℤ a +ℤ v *ℤ b +ℤ pos 0 *ℤ c →
+        (u +ℤ v) *ℤ (n -ℤ a) ≡ v *ℤ (b -ℤ a)
+    along u v n a b c h = omega only (integers, h, split u v n a b c)
+      where
+        split : (u v n a b c : ℤ) →
+            (u +ℤ v) *ℤ (n -ℤ a) -ℤ v *ℤ (b -ℤ a)
+              ≡ (u +ℤ v +ℤ pos 0) *ℤ n -ℤ (u *ℤ a +ℤ v *ℤ b +ℤ pos 0 *ℤ c)
+        split u v n a b c = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))

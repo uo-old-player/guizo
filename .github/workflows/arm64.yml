@@ -1,0 +1,132 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+# Builds test programs for Linux on ARM64 on x86-64, and runs them on ARM64. guizo/ci/arm64.sh says which they are, and
+# rattle/tests/arm64/run.py runs them. The compiler is that of this tree, built in one stage and without proofs by the one
+# that the site offers. AnTT is the one that antt-build kept for these sources, or is built here.
+name: arm64
+
+on:
+  push:
+    branches: [main, guizo/try-arm64]
+    paths: &paths
+      - "antt/**"
+      - "rattle/bootstrap/**"
+      - "rattle/compiler/**"
+      - "rattle/library/**"
+      - "rattle/tests/arm64/**"
+      - "rattle/tests/dialect/**"
+      - "rattle/tests/library/**"
+      - "rattle/tests/programs/**"
+      - "rattle/tests/windows/programs/**"
+      - "rattle/tests/windows/std/compare.py"
+      - "guizo/ci/arm64.sh"
+      - "guizo/ci/stack-toolchain.sh"
+      - "guizo/ci/stage-one.sh"
+      - "guizo/toolchain/released.toml"
+      - ".github/workflows/arm64.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Identity of the sources of AnTT
+        id: sources
+        run: echo "tree=$(git rev-parse HEAD:antt)" >> "$GITHUB_OUTPUT"
+      # The key of antt-build.
+      - name: Look for a binary of the same sources
+        id: cached
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out
+          key: antt-${{ runner.os }}-${{ runner.arch }}-${{ steps.sources.outputs.tree }}-${{ hashFiles('guizo/ci/antt-build.sh', 'guizo/ci/rustc-fixed-folders.sh') }}
+      - name: Build AnTT
+        if: steps.cached.outputs.cache-hit != 'true'
+        run: guizo/ci/antt-build.sh out
+      - name: The published compiler
+        id: toolchain
+        shell: bash
+        run: echo "home=$(guizo/ci/stack-toolchain.sh "$RUNNER_TEMP/toolchain")" >> "$GITHUB_OUTPUT"
+      - name: The programs for ARM64
+        env:
+          TOOLCHAIN: ${{ steps.toolchain.outputs.home }}
+        run: guizo/ci/arm64.sh "$TOOLCHAIN" out/antt out-arm64
+      - name: How long it took
+        if: always()
+        shell: bash
+        run: |
+          [ ! -f out-arm64/times.tsv ] || {
+            echo "| Step | Seconds |"
+            echo "|---|---|"
+            sed 's/^\(.*\)\t\(.*\)$/| \1 | \2 |/' out-arm64/times.tsv
+          } >> "$GITHUB_STEP_SUMMARY"
+      # The bit that lets a file run does not survive the artifact, so the programs go in a tar.
+      - name: Pack the programs
+        run: tar -czf programs.tar.gz -C out-arm64 .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm64-programs
+          path: programs.tar.gz
+          retention-days: 90
+
+  run:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /rattle/tests/arm64/
+            /rattle/tests/windows/
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arm64-programs
+      - name: The programs, and what they print
+        shell: bash # With pipefail, so that a failure on the left of the pipe is seen.
+        run: |
+          mkdir programs results
+          tar -xzf programs.tar.gz -C programs
+          cp programs/facts.tsv programs/times.tsv programs/SHA256SUMS results/
+          (cd programs && sha256sum --check --quiet SHA256SUMS)
+          uname -m | tee results/machine.txt
+          python3 -B rattle/tests/arm64/run.py programs > results/programs.results
+          python3 -B rattle/tests/windows/std/compare.py programs/manifest.json results/programs.results rattle \
+            rattle/tests/arm64/differences.py | tee results/programs.txt || status=$?
+          for it in "ok  :passed" "known:known" "FAIL:failed"; do
+            sed -n "s/^${it%:*} \([^ ]*\).*/\1/p" results/programs.txt > "results/${it#*:}.txt"
+          done
+          exit "${status:-0}"
+      - name: What the run showed
+        if: always()
+        shell: bash
+        run: |
+          [ ! -f results/programs.txt ] || {
+            echo "### The programs for Linux, on ARM64"
+            echo
+            echo '```'
+            grep -v '^\(ok  \|skip\) ' results/programs.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: arm64
+          path: results/
+          retention-days: 90

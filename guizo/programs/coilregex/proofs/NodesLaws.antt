@@ -2,20 +2,23 @@
 --
 -- From iluebbe/coilregex, coilregex/proofs/NodesLaws.antt, commit
 -- 5699f986b129d503f6bdb610dc2fe2850ac99053, under Apache-2.0.
--- Modified by the Guizo project: this note was added, and nothing else changed.
+-- Modified by the Guizo project: it goes with the counts and the signs ^ and $ that this project
+-- added.
 
 -- Lists of nodes, and how they stand for what the functions read.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.coilregex.crate.proofs.StepLaws use append-more, append-nothing
 from Rattle.coilregex.specs.Machine use IsFresh, Node, meaning
 from Rattle.coilregex.specs.Meaning use
-    Expression, Matches, Repeats, again, either, empty, once, repeat, sequence
-from Rattle.coilregex.specs.Reading use AreFresh, InOrder, OneOf, Read, Same, before, or_one_of
+    Expression, Matches, Repeats, again, either, empty, once, one, repeat, sequence
+from Rattle.coilregex.specs.Reading use
+    AreFresh, InOrder, IsWithinLimit, OneOf, Read, Same, before, or_one_of, total
+from Rattle.coilregex.specs.Syntax use copies, sets, times, up_to
 from native.List use drop, length, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
-from std.Option use none, some
+from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- Halves
@@ -90,6 +93,20 @@ one-splits (node ∷ nodes) others text (inr it) = elim (one-splits nodes others
   | inl left ↦ inl (inr left)
   | inr right ↦ inr right
 ]
+
+total-joins : (nodes others : List Node) → total (nodes ++ others) ≡ total nodes + total others
+total-joins [] others = omega
+total-joins (node ∷ nodes) others = omega only (total-joins nodes others)
+
+-- How many sets both halves have together.
+pub total-halves : (nodes : List Node) (a b count x y : ℕ)
+    → count ≡ a + b
+    → x ≡ total (take a nodes)
+    → y ≡ total (take b (drop a nodes))
+    → x + y ≡ total (take count nodes)
+total-halves nodes a b count x y count-is x-is y-is =
+    omega only (x-is, y-is, ap total (take-add a b count nodes count-is),
+      total-joins (take a nodes) (take b (drop a nodes)))
 
 -- What both halves together take.
 pub sequence-halves : (nodes : List Node) (a b count : ℕ) (first second : Expression)
@@ -192,8 +209,19 @@ order-like [] [] text like = (λ it. it, λ it. it)
 order-like [] (_ ∷ _) text like = absurd like
 order-like (_ ∷ _) [] text like = absurd like
 order-like (node ∷ nodes) (it ∷ its) text (_, same, like) =
-    (λ (a, b, is, first, rest). (a, b, is, (same a).0 first, (order-like nodes its b like).0 rest),
-      λ (a, b, is, first, rest). (a, b, is, (same a).1 first, (order-like nodes its b like).1 rest))
+    (λ (a, b, is, first, rest).
+        (a, b, is, (same.1 a).0 first, (order-like nodes its b like).0 rest),
+      λ (a, b, is, first, rest).
+        (a, b, is, (same.1 a).1 first, (order-like nodes its b like).1 rest))
+
+pub order-total : (nodes : List Node) (its : List Expression)
+    → AreLike nodes its
+    → total nodes ≡ sets (in_row its)
+order-total [] [] like = refl
+order-total [] (_ ∷ _) like = absurd like
+order-total (_ ∷ _) [] like = absurd like
+order-total (node ∷ nodes) (it ∷ its) (_, same, like) =
+    omega only (same.0, order-total nodes its like)
 
 -- Alternatives before the last one.
 abbrev pub chosen : List Expression → Read Expression → Read Expression
@@ -224,13 +252,23 @@ pub one-like : (nodes : List Node) (its : List Expression) (last : Expression) (
 one-like [] [] last text like = absurd like
 one-like [] (_ ∷ _) last text like = absurd like
 one-like [ node ] [] last text (_, same, _) =
-    (λ its. elim its [ inl it ↦ (same text).0 it | inr it ↦ absurd it ],
-      λ it. inl ((same text).1 it))
+    (λ its. elim its [ inl it ↦ (same.1 text).0 it | inr it ↦ absurd it ],
+      λ it. inl ((same.1 text).1 it))
 one-like (_ ∷ _ ∷ _) [] last text (_, _, like) = absurd like
 one-like (node ∷ nodes) (it ∷ its) last text (_, same, like) =
     let rest = one-like nodes its last text like in
-    (λ all. elim all [ inl first ↦ inl ((same text).0 first) | inr more ↦ inr (rest.0 more) ],
-      λ all. elim all [ inl first ↦ inl ((same text).1 first) | inr more ↦ inr (rest.1 more) ])
+    (λ all. elim all [ inl first ↦ inl ((same.1 text).0 first) | inr more ↦ inr (rest.0 more) ],
+      λ all. elim all [ inl first ↦ inl ((same.1 text).1 first) | inr more ↦ inr (rest.1 more) ])
+
+pub one-total : (nodes : List Node) (its : List Expression) (last : Expression)
+    → AreLike nodes (its ++ [ last ])
+    → total nodes ≡ sets (one_in its last)
+one-total [] [] last like = absurd like
+one-total [] (_ ∷ _) last like = absurd like
+one-total [ node ] [] last (_, same, _) = omega only same.0
+one-total (_ ∷ _ ∷ _) [] last (_, _, like) = absurd like
+one-total (node ∷ nodes) (it ∷ its) last (_, same, like) =
+    omega only (same.0, one-total nodes its last like)
 
 -- ---- The same for what stands around a node
 
@@ -243,12 +281,126 @@ repeats-map IsPart IsOther text turn (again first rest is it more) =
     again first rest is (turn first it) (repeats-map IsPart IsOther rest turn more)
 
 pub repeat-same : (it other : Expression) → Same it other → Same (repeat it) (repeat other)
-repeat-same it other same text =
-    (λ its. repeats-map (Matches it) (Matches other) text (λ t. (same t).0) its,
-      λ its. repeats-map (Matches other) (Matches it) text (λ t. (same t).1) its)
+repeat-same it other same = (same.0,
+    λ text.
+      (λ its. repeats-map (Matches it) (Matches other) text (λ t. (same.1 t).0) its,
+        λ its. repeats-map (Matches other) (Matches it) text (λ t. (same.1 t).1) its))
 
 pub either-same :
     (it other last : Expression) → Same it other → Same (either it last) (either other last)
-either-same it other last same text =
-    (λ its. elim its [ inl first ↦ inl ((same text).0 first) | inr rest ↦ inr rest ],
-      λ its. elim its [ inl first ↦ inl ((same text).1 first) | inr rest ↦ inr rest ])
+either-same it other last same = (omega only same.0,
+    λ text.
+      (λ its. elim its [ inl first ↦ inl ((same.1 text).0 first) | inr rest ↦ inr rest ],
+        λ its. elim its [ inl first ↦ inl ((same.1 text).1 first) | inr rest ↦ inr rest ]))
+
+sequence-same : (it other last end : Expression)
+    → Same it other
+    → Same last end
+    → Same (sequence it last) (sequence other end)
+sequence-same it other last end same rest = (omega only (same.0, rest.0),
+    λ text.
+      (λ (a, b, is, x, y). (a, b, is, (same.1 a).0 x, (rest.1 b).0 y),
+        λ (a, b, is, x, y). (a, b, is, (same.1 a).1 x, (rest.1 b).1 y)))
+
+pub itself-same : (it : Expression) → Same it it
+itself-same it = (refl, λ text. (λ x. x, λ x. x))
+
+copies-same : (it other : Expression) (count : ℕ)
+    → Same it other
+    → Same (copies it count) (copies other count)
+copies-same it other zero same = itself-same empty
+copies-same it other (suc count) same =
+    sequence-same it other (copies it count) (copies other count) same
+      (copies-same it other count same)
+
+up_to-same : (it other : Expression) (count : ℕ)
+    → Same it other
+    → Same (up_to it count) (up_to other count)
+up_to-same it other zero same = itself-same empty
+up_to-same it other (suc count) same =
+    either-same (sequence it (up_to it count)) (sequence other (up_to other count)) empty
+      (sequence-same it other (up_to it count) (up_to other count) same
+        (up_to-same it other count same))
+
+pub times-same : (it other : Expression) (least : ℕ) (most : Option ℕ)
+    → Same it other
+    → Same (times it least most) (times other least most)
+times-same it other least none same =
+    sequence-same (copies it least) (copies other least) (either (repeat it) empty)
+      (either (repeat other) empty) (copies-same it other least same)
+      (either-same (repeat it) (repeat other) empty (repeat-same it other same))
+times-same it other least (some most) same =
+    sequence-same (copies it least) (copies other least) (up_to it (most - least))
+      (up_to other (most - least)) (copies-same it other least same)
+      (up_to-same it other (most - least) same)
+
+pub same-both : (it middle other : Expression) → Same it middle → Same middle other → Same it other
+same-both it middle other left right = (left.0 ∙ right.0,
+    λ text.
+      (λ x. (right.1 text).0 ((left.1 text).0 x), λ x. (left.1 text).1 ((right.1 text).1 x)))
+
+-- ---- Without a set, an expression stands for the empty text alone
+
+all-empty : (it : Expression) → sets it ≡ 0 → Matches it []
+all-empty empty hollow = refl
+all-empty (one _) hollow = absurd (omega only hollow)
+all-empty (sequence first second) hollow =
+    ([], [], refl, all-empty first (omega only hollow), all-empty second (omega only hollow))
+all-empty (either first second) hollow = inl (all-empty first (omega only hollow))
+all-empty (repeat part) hollow = once (all-empty part hollow)
+
+repeats-empty : (IsPart : List ℕ → Type 0) (text : List ℕ)
+    → ((t : List ℕ) → IsPart t → t ≡ [])
+    → Repeats IsPart text
+    → text ≡ []
+repeats-empty IsPart text part-is (once x) = part-is text x
+repeats-empty IsPart text part-is (again first rest is x more) =
+    is ∙ ap (λ a. a ++ rest) (part-is first x) ∙ repeats-empty IsPart rest part-is more
+
+only-empty : (it : Expression) (text : List ℕ) → sets it ≡ 0 → Matches it text → text ≡ []
+only-empty empty text hollow is = is
+only-empty (one _) text hollow is = absurd (omega only hollow)
+only-empty (sequence first second) text hollow (a, b, is, x, y) =
+    let a-is = only-empty first a (omega only hollow) x in
+    let b-is = only-empty second b (omega only hollow) y in
+    is ∙ ap (λ t. t ++ b) a-is ∙ b-is
+only-empty (either first second) text hollow its = elim its [
+  | inl x ↦ only-empty first text (omega only hollow) x
+  | inr y ↦ only-empty second text (omega only hollow) y
+]
+only-empty (repeat part) text hollow its =
+    repeats-empty (Matches part) text (λ t x. only-empty part t hollow x) its
+
+pub hollow-same : (it other : Expression) → sets it ≡ 0 → sets other ≡ 0 → Same it other
+hollow-same it other left right = (left ∙ sym right,
+    λ text.
+      (λ x. subst (Matches other) (sym (only-empty it text left x)) (all-empty other right),
+        λ x. subst (Matches it) (sym (only-empty other text right x)) (all-empty it left)))
+
+-- ---- How many sets a count makes
+
+copies-sets : (it : Expression) (count : ℕ) → sets (copies it count) ≡ count * sets it
+copies-sets it zero = omega
+copies-sets it (suc count) = omega only (copies-sets it count)
+
+up_to-sets : (it : Expression) (count : ℕ) → sets (up_to it count) ≡ count * sets it
+up_to-sets it zero = omega
+up_to-sets it (suc count) = omega only (up_to-sets it count)
+
+abbrev pub most_times : (least : ℕ) (most : Option ℕ) → ℕ
+most_times least none = suc least
+most_times least (some most) = most
+
+pub times-sets : (it : Expression) (least : ℕ) (most : Option ℕ)
+    → IsWithinLimit least most
+    → sets (times it least most) ≡ most_times least most * sets it
+times-sets it least none limit = omega only (copies-sets it least)
+times-sets it least (some most) (less, _) =
+    ap (λ n. n + sets (up_to it (most - least))) (copies-sets it least)
+    ∙ ap (λ n. least * sets it + n) (up_to-sets it (most - least))
+    ∙ sym (split least (most - least) (sets it))
+    ∙ ap (λ n. n * sets it) (omega only less)
+  where
+    split : (a b c : ℕ) → (a + b) * c ≡ a * c + b * c
+    split zero b c = omega
+    split (suc a) b c = omega only (split a b c)

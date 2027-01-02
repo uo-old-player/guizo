@@ -1,0 +1,51 @@
+//! Read and write one UTF-8 JSON document.
+#![targets("x86_64-linux")]
+
+mod number;
+mod parser;
+mod strings;
+mod utf8;
+pub mod typed;
+mod writer;
+
+pub use number::Number;
+pub use parser::direct::validate;
+pub use parser::{Value, byte_array, direct, document, from_slice, from_str};
+pub use writer::{to_string, to_string_pretty, to_vec, to_vec_pretty, to_writer, to_writer_pretty};
+use std::io::{self, Read};
+
+/// Maximum number of simultaneously open arrays and objects.
+pub const MAX_DEPTH: u8 = 127;
+
+#[derive(Drop, Debug)]
+pub enum Error {
+    /// Byte cursor at which parsing stopped, starting at zero.
+    Syntax(usize),
+    DepthLimit,
+    Io(io::Error),
+    Encoding,
+    Type(&'static str),
+    MissingField(&'static str),
+}
+
+/// Buffer the reader through EOF before decoding a single document.
+pub fn from_reader<R: Read>(reader: &mut R) -> Result<Value, Error> {
+    let mut input = Vec::new();
+    reader.read_to_end(&mut input).map_err(Error::Io)?;
+    from_slice(&input)
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod typed_tests;
+
+#[cfg(test)]
+mod document_tests;
+
+#[cfg(test)]
+mod direct_tests;
+
+#[cfg(test)]
+mod record_tests;

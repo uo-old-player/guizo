@@ -1,0 +1,65 @@
+diff --git a/antt/crates/antt-bytes/src/bytes.rs b/antt/crates/antt-bytes/src/bytes.rs
+index dea94b671..0de1f62b2 100644
+--- a/antt/crates/antt-bytes/src/bytes.rs
++++ b/antt/crates/antt-bytes/src/bytes.rs
+@@ -59,7 +59,7 @@ impl<'a> Reader<'a> {
+         let mut shift = 0;
+         loop {
+             let b = self.take(1)?[0];
+-            if shift >= 64 || (shift == 63 && b > 1) {
++            if shift >= 64 {
+                 return Err(format!("an integer too long at byte {}", self.pos));
+             }
+             v |= u64::from(b & 0x7f) << shift;
+diff --git a/antt/crates/antt-text/src/wire.rs b/antt/crates/antt-text/src/wire.rs
+index d86d83f05..5f95379eb 100644
+--- a/antt/crates/antt-text/src/wire.rs
++++ b/antt/crates/antt-text/src/wire.rs
+@@ -180,14 +180,7 @@ impl Wire for u64 {
+ 
+     fn take(from: &mut In<'_>) -> Option<u64> {
+         let last = from.bytes.iter().take(10).position(|byte| *byte < 0x80)?;
+-        if last == 9 && from.bytes[9] > 1 {
+-            return None;
+-        }
+         let (its, rest) = from.bytes.split_at(last + 1);
+-        // (a tenth byte holds bit 63 alone: above 1 it is a number past `u64::MAX`, which the shifts below would cut short)
+-        if last == 9 && its[last] > 1 {
+-            return None;
+-        }
+         from.bytes = rest;
+         Some((its.iter().rev()).fold(0, |n, byte| n << 7 | u64::from(byte & 0x7f)))
+     }
+diff --git a/antt/crates/antt-tree/src/bytes.rs b/antt/crates/antt-tree/src/bytes.rs
+index 5d6b18478..63d34e94e 100644
+--- a/antt/crates/antt-tree/src/bytes.rs
++++ b/antt/crates/antt-tree/src/bytes.rs
+@@ -50,7 +50,7 @@ impl Bytes for u64 {
+         let (mut n, mut shift) = (0u64, 0u32);
+         loop {
+             let byte = u8::take(r)?;
+-            if shift >= 64 || (shift == 63 && byte > 1) {
++            if shift >= 64 {
+                 return None;
+             }
+             n |= u64::from(byte & 0x7f) << shift;
+diff --git a/antt/kernels/proved/src/books.rs b/antt/kernels/proved/src/books.rs
+index 500e2bc3f..b2b38b203 100644
+--- a/antt/kernels/proved/src/books.rs
++++ b/antt/kernels/proved/src/books.rs
+@@ -75,14 +75,7 @@ fn decode_rank_leb128(slice: &[u8]) -> Option<u128> {
+     let mut n = 0u128;
+     let mut shift = 0u32;
+     for &b in slice {
+-        if shift >= 128 {
+-            return None;
+-        }
+-        let low = u128::from(b & 127);
+-        if shift == 126 && low > 3 {
+-            return None;
+-        }
+-        n |= low << shift;
++        n |= u128::from(b & 127).checked_shl(shift).unwrap_or(0);
+         if b < 128 {
+             return Some(n);
+         }

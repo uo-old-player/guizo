@@ -1,0 +1,13 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "The optimizer packs four roots or divisions of a loop that wait only for the turn before, and leaves three, or a chain of them, alone."
+files = [
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Invariants.antt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Invariants/Sink.antt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Invariants/Sink/Packs/Order.antt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/specs/TheConstants.antt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/src/sink/packs/order.rt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/src/sink/packs/search.rt",
+]

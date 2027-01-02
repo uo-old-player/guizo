@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: whether a method may give a type.
 
 //! The library's items that a body uses without naming them.
 
@@ -122,6 +123,24 @@ impl Context<'_> {
             }
         }
         self.report(span, Error::OtherImpl);
+    }
+
+    /// Whether the method's result may have this type.
+    pub fn may_result_in(&mut self, method: ItemId, arguments: &[Ty], expected: Ty) -> bool
+        requires known { HasTys self.old.types arguments.now × HasTy self.old.types expected }
+        ensures typed { Extends self.old.types self.new.types }
+    {
+        let mut goals = Vec::new();
+        if let Some(item) = self.types.find(method)
+            && let Some(signature) = item.ty()
+            && let Some(&written) = item.table().children_at(signature).first()
+        {
+            let result = self
+                .types
+                .instantiate_counting(item, written, arguments, &mut goals);
+            return self.solve_all(goals) && self.types.may_unify(result, expected);
+        }
+        false
     }
 
     fn first_method(&mut self, span: Span, trait_id: ItemId) -> Option<ItemId>

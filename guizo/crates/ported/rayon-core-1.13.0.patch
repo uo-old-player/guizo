@@ -1,0 +1,70 @@
+rayon-core 1.13.0, MIT OR Apache-2.0, https://github.com/rayon-rs/rayon
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/job.rs
++++ b/src/job.rs
+@@ -55,7 +55,7 @@
+     /// Returns an opaque handle that can be saved and compared,
+     /// without making `JobRef` itself `Copy + Eq`.
+     #[inline]
+-    pub(super) fn id(&self) -> impl Eq {
++    pub(super) fn id(&self) -> (*const (), unsafe fn(*const ())) {
+         (self.pointer, self.execute_fn)
+     }
+ 
+--- a/src/registry.rs
++++ b/src/registry.rs
+@@ -153,7 +153,7 @@
+ // ////////////////////////////////////////////////////////////////////////
+ // Initialization
+ 
+-static mut THE_REGISTRY: Option<Arc<Registry>> = None;
++static THE_REGISTRY: std::sync::OnceLock<Arc<Registry>> = std::sync::OnceLock::new();
+ static THE_REGISTRY_SET: Once = Once::new();
+ 
+ /// Starts the worker threads (if that has not already happened). If
+@@ -165,8 +165,7 @@
+             // SAFETY: we only create a shared reference to `THE_REGISTRY` after the `call_once`
+             // that initializes it, and there will be no more mutable accesses at all.
+             debug_assert!(THE_REGISTRY_SET.is_completed());
+-            let the_registry = unsafe { &*ptr::addr_of!(THE_REGISTRY) };
+-            the_registry.as_ref().ok_or(err)
++            THE_REGISTRY.get().ok_or(err)
+         })
+         .expect("The global thread pool has not been initialized.")
+ }
+@@ -196,10 +195,8 @@
+         result = registry().map(|registry: Arc<Registry>| {
+             // SAFETY: this is the only mutable access to `THE_REGISTRY`, thanks to `Once`, and
+             // `global_registry()` only takes a shared reference **after** this `call_once`.
+-            unsafe {
+-                ptr::addr_of_mut!(THE_REGISTRY).write(Some(registry));
+-                (*ptr::addr_of!(THE_REGISTRY)).as_ref().unwrap_unchecked()
+-            }
++            let _ = THE_REGISTRY.set(registry);
++            THE_REGISTRY.get().unwrap()
+         })
+     });
+ 
+--- a/src/scope/mod.rs
++++ b/src/scope/mod.rs
+@@ -715,7 +715,7 @@
+                 // ownership now transferred into self.panic
+             } else {
+                 // another panic raced in ahead of us, so drop ours
+-                let _: Box<Box<_>> = ManuallyDrop::into_inner(err);
++                let _: Box<Box<dyn std::any::Any + Send + 'static>> = ManuallyDrop::into_inner(err);
+             }
+         }
+     }
+--- a/src/unwind.rs
++++ b/src/unwind.rs
+@@ -10,7 +10,7 @@
+ /// `Err` result. The assumption is that any panic will be propagated
+ /// later with `resume_unwinding`, and hence `f` can be treated as
+ /// exception safe.
+-pub(super) fn halt_unwinding<F, R>(func: F) -> thread::Result<R>
++pub(super) fn halt_unwinding<F, R>(func: F) -> Result<R, Box<dyn std::any::Any + Send + 'static>>
+ where
+     F: FnOnce() -> R,
+ {

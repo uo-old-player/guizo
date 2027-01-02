@@ -1,0 +1,15 @@
+[package]
+name = "encodings"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+base64_0_22 = { package = "base64", version = "=0.22.1" }
+base64_0_23 = { package = "base64", version = "=0.23.1" }
+itoa = { version = "=1.0.18" }
+ryu = { version = "=1.0.23" }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_ignored = { version = "=0.1.14" }
+serde_json = { version = "=1.0.157" }

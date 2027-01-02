@@ -1,0 +1,13 @@
+-- These shared readers have no heap effects. The reference interpreter uses a Vec.
+from Prim.Native.String use String
+from RattleDescriptions.Mode use Allowance, no_more
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
+allowances = [
+    ("reader", no_more),
+    ("header", no_more),
+    ("checksum_word", no_more),
+    ("segment", no_more),
+    ("code", no_more),
+]

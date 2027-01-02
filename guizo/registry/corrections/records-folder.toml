@@ -1,0 +1,18 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "records-folder"
+fault = "The commit that corrected it in rattlelang (rattlelang/rattle 44ac5b6fcb5d7daeb5f117e9ab43c3530804b78d)."
+title = "A flag with no folder"
+anchor = "records-folder"
+part = "The command line"
+base = "The flag `--recheck-links` takes a folder. Given last, with no folder, it was called a flag that the command does not have."
+here = "The message says that the folder is missing."
+credit = "The correction and its tests are by Rishi Jindal, of the fork rattlelang/rattle."
+author = "Rishi Jindal"
+from = ["https://github.com/rattlelang/rattle/commit/44ac5b6fcb5d7daeb5f117e9ab43c3530804b78d"]
+patch_ids = ["0ac7592d3a7faff45f5ef712ad624c37746379de"]
+commit = "720ed8afcc0b063ef8fcf9d0509616ec7161d3b8"
+tests = "-p antt --test cli_flags recheck_links_needs"
+fails = ["recheck_links_needs_a_records_folder"]

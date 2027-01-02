@@ -1,0 +1,95 @@
+//! Reads the arguments of the program that runs.
+
+ghost { use Rattle.args.specs.Shapes as shapes };
+
+use std::env;
+use std::ffi::OsString;
+use std::io::{self, Write};
+use std::process;
+use std::string::String;
+use std::vec::Vec;
+
+use crate::message::{error_message, message};
+use crate::shape::{self, Args, Stop};
+use crate::table::Problem;
+
+/// Reads these arguments, which don't have the program's name.
+pub fn parse_from<A: Args>(args: &[OsString]) -> Result<A, Stop>
+    ensures {
+        shapes.Reads A-Args.TABLE A-Fields-Fields.fits_as A-Fields-Fields.gathers A-Args.joins args.now 0 result
+    }
+{
+    shape::read_from(args, 0)
+}
+
+/// The program's name, as messages show it.
+fn program_name(path: Option<OsString>) -> String {
+    match path {
+        Some(path) => String::from_utf8_lossy(file_name(path.as_os_str().as_bytes())).into_owned(),
+        None => String::new(),
+    }
+}
+
+/// Says that the program found a mistake in its arguments, as `parse` says one that it finds, and exits with 2. Call it after
+/// `parse`, as in `args::fail::<Options>("two --dep have the name core")`. The usage is that of the subcommand in use.
+#[partial]
+#[unconfined]
+pub fn fail<A: Args>(text: &str) -> ! {
+    let mut all = env::args_os();
+    let program = program_name(all.next());
+    let args = own_arguments(all);
+    let _ = io::stderr().write_all(error_message::<A>(&program, &args, text).as_bytes());
+    process::exit(2)
+}
+
+/// The last part of a path.
+fn file_name(path: &[u8]) -> &[u8] {
+    let mut name = path;
+    let mut left = path;
+    while left.len() > 0 {
+        let first = left[0];
+        left = &left[1..];
+        if first == b'/' {
+            name = left;
+        }
+    }
+    name
+}
+
+/// The arguments after the program's name, which has been taken. All of them, in order.
+fn own_arguments(all: env::ArgsOs) -> Vec<OsString>
+    ensures { result ≡ all }
+{
+    let mut own = Vec::with_capacity(all.len());
+    for arg in all {
+        own.push(arg);
+    }
+    own
+}
+
+/// Reads the arguments that this program was given. If they are wrong it says so and exits with 2, and if they ask for the
+/// help or the version it shows that and exits with 0.
+#[partial]
+#[unconfined]
+pub fn parse<A: Args>() -> A
+{
+    let mut all = env::args_os();
+    let program = program_name(all.next());
+    let args = own_arguments(all);
+    match parse_from::<A>(&args) {
+        Ok(options) => options,
+        Err(stop) => {
+            let text = message(&stop, &program, &args);
+            match stop.problem {
+                Problem::Help | Problem::Version => {
+                    let _ = io::stdout().write_all(text.as_bytes());
+                    process::exit(0)
+                }
+                _ => {
+                    let _ = io::stderr().write_all(text.as_bytes());
+                    process::exit(2)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,322 @@
+-- Copyright 2026 Caio Figueirôa
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- The Guizo project wrote it for coilregex. The rest of the library comes from iluebbe/coilregex, commit
+-- 5699f986b129d503f6bdb610dc2fe2850ac99053.
+
+-- Matches that have to start where the text does, or to end where it does.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.coilregex.crate.proofs.SearchLaws use
+    follows-byte, follows-nothing, lost, order, whole, whole-ends
+from Rattle.coilregex.crate.proofs.StepLaws use
+    append-nothing, ended, ends-low, nothing-taken, takes-nothing
+from Rattle.coilregex.crate.proofs.TextLaws use no-part, part-splits, take-all, take-length, take-more
+from Rattle.coilregex.specs.Machine use
+    Follows, IsFresh, IsZero, Node, can_be_empty, ends, lowest, meaning, never, step
+from Rattle.coilregex.specs.Meaning use Expression, Locates, Matches
+from native.List use drop, get_elem?, length, take
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use Path, ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- From the start up to the end
+
+whole-part : (it : Expression) (text : List ℕ) (s t : ℕ)
+    → s ≡ 0
+    → t ≡ length text
+    → Matches it (drop s (take t text))
+    → Matches it text
+whole-part it text s t s-is t-is all =
+    subst (Matches it) (take-all (length text) text omega)
+      (subst (λ e. Matches it (take e text)) t-is
+        (subst (λ b. Matches it (drop b (take t text))) s-is all))
+
+pub both-is : (it : Expression) (text : List ℕ)
+    → Matches it text
+    → Locates (record { it = it; at_start = true; at_end = true }) text (some (0, length text))
+both-is it text all =
+    (((omega, omega, subst (Matches it) (sym (take-all (length text) text omega)) all),
+        (λ _. refl), (λ _. refl)),
+      λ s t is. inr (sym (is.1 refl), omega only (is.2 refl)))
+
+pub both-none : (it : Expression) (text : List ℕ)
+    → (Matches it text → ⊥)
+    → Locates (record { it = it; at_start = true; at_end = true }) text none
+both-none it text nothing = λ s t is.
+    nothing (whole-part it text s t (is.1 refl) (is.2 refl) is.0.2)
+
+-- ---- From the start
+
+-- The longest match that starts with the text and ends within the first `count` bytes.
+abbrev pub IsLongest : Expression → (text : List ℕ) (count : ℕ) → Option (ℕ × ℕ) → Type 0
+IsLongest it text count none = (t : ℕ) → t ≤ count → Matches it (take t text) → ⊥
+IsLongest it text count (some (start, end)) =
+    (start ≡ 0) × (end ≤ count)
+    × Matches it (take end text)
+    × ((t : ℕ) → t ≤ count → Matches it (take t text) → t ≤ end)
+
+abbrev pub InPrefix :
+    Expression → (text : List ℕ) (index start : ℕ) → Option (ℕ × ℕ) → Node → Type 0
+InPrefix it text index start best node =
+    (index ≤ length text)
+    × Follows it (take index text) IsZero node
+    × (((index ≡ 0) × (start ≡ 0)) ⊎ ((0 < index) × (start ≡ never)))
+    × IsLongest it text index best
+
+pub prefix-begins : (node : Node) (text : List ℕ) (best : Option (ℕ × ℕ))
+    → IsFresh node
+    → ((can_be_empty node ≡ true) × Path (Option (ℕ × ℕ)) best (some (0, 0)))
+      ⊎ ((can_be_empty node ≡ false) × (best ≡ none))
+    → InPrefix (meaning node) text 0 0 best node
+prefix-begins node text best fresh at =
+    (omega, follows-nothing node IsZero fresh, inl (refl, refl), begins at)
+  where
+    begins :
+        ((can_be_empty node ≡ true) × Path (Option (ℕ × ℕ)) best (some (0, 0)))
+          ⊎ ((can_be_empty node ≡ false) × (best ≡ none))
+        → IsLongest (meaning node) text 0 best
+    begins (inl (can, is)) =
+        subst (IsLongest (meaning node) text 0) (sym is)
+          (refl, omega, takes-nothing node fresh.0 can, λ t low _. low)
+    begins (inr (cannot, is)) = subst (IsLongest (meaning node) text 0) (sym is) λ t low matches.
+        let t-is : t ≡ 0 = omega only low in
+        let can = nothing-taken node fresh.0 (subst (λ u. Matches (meaning node) (take u text)) t-is matches) in
+        absurd (cc only (sym can ∙ cannot))
+
+longest-more : (it : Expression) (text : List ℕ) (index : ℕ) (old new : Option (ℕ × ℕ)) (node : Node)
+    → IsLongest it text index old
+    → Follows it (take (suc index) text) IsZero node
+    → suc index ≤ length text
+    → ((ends node ≡ 0) × Path (Option (ℕ × ℕ)) new (some (0, suc index)))
+      ⊎ (¬ (ends node ≡ 0) × (new ≡ old))
+    → IsLongest it text (suc index) new
+longest-more it text index old new node was follows inside (inl (end, is)) =
+    let long = take-length (suc index) text inside in
+    subst (IsLongest it text (suc index)) (sym is)
+      (refl, omega, whole it (take (suc index) text) node follows (omega only long) end,
+        λ t low _. low)
+longest-more it text index old new node was follows inside (inr (no-end, is)) =
+    subst (IsLongest it text (suc index)) (sym is) (still old was)
+  where
+    not-here : (t : ℕ) → t ≡ suc index → Matches it (take t text) → ⊥
+    not-here t t-is all =
+        let long = take-length (suc index) text inside in
+        no-end
+          (whole-ends it (take (suc index) text) node follows (omega only long)
+            (subst (λ u. Matches it (take u text)) t-is all))
+
+    still : (old : Option (ℕ × ℕ)) → IsLongest it text index old → IsLongest it text (suc index) old
+    still none was = λ t low all. elim (order t (suc index)) [
+      | inl before ↦ was t (omega only before) all
+      | inr (inl here) ↦ not-here t here all
+      | inr (inr bad) ↦ omega only (bad, low)
+    ]
+    still (some (start, end)) (start-is, fits, matches, first) =
+        (start-is, omega only fits, matches,
+          λ t low all. elim (order t (suc index)) [
+            | inl before ↦ first t (omega only before) all
+            | inr (inl here) ↦ absurd (not-here t here all)
+            | inr (inr bad) ↦ absurd (omega only (bad, low))
+          ])
+
+pub prefix-step :
+    (it : Expression) (text : List ℕ) (index start byte : ℕ) (best new : Option (ℕ × ℕ))
+    (node next : Node)
+    → InPrefix it text index start best node
+    → get_elem? text index ≡ some byte
+    → index < length text
+    → length text < never
+    → next ≡ step node start byte
+    → ((ends next ≡ 0) × Path (Option (ℕ × ℕ)) new (some (0, suc index)))
+      ⊎ (¬ (ends next ≡ 0) × (new ≡ best))
+    → InPrefix it text (suc index) never new next
+prefix-step it text index start byte best new node next (within, follows, at, longest) elem more
+      small next-is made =
+    let long = take-length index text within in
+    let on : Follows it (take index text ++ [ byte ]) IsZero (step node start byte) =
+      follows-byte it (take index text) IsZero node start byte follows
+        (elim at [ inl (none-read, is) ↦ inl (omega only (none-read, is, long)) | inr (_, is) ↦ inr is ])
+        (λ none-read. elim at [
+          | inl (_, is) ↦ omega only (is, none-read)
+          | inr (some-read, _) ↦ absurd (omega only (some-read, none-read, long))
+        ])
+        (omega only (long, within, small)) in
+    let all : Follows it (take (suc index) text) IsZero next =
+      subst (Follows it (take (suc index) text) IsZero) (sym next-is)
+        (subst (λ t. Follows it t IsZero (step node start byte))
+          (sym (take-more index text byte elem)) on) in
+    (omega only more, all, inr (omega, refl),
+      longest-more it text index best new next longest all (omega only more) made)
+
+-- With the whole text read, or nothing that can go on, the best so far is the best of all.
+longest-is : (it : Expression) (text : List ℕ) (best : Option (ℕ × ℕ))
+    → IsLongest it text (length text) best
+    → Locates (record { it = it; at_start = true; at_end = false }) text best
+longest-is it text none nothing = λ s t is.
+    nothing t is.0.1 (subst (λ b. Matches it (drop b (take t text))) (is.1 refl) is.0.2)
+longest-is it text (some (start, end)) (start-is, fits, matches, first) =
+    (((omega only start-is, fits,
+          subst (λ b. Matches it (drop b (take end text))) (sym start-is) matches),
+        (λ _. start-is), (λ wrong. absurd (cc only wrong))),
+      λ s t is.
+        inr (start-is ∙ sym (is.1 refl),
+          first t is.0.1 (subst (λ b. Matches it (drop b (take t text))) (is.1 refl) is.0.2)))
+
+pub prefix-ends :
+    (it : Expression) (text : List ℕ) (index start : ℕ) (best : Option (ℕ × ℕ)) (node : Node)
+    → InPrefix it text index start best node
+    → length text ≤ index
+    → Locates (record { it = it; at_start = true; at_end = false }) text best
+prefix-ends it text index start best node (within, _, _, longest) all-read =
+    longest-is it text best
+      (subst (λ n. IsLongest it text n best) (omega only (within, all-read)) longest)
+
+pub prefix-stops :
+    (it : Expression) (text : List ℕ) (index start : ℕ) (best : Option (ℕ × ℕ)) (node : Node)
+    → InPrefix it text index start best node
+    → 0 < index
+    → lowest node ≡ never
+    → Locates (record { it = it; at_start = true; at_end = false }) text best
+prefix-stops it text index start best node (within, follows, _, longest) some-read none-left =
+    longest-is it text best (all best longest)
+  where
+    not-later : (t : ℕ) → index ≤ t → Matches it (take t text) → ⊥
+    not-later t late matches =
+        lost it (take index text) (drop index (take t text)) node follows
+          (omega only (some-read, take-length index text within)) none-left
+          (subst (Matches it) (part-splits text 0 index t omega late) matches)
+
+    all : (best : Option (ℕ × ℕ)) → IsLongest it text index best → IsLongest it text (length text) best
+    all none nothing = λ t _ matches. elim (order t index) [
+      | inl before ↦ nothing t (omega only before) matches
+      | inr (inl here) ↦ nothing t (omega only here) matches
+      | inr (inr late) ↦ not-later t (omega only late) matches
+    ]
+    all (some (start, end)) (start-is, fits, matches, first) =
+        (start-is, omega only (fits, within), matches,
+          λ t _ its. elim (order t index) [
+            | inl before ↦ first t (omega only before) its
+            | inr (inl here) ↦ first t (omega only here) its
+            | inr (inr late) ↦ absurd (not-later t (omega only late) its)
+          ])
+
+-- ---- Up to the end
+
+abbrev pub Anywhere : ℕ → Type 0
+Anywhere start = Unit {0}
+
+abbrev pub InSuffix : Expression → (text : List ℕ) (index : ℕ) → Node → Type 0
+InSuffix it text index node = (index ≤ length text) × Follows it (take index text) Anywhere node
+
+pub suffix-begins :
+    (node : Node) (text : List ℕ) → IsFresh node → InSuffix (meaning node) text 0 node
+suffix-begins node text fresh = (omega, follows-nothing node Anywhere fresh)
+
+pub suffix-step : (it : Expression) (text : List ℕ) (index byte : ℕ) (node next : Node)
+    → InSuffix it text index node
+    → get_elem? text index ≡ some byte
+    → index < length text
+    → length text < never
+    → next ≡ step node index byte
+    → InSuffix it text (suc index) next
+suffix-step it text index byte node next (within, follows) elem more small next-is =
+    let long = take-length index text within in
+    let on : Follows it (take index text ++ [ byte ]) Anywhere (step node index byte) =
+      follows-byte it (take index text) Anywhere node index byte follows (inl (sym long))
+        (λ _. sym long) (omega only (long, within, small)) in
+    (omega only more,
+      subst (Follows it (take (suc index) text) Anywhere) (sym next-is)
+        (subst (λ t. Follows it t Anywhere (step node index byte))
+          (sym (take-more index text byte elem)) on))
+
+-- What was read is the whole text.
+all-read : (it : Expression) (text : List ℕ) (index : ℕ) (node : Node)
+    → InSuffix it text index node
+    → length text ≤ index
+    → Follows it text Anywhere node
+all-read it text index node (_, follows) read =
+    subst (λ t. Follows it t Anywhere node) (take-all index text read) follows
+
+-- A match that ends with the text and isn't empty.
+ends-before : (it : Expression) (text : List ℕ) (node : Node) (s t : ℕ)
+    → Follows it text Anywhere node
+    → s < length text
+    → t ≡ length text
+    → Matches it (drop s (take t text))
+    → ends node ≤ s
+ends-before it text node s t (right, _, _, completes) inside t-is matches =
+    let all : Matches it (drop s text) =
+      subst (λ l. Matches it (drop s l)) (take-all (length text) text omega)
+        (subst (λ e. Matches it (drop s (take e text))) t-is matches) in
+    let (u, low, within) =
+      completes s [] inside tt (subst (Matches it) (sym (append-nothing (drop s text))) all) in
+    omega only (low, ends-low node u right within)
+
+pub suffix-is : (it : Expression) (text : List ℕ) (index : ℕ) (node : Node)
+    → InSuffix it text index node
+    → length text ≤ index
+    → ends node < never
+    → Locates (record { it = it; at_start = false; at_end = true }) text
+        (some (ends node, length text))
+suffix-is it text index node inside read some-end =
+    let follows = all-read it text index node inside read in
+    let (right, _, sounds, _) = follows in
+    let (begun, all) =
+      sounds (ends node) [] some-end (ended node (ends node) right some-end refl) in
+    (((omega only begun, omega,
+          subst (λ l. Matches it (drop (ends node) l)) (sym (take-all (length text) text omega))
+            (subst (Matches it) (append-nothing (drop (ends node) text)) all)),
+        (λ wrong. absurd (cc only wrong)), (λ _. refl)),
+      λ s t is. elim (order (ends node) s) [
+        | inl later ↦ inl later
+        | inr (inl same) ↦ inr (same, omega only (is.2 refl))
+        | inr (inr before) ↦ absurd (
+            omega only
+              (before,
+                ends-before it text node s t follows (omega only (before, begun)) (is.2 refl)
+                  is.0.2))
+      ])
+
+-- No match that ends with the text has a byte.
+pub suffix-empty : (it : Expression) (text : List ℕ) (index : ℕ) (node : Node)
+    → InSuffix it text index node
+    → length text ≤ index
+    → length text < never
+    → ends node ≡ never
+    → Matches it []
+    → Locates (record { it = it; at_start = false; at_end = true }) text
+        (some (length text, length text))
+suffix-empty it text index node inside read small no-end matches =
+    let follows = all-read it text index node inside read in
+    (((omega, omega, subst (Matches it) (sym (no-part text (length text))) matches),
+        (λ wrong. absurd (cc only wrong)), (λ _. refl)),
+      λ s t is. elim (order s (length text)) [
+        | inl before ↦ absurd (
+            omega only
+              (before, small, no-end, ends-before it text node s t follows before (is.2 refl) is.0.2))
+        | inr (inl here) ↦ inr (sym here, omega only (is.2 refl))
+        | inr (inr later) ↦ inl later
+      ])
+
+pub suffix-none : (it : Expression) (text : List ℕ) (index : ℕ) (node : Node)
+    → InSuffix it text index node
+    → length text ≤ index
+    → length text < never
+    → ends node ≡ never
+    → (Matches it [] → ⊥)
+    → Locates (record { it = it; at_start = false; at_end = true }) text none
+suffix-none it text index node inside read small no-end nothing = λ s t is.
+    let follows = all-read it text index node inside read in
+    elim (order s (length text)) [
+      | inl before ↦
+          omega only
+            (before, small, no-end, ends-before it text node s t follows before (is.2 refl) is.0.2)
+      | inr (inl here) ↦ nothing (
+          subst (Matches it) (no-part text (length text))
+            (subst (λ b. Matches it (drop b (take (length text) text))) here
+              (subst (λ e. Matches it (drop s (take e text))) (is.2 refl) is.0.2)))
+      | inr (inr later) ↦ omega only (later, is.0.0, is.0.1)
+    ]

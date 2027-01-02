@@ -2,12 +2,12 @@
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/json/src/tests.rs, commit
 // a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and nothing else changed.
+// Modified by the Guizo project: this note was added, and pull request 389, by uo-old-player, changed it.
 
 //! The properties the crate doc claims, checked here until they are
 //! contracts: round trips over generated values, and the RFC 8259 edges.
 
-use crate::{decode, encode, Object, Value, MAX_DEPTH};
+use crate::{decode, encode, encode_pretty, Object, Value, MAX_DEPTH};
 
 /// A small deterministic generator, so a failure reproduces from its seed.
 struct Rng(u64);
@@ -173,4 +173,22 @@ fn an_object_keeps_its_order_and_its_index_through_changes() {
     assert_eq!(object.pop().map(|(key, _)| key), Some("k99".to_string()));
     assert_eq!(object.len(), 98);
     assert_eq!(object[3].0, "k4");
+}
+
+#[test]
+fn encode_pretty_writes_like_json_stringify() {
+    let value = Value::Object(vec![
+        ("a".into(), Value::Array(vec![Value::Number(1.0), Value::Array(vec![])])),
+        ("b".into(), Value::Object(Object::new())),
+        ("c".into(), Value::Bool(false)),
+    ].into());
+    assert_eq!(encode_pretty(&value, 2), "{\n  \"a\": [\n    1,\n    []\n  ],\n  \"b\": {},\n  \"c\": false\n}");
+    assert_eq!(encode_pretty(&Value::Array(vec![]), 2), "[]");
+    assert_eq!(encode_pretty(&Value::Number(1.5), 2), "1.5");
+    assert_eq!(decode(&encode_pretty(&value, 2)), Ok(value));
+    for seed in 1..=500u64 {
+        let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let value = arbitrary(&mut rng, 4);
+        assert_eq!(decode(&encode_pretty(&value, 2)), Ok(value), "seed {seed}");
+    }
 }

@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "1626"
+fault = "Upstream pull request 1626, by ScorpioNov2."
+title = "A reserved label that was read as a pointer"
+anchor = "reserved-label"
+part = "The library, where it reads the answers of a name server"
+base = "The first byte of a label in a DNS name says how long it is, or that a pointer follows. Two of its four prefixes are reserved, and the library took both for a pointer. So an answer with such a name was read as if it were in order."
+here = "Such an answer is refused."
+credit = "The correction and its test are by ScorpioNov2, who brought them here from upstream pull request 1626."
+author = "ScorpioNov2"
+from = ["https://github.com/anthropics/rattle/commit/87950e26ef1df70e58dd414fc2330f3b0ca6d1ba", "https://github.com/anthropics/rattle/commit/07fc33393bdc73a2bbd6cbf738fdb031e3d757f9", "https://github.com/anthropics/rattle/commit/0a6e65d1e3594b6bc60cf15780e1a21397b47977"]
+patch_ids = ["95281aa9b46f7e428d9453962a8465431f346551", "cdedb6752e21035392b86e34a40385a5b003059b", "eb856995f48cca277df1c2e77667a5e420665d31"]
+changed = "The test gives the record a class other than that of the Internet, since the case as it was also passed without the correction."
+commit = "87950e26ef1df70e58dd414fc2330f3b0ca6d1ba"
+asks = "bazel"
+tests = "//library/std/tests/system/dns:messages_test"
+fails = ["//library/std/tests/system/dns:messages_test differ: char 623, line 35"]

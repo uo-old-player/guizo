@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: correction lent-closure-arguments of guizo/registry/corrections.toml.
 
 //! A call's arguments. A `&mut` that the source left implicit is only reserved in its turn, and
 //! borrowed after the others, so that they can read the place, as in `v.push(v.len())`.
@@ -42,7 +43,7 @@ pub(crate) struct Arguments {
 }
 
 impl Arguments {
-    fn new(span: Span) -> Self
+    pub(super) fn new(span: Span) -> Self
         ensures { result.reserved ≡ [] }
     {
         Arguments {

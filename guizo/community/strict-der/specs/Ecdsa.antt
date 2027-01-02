@@ -1,0 +1,167 @@
+-- Strict RFC 3279 §2.2.3 + ANSI X9.62 / FIPS 186-4 `ECDSA-Sig-Value` Codec:
+--   ECDSA-Sig-Value ::= SEQUENCE { r INTEGER, s INTEGER }   (r > 0, s > 0)
+-- Supports multi-byte DER lengths (e.g. P-521) up to `MAX_ECDSA_INT_LEN = 2^30`.
+-- For Bitcoin's consensus-exact BIP-66 (`DER || [sighash]`), see `specs/Bip66.antt`.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.strict_der.specs.Length use MAX_DER_LEN, encode_length
+from Rattle.strict_der.specs.Parser use
+    IsBytes, Parser, all_of, all_of_consumed, all_of_roundtrip, and_then, and_then_some,
+    if_some, if◌then◌else◌, option_bind_some, ◌<?◌
+from Rattle.strict_der.specs.Primitives use
+    IsCanonicalPosInt, be_nat, is_canonical_pos_int, normalize_pos_int, normalize_pos_int_valid,
+    parse_pos_int_content, pos_int_canonical, pos_int_positive, pos_int_roundtrip,
+    pos_int_semantic_injective
+from Rattle.strict_der.specs.Tlv use
+    TAG_INTEGER, TAG_SEQUENCE, encode_tlv, parse_tagged_tlv, tagged_tlv_canonical,
+    tagged_tlv_roundtrip
+from native.List use length, length-append
+from std.Bool use true, ◌&&◌
+from std.List use List, [], append-nil, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub MAX_ECDSA_INT_LEN : ℕ
+MAX_ECDSA_INT_LEN = 1073741824
+
+pub record EcdsaSig : Type 0 where
+  pub r : List ℕ
+  pub s : List ℕ
+
+abbrev pub ValidEcdsaSig : EcdsaSig → Type 0
+ValidEcdsaSig sig =
+    IsCanonicalPosInt sig.r × IsCanonicalPosInt sig.s
+    × (length sig.r < MAX_ECDSA_INT_LEN) × (length sig.s < MAX_ECDSA_INT_LEN)
+
+abbrev pub encode_ecdsa : EcdsaSig → List ℕ
+encode_ecdsa sig =
+    encode_tlv TAG_SEQUENCE (encode_tlv TAG_INTEGER sig.r ++ encode_tlv TAG_INTEGER sig.s)
+
+abbrev pub make_ecdsa : List ℕ → List ℕ → Option EcdsaSig
+make_ecdsa r s =
+    if is_canonical_pos_int r && is_canonical_pos_int s
+       && (length r <? MAX_ECDSA_INT_LEN) && (length s <? MAX_ECDSA_INT_LEN) then
+      some (record { r = r; s = s })
+    else none
+
+abbrev pub make_ecdsa_unsigned : List ℕ → List ℕ → Option EcdsaSig
+make_ecdsa_unsigned r_be s_be =
+    elim (normalize_pos_int r_be) [
+      | none ↦ none
+      | some r ↦
+          elim (normalize_pos_int s_be) [
+            | none ↦ none
+            | some s ↦
+                if (length r <? MAX_ECDSA_INT_LEN) && (length s <? MAX_ECDSA_INT_LEN) then
+                  some (record { r = r; s = s })
+                else none
+          ]
+    ]
+
+pub make_ecdsa_unsigned_sound : (r_be s_be : List ℕ) (sig : EcdsaSig)
+    → IsBytes r_be → IsBytes s_be → make_ecdsa_unsigned r_be s_be ≡ some sig
+    → ValidEcdsaSig sig × (be_nat sig.r ≡ be_nat r_be) × (be_nat sig.s ≡ be_nat s_be)
+make_ecdsa_unsigned_sound r_be s_be sig hr hs h =
+    let pr = option_bind_some (normalize_pos_int r_be) _ sig h in
+    let ps = option_bind_some (normalize_pos_int s_be) _ sig pr.2 in
+    let vr = normalize_pos_int_valid r_be pr.0 hr pr.1 in
+    let vs = normalize_pos_int_valid s_be ps.0 hs ps.1 in
+    let hl = if_some ((length pr.0 <? MAX_ECDSA_INT_LEN) && (length ps.0 <? MAX_ECDSA_INT_LEN)) _ sig ps.2 in
+    let sigeq : record { r = pr.0; s = ps.0 } ≡ sig = grind_qf only (hl.1) in
+    rw (sym sigeq) ((vr.0, vs.0, grind only (hl.0), grind only (hl.0)), vr.1, vs.1)
+
+abbrev pub parse_pos_int_tlv : Parser (List ℕ)
+parse_pos_int_tlv = parse_tagged_tlv TAG_INTEGER parse_pos_int_content
+
+abbrev pub parse_ecdsa_pair : Parser EcdsaSig
+parse_ecdsa_pair bs =
+    and_then {X = EcdsaSig × List ℕ} (parse_pos_int_tlv bs) λ r after_r.
+      and_then {X = EcdsaSig × List ℕ} (parse_pos_int_tlv after_r) λ s after_s.
+        if (length r <? MAX_ECDSA_INT_LEN) && (length s <? MAX_ECDSA_INT_LEN) then
+          some (record { r = r; s = s }, after_s)
+        else none
+
+abbrev pub parse_ecdsa_body : List ℕ → Option EcdsaSig
+parse_ecdsa_body = all_of {A = EcdsaSig} parse_ecdsa_pair
+
+abbrev pub parse_ecdsa_outer : Parser EcdsaSig
+parse_ecdsa_outer = parse_tagged_tlv TAG_SEQUENCE parse_ecdsa_body
+
+abbrev pub decode_ecdsa : List ℕ → Option EcdsaSig
+decode_ecdsa = all_of {A = EcdsaSig} parse_ecdsa_outer
+
+-- ---- Lemmas & Non-Malleability Theorems
+
+pub ecdsa_body_len_ok : (r s : List ℕ)
+    → length r < MAX_ECDSA_INT_LEN → length s < MAX_ECDSA_INT_LEN
+    → length (encode_tlv TAG_INTEGER r ++ encode_tlv TAG_INTEGER s) < MAX_DER_LEN
+ecdsa_body_len_ok r s hr hs =
+    let lr : length (encode_length (length r)) < 6 = grind in
+    let ls : length (encode_length (length s)) < 6 = grind in
+    omega (length-append (encode_tlv TAG_INTEGER r) (encode_tlv TAG_INTEGER s),
+           length-append (encode_length (length r)) r, length-append (encode_length (length s)) s,
+           lr, ls, hr, hs)
+
+pub ecdsa_roundtrip : (sig : EcdsaSig) → ValidEcdsaSig sig → decode_ecdsa (encode_ecdsa sig) ≡ some sig
+ecdsa_roundtrip sig hsig =
+    let body = encode_tlv TAG_INTEGER sig.r ++ encode_tlv TAG_INTEGER sig.s in
+    let rt_r = tagged_tlv_roundtrip TAG_INTEGER parse_pos_int_content sig.r (encode_tlv TAG_INTEGER sig.s) sig.r
+      refl (omega hsig.2) (pos_int_roundtrip sig.r hsig.0) in
+    let rt_s : parse_pos_int_tlv (encode_tlv TAG_INTEGER sig.s) ≡ some (sig.s, []) =
+      subst (λ xs. parse_pos_int_tlv xs ≡ some (sig.s, [])) (append-nil (encode_tlv TAG_INTEGER sig.s))
+        (tagged_tlv_roundtrip TAG_INTEGER parse_pos_int_content sig.s [] sig.s
+          refl (omega hsig.3) (pos_int_roundtrip sig.s hsig.1)) in
+    let lg : ((length sig.r <? MAX_ECDSA_INT_LEN) && (length sig.s <? MAX_ECDSA_INT_LEN)) ≡ true =
+      grind (hsig.2, hsig.3) in
+    let body_rt = all_of_roundtrip {A = EcdsaSig} parse_ecdsa_pair body sig (rw (rt_r, rt_s, lg) refl) in
+    let outer_rt : parse_ecdsa_outer (encode_ecdsa sig) ≡ some (sig, []) =
+      subst (λ xs. parse_ecdsa_outer xs ≡ some (sig, [])) (append-nil (encode_ecdsa sig))
+        (tagged_tlv_roundtrip TAG_SEQUENCE parse_ecdsa_body body [] sig
+          refl (ecdsa_body_len_ok sig.r sig.s hsig.2 hsig.3) body_rt) in
+    all_of_roundtrip {A = EcdsaSig} parse_ecdsa_outer (encode_ecdsa sig) sig outer_rt
+
+pub ecdsa_canonical : (bs : List ℕ) (sig : EcdsaSig) → IsBytes bs → decode_ecdsa bs ≡ some sig
+    → ValidEcdsaSig sig × (encode_ecdsa sig ≡ bs)
+ecdsa_canonical bs sig hbs h =
+    let out = tagged_tlv_canonical TAG_SEQUENCE parse_ecdsa_body bs sig [] hbs
+      (all_of_consumed {A = EcdsaSig} parse_ecdsa_outer bs sig h) in
+    let pr = and_then_some (parse_pos_int_tlv out.0) _ (sig, [])
+      (all_of_consumed {A = EcdsaSig} parse_ecdsa_pair out.0 sig out.3) in
+    let cr = tagged_tlv_canonical TAG_INTEGER parse_pos_int_content out.0 pr.0 pr.1 out.1 pr.2 in
+    let vr = pos_int_canonical cr.0 pr.0 cr.1 cr.3 in
+    let ps = and_then_some (parse_pos_int_tlv pr.1) _ (sig, []) pr.3 in
+    let cs = tagged_tlv_canonical TAG_INTEGER parse_pos_int_content pr.1 ps.0 ps.1 cr.5 ps.2 in
+    let vs = pos_int_canonical cs.0 ps.0 cs.1 cs.3 in
+    let hl = if_some ((length pr.0 <? MAX_ECDSA_INT_LEN) && (length ps.0 <? MAX_ECDSA_INT_LEN)) _ (sig, []) ps.3 in
+    let sgeq : record { r = pr.0; s = ps.0 } ≡ sig = grind_qf only (hl.1) in
+    let aseq : ps.1 ≡ [] = grind_qf only (hl.1) in
+    let bs_eq : bs ≡ encode_tlv TAG_SEQUENCE (encode_tlv TAG_INTEGER pr.0 ++ encode_tlv TAG_INTEGER ps.0) =
+      out.4 ∙ append-nil _
+      ∙ ap (encode_tlv TAG_SEQUENCE) (
+          cr.4 ∙ ap (λ x. encode_tlv TAG_INTEGER x ++ pr.1) vr.1
+               ∙ ap (λ tl. encode_tlv TAG_INTEGER pr.0 ++ tl)
+                   (cs.4 ∙ ap (λ x. encode_tlv TAG_INTEGER x ++ ps.1) vs.1
+                         ∙ ap (λ tl. encode_tlv TAG_INTEGER ps.0 ++ tl) aseq ∙ append-nil _)) in
+    rw (sym sgeq) ((vr.0, vs.0, grind only (hl.0), grind only (hl.0)), sym bs_eq)
+
+pub ecdsa_non_malleable : (bs1 bs2 : List ℕ) (sig : EcdsaSig)
+    → IsBytes bs1 → IsBytes bs2 → decode_ecdsa bs1 ≡ some sig → decode_ecdsa bs2 ≡ some sig → bs1 ≡ bs2
+ecdsa_non_malleable bs1 bs2 sig h1 h2 d1 d2 =
+    sym (ecdsa_canonical bs1 sig h1 d1).1 ∙ (ecdsa_canonical bs2 sig h2 d2).1
+
+pub ecdsa_components_positive : (bs : List ℕ) (sig : EcdsaSig)
+    → IsBytes bs → decode_ecdsa bs ≡ some sig → (0 < be_nat sig.r) × (0 < be_nat sig.s)
+ecdsa_components_positive bs sig hbs h =
+    let c = ecdsa_canonical bs sig hbs h in
+    (pos_int_positive sig.r c.0.0, pos_int_positive sig.s c.0.1)
+
+pub ecdsa_semantic_non_malleable : (bs1 bs2 : List ℕ) (sig1 sig2 : EcdsaSig)
+    → IsBytes bs1 → IsBytes bs2 → decode_ecdsa bs1 ≡ some sig1 → decode_ecdsa bs2 ≡ some sig2
+    → be_nat sig1.r ≡ be_nat sig2.r → be_nat sig1.s ≡ be_nat sig2.s → bs1 ≡ bs2
+ecdsa_semantic_non_malleable bs1 bs2 sig1 sig2 h1 h2 d1 d2 req seq_ =
+    let c1 = ecdsa_canonical bs1 sig1 h1 d1 in
+    let c2 = ecdsa_canonical bs2 sig2 h2 d2 in
+    let sig_eq : sig1 ≡ sig2 =
+      rw (pos_int_semantic_injective sig1.r sig2.r c1.0.0 c2.0.0 req,
+          pos_int_semantic_injective sig1.s sig2.s c1.0.1 c2.0.1 seq_) refl in
+    ecdsa_non_malleable bs1 bs2 sig2 h1 h2 (rw sig_eq at d1) d2

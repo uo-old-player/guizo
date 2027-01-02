@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project: see guizo/registry/policy/signed-for-natural.toml.
 
 # Checks that an error advises only what applies, and that following its advice works.
 source "$(dirname "$0")/steps.sh"
@@ -98,3 +99,20 @@ told "$down" 'needs a size'
 sed -n '/define it in.*like this:/,/ = /s/^      //p' "$work/errors" | sed 's/= \.\./= n/' > "$work/Invariants.antt"
 proofs+=(--antt "Invariants.antt=$work/Invariants.antt")
 proved "$down"
+
+# ---- A signed integer among natural numbers
+
+proofs=()
+told 'fn f(a: i32) -> i32 requires { a < 5 } { a }' 'this is a signed integer' 'x <ℤ pos 5' '0..8u32'
+but_not 'expected type'
+told 'fn f(a: i32) -> i32 requires { a <ℤ 5 } { a }' 'write `pos 5` for 5'
+but_not 'gives numerals no meaning'
+proved 'fn f(a: i32) -> i32 requires { a <ℤ pos 5 } { a }'
+
+# An untyped range counts in `i32`, and only its invariant shows that.
+printf '%s\n' 'from RattleGenerated.Prelude use ThisTarget' 'mod invariants ⦃this_target : ThisTarget⦄ where' \
+  'from Rattle.app.crate.given use f-given' 'from RattleGenerated.Prelude use ◌≤◌' \
+  'abbrev pub f {𝓁} : f-given {𝓁, _}' 'f = record { loop-i = λ now. now.i ≤ 8 }' > "$work/Invariants.antt"
+proofs=(--antt "Lib.antt=$work/Lib.antt" --antt "Invariants.antt=$work/Invariants.antt")
+told 'fn f() { for i in 0..8 {} }' 'this is a signed integer' 'for i in 0..8u32'
+proved 'fn f() { for i in 0..8u32 {} }'

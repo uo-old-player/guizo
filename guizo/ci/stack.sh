@@ -13,14 +13,16 @@
 # with both. Nothing is proved: every build here is --unproved.
 #
 # LIST has one crate on each line, FOLDER:NAME:DEPENDENCY,DEPENDENCY, after the crates that it uses. The script
-# fails when a crate does not build, or a test does not pass, with either compiler.
+# fails when a crate does not build, or a test does not pass, with either compiler. A line with a fourth part
+# names a crate that another script tests: it is built here, and not tested.
 #
 # With STACK_MEASURE=1 a failure is written down, and the script ends well. That is for a first look at crates
 # that are not in the repository.
 #
 # Usage: stack.sh TOOLCHAIN CRATES_FOLDER LIST NEW_OUTPUT_FOLDER
 # rustc is the one that the path has. STACK_JOBS is how many crates are tested side by side, and
-# STACK_TEST_TIMEOUT the seconds that one test may take.
+# STACK_TEST_TIMEOUT the seconds that one test may take. With STACK_PANIC=unwind a panic can be caught, which needs a
+# compiler and a library of that kind.
 set -uo pipefail
 export LC_ALL=C
 
@@ -33,6 +35,7 @@ list=$(realpath -e "${3:?$usage}") || exit 2
 mkdir -p "$4/log" || exit 2
 out=$(realpath "$4")
 jobs_limit=${STACK_JOBS:-4}
+panics=(${STACK_PANIC:+--panic "$STACK_PANIC"})
 
 compiler=$home/bin/rattle
 layout() { sed -n "s/^$1=//p" "$home/toolchain/steps/layout"; }
@@ -47,13 +50,16 @@ run_tests=$here/../../rattle/bazel/run_tests.sh
 
 # What is built stays out of the output folder, which is kept.
 work=$(mktemp -d)
+trap 'rm -rf "${work:?}"' EXIT
 mkdir -p "$work"/{lib,tests,programs,rust,harness}
 cp "$harness/plain.rt" "$harness/protocol.rt" "$work/harness/"
 
 names=()
+tested_here=()
 declare -A folder_of deps_of
-while IFS=: read -r folder name deps; do
+while IFS=: read -r folder name deps elsewhere; do
   names+=("$name")
+  [ -n "$elsewhere" ] || tested_here+=("$name")
   folder_of[$name]=$folder
   deps_of[$name]=${deps//,/ }
 done < <(grep -E '^[a-z0-9-]+:[a-z0-9_]+:' "$list")
@@ -92,7 +98,7 @@ interfaces() {
 compile() {
   local stem=$1 root=$2 name=$3 under=$4 one exports=()
   shift 4
-  local common=(--library-crates "$libraries" --crate-name "$name" "$@")
+  local common=(--library-crates "$libraries" --crate-name "$name" ${panics[@]+"${panics[@]}"} "$@")
   for one in ${libraries//,/ }; do exports+=("$std/$one/$one.rtg"); done
   for one in $under; do exports+=("$(place "$one").rtg"); done
   "$compiler" interface "${common[@]}" --output "$stem.rti" --codegen-output "$stem.rtc" "${words[@]}" "$root" &&
@@ -104,8 +110,18 @@ compile() {
 link() {
   local stem=$1 name=$2 one objects=()
   for one in ${libraries//,/ }; do objects+=("$std/$one/$one.rts"); done
-  for one in $3; do objects+=("$(place "$one").rto"); done
-  "$compiler" link --unproved --library-crates "$libraries" --crate-name "$name" --output "$stem" "${objects[@]}" "$stem.rto"
+  local image=()
+  for one in $3; do
+    objects+=("$(place "$one").rto")
+    # A crate that calls C has a file `link-c` in its folder. Its program is joined to an image that the C
+    # compiler of the system links, with the C library.
+    [ ! -f "$crates/${folder_of[$one]}/link-c" ] || image=(--image "$stem.image")
+  done
+  if [ ${#image[@]} -gt 0 ]; then
+    "$compiler" imports --library-crates "$libraries" --crate-name "$name" --output "$stem.imports.o" "${objects[@]}" "$stem.rto" &&
+      cc "$stem.imports.o" -o "$stem.image" || return
+  fi
+  "$compiler" link ${image[@]+"${image[@]}"} --unproved ${panics[@]+"${panics[@]}"} --library-crates "$libraries" --crate-name "$name" --output "$stem" "${objects[@]}" "$stem.rto"
 }
 
 first_error() { grep -m1 '^error' "$1" | tr '\t|' ' /' | cut -c1-240; }
@@ -158,7 +174,7 @@ test_guizo() {
     echo refused > "$log.tests"
     return
   fi
-  if ! "$compiler" test-list --library-crates "$libraries" --crate-name "$name" --tests --output "$log.list" \
+  if ! "$compiler" test-list ${panics[@]+"${panics[@]}"} --library-crates "$libraries" --crate-name "$name" --tests --output "$log.list" \
     "${words[@]}" "$root" > "$log.list.log" 2>&1; then
     if grep -qxF "error: \`$name\` has no tests" "$log.list.log"; then
       echo none > "$log.tests"
@@ -174,12 +190,15 @@ test_guizo() {
     echo "not linked" > "$log.tests"
     return
   fi
-  # What a test prints must not stand among the results.
+  # What a test prints must not stand among the results. The second word is the file that plain.rt creates once
+  # its test returns. run_tests.sh takes a status of 50 without it from the second program it is given, so that
+  # one is another, which has no test: a test that calls exit(50) fails.
   mkdir -p "$out/log/$name.printed"
   # shellcheck disable=SC2016 # The dollar is for that script.
-  printf '#!/bin/sh\nexec "%s" "$1" > "%s/$1"\n' "$program" "$out/log/$name.printed" > "$program.sh"
-  chmod +x "$program.sh"
-  (cd "$crates" && "$run_tests" "$program.sh" "$program.sh" "$log.list" "${STACK_TEST_TIMEOUT:-60}") > "$log.run" 2> "$log.errors" || true
+  printf '#!/bin/sh\nexec "%s" "$@" > "%s/$1"\n' "$program" "$out/log/$name.printed" > "$program.sh"
+  printf '#!/bin/sh\nexit 52\n' > "$program.none.sh"
+  chmod +x "$program.sh" "$program.none.sh"
+  (cd "$crates" && "$run_tests" "$program.sh" "$program.none.sh" "$log.list" "${STACK_TEST_TIMEOUT:-60}") > "$log.run" 2> "$log.errors" || true
   sed -E '/^[0-9]+ passed, [0-9]+ failed$/d; s/^(ok|FAILED|ignored) +/\1 /' "$log.run" | sort > "$log.results"
   if [ "$(grep -c . "$log.list")" = "$(grep -cE '^(ok|FAILED|ignored) ' "$log.results")" ]; then
     echo ran > "$log.tests"
@@ -215,7 +234,7 @@ test_rust() {
 echo "== libraries"
 for name in "${names[@]}"; do build_library "$name"; done
 echo "== tests"
-for name in "${names[@]}"; do
+for name in "${tested_here[@]}"; do
   { test_guizo "$name"; test_rust "$name"; echo "  $name"; } &
   while [ "$(jobs -rp | wc -l)" -ge "$jobs_limit" ]; do wait -n; done
 done
@@ -232,8 +251,15 @@ problem() {
 : > "$out/differences.txt"
 count() { grep -c "^$2 " "$out/log/$1.results" 2> /dev/null || true; }
 
-printf 'crate\tcompiler\tlibrary\ttests\tpassed\tfailed\tignored\tfirst error\n' > "$out/results.tsv"
 for name in "${names[@]}"; do
+  case " ${tested_here[*]} " in *" $name "*) continue ;; esac
+  for kind in guizo rust; do
+    [ "$(state "$name.$kind")" = built ] ||
+      problem "$name with $kind, which another script tests: library $(state "$name.$kind"): $(first_error "$out/log/$name.$kind.log")"
+  done
+done
+printf 'crate\tcompiler\tlibrary\ttests\tpassed\tfailed\tignored\tfirst error\n' > "$out/results.tsv"
+for name in "${tested_here[@]}"; do
   for kind in guizo rust; do
     log=$out/log/$name.$kind
     tests=$(cat "$log.tests")
@@ -274,7 +300,7 @@ cell() {
   echo
   echo "| Crate | Guizo | rustc | First error of Guizo |"
   echo "|---|---|---|---|"
-  for name in "${names[@]}"; do
+  for name in "${tested_here[@]}"; do
     folder=${folder_of[$name]}
     echo "| $folder | $(cell "$folder" guizo) | $(cell "$folder" rust) | $(awk -F '\t' -v crate="$folder" '$1 == crate && $2 == "guizo" { print $8 }' "$out/results.tsv") |"
   done

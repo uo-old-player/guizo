@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Modified by the Guizo project: correction function-any of guizo/registry/corrections.toml.
+-- Modified by the Guizo project: corrections function-any and inferred-pointers of
+-- guizo/registry/corrections.toml.
 
 from RattleGenerated.Prelude use ThisTarget
 mod FunctionValues {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -12,6 +13,15 @@ from Rattle.types.specs.Table use Has
 from RattleLemmas.Quantifiers use All
 from native.List use length
 from std.Path use ◌≡◌
+
+abbrev pub checker-calls-function_values-impl-Checker-at_some_lifetimes :
+    goal.checker-calls-function_values-impl-Checker-at_some_lifetimes-given {0}
+checker-calls-function_values-impl-Checker-at_some_lifetimes = record {
+  loop-child = λ now. loops.Counted now.child-iterator-initial now.child-iterator λ child-index.
+      Grows now.self-initial.old.cx now.self.old.cx
+      × HasTys now.self.old.cx now.opened
+      × (length now.opened ≡ child-index);
+}
 
 abbrev pub checker-calls-function_values-impl-Checker-as_earlier_forwarder :
     goal.checker-calls-function_values-impl-Checker-as_earlier_forwarder-given {0}
@@ -37,11 +47,17 @@ checker-calls-function_values-impl-Checker-constructor_as_closure = record {
         λ position-at.
           Grows now.self-initial.old.cx now.self.old.cx
           × HasTys now.self.old.cx now.types
-          × (length now.indices ≡ length now.types);
+          × HasTys now.self.old.cx now.declared
+          × (length now.indices ≡ length now.types)
+          × (length now.declared ≡ length now.types);
   loop-position-2 = λ now.
       loops.Ranged now.position-initial
         (λ at. now.position-initial ≤ now.position-end → at ≤ now.position-end) now.position
-        λ position-2-at. All (HasField now.self.old.cx) now.fields;
+        λ position-2-at.
+          Grows now.self-initial.old.cx now.self.old.cx
+          × HasTys now.self.old.cx now.declared
+          × All (HasExpr now.self.old.cx) now.values
+          × All (HasField now.self.old.cx) now.fields;
 }
 
 abbrev pub checker-calls-function_values-impl-Checker-is_fixed_by :

@@ -1,0 +1,5 @@
+from RattleGenerated.Prelude use Bool, leb, ℕ
+
+-- MQTT Remaining Length 4-byte variable integer maximum invariant: len <= 268435455.
+abbrev pub valid_mqtt_remaining_len : ℕ → Bool
+valid_mqtt_remaining_len len = leb len 268435455

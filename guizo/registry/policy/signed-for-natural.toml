@@ -1,0 +1,10 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/proving/prover/src/contracts/unkept.rt",
+  "rattle/tests/prover/advice.sh",
+]
+kind = "modified"
+reason = "By Jimmy Chung, in a fork of Rattle, commit 0b720edb78f0366106a27863dd25a01325963d91 of this history: a clause that takes a signed integer for a natural number gets a message that says so."

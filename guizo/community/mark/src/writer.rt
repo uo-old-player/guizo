@@ -1,0 +1,500 @@
+//! The writer, which is the only code that adds bytes to the HTML.
+//!
+//! A `Page` holds the page so far, and its invariant is `specs.Safe`: those bytes are fixed strings from a
+//! list, escaped text, and tags whose attributes come from a list and have escaped values. A `Tag` is such a
+//! tag while it is written, and its invariant is `specs.Tag`. A `Writer` is the only way to a `Page` from
+//! outside. So whatever the parser and the renderer do, they can only choose pieces, and `specs/Lib.antt` says
+//! what each piece is.
+
+#![dialect(Rust)]
+
+/// The strings that are written as they are.
+#[derive(Clone, Copy)]
+pub enum Fixed {
+    /// `<p>`
+    Paragraph,
+    /// `</p>\n`
+    ParagraphEnd,
+    /// `<h1>`
+    H1,
+    /// `<h2>`
+    H2,
+    /// `<h3>`
+    H3,
+    /// `<h4>`
+    H4,
+    /// `<h5>`
+    H5,
+    /// `<h6>`
+    H6,
+    /// `</h1>\n`
+    H1End,
+    /// `</h2>\n`
+    H2End,
+    /// `</h3>\n`
+    H3End,
+    /// `</h4>\n`
+    H4End,
+    /// `</h5>\n`
+    H5End,
+    /// `</h6>\n`
+    H6End,
+    /// `<blockquote>\n`
+    Quote,
+    /// `</blockquote>\n`
+    QuoteEnd,
+    /// `<ol>\n`
+    Ordered,
+    /// `</ol>\n`
+    OrderedEnd,
+    /// `<ul>\n`
+    Bullets,
+    /// `</ul>\n`
+    BulletsEnd,
+    /// `<li>`
+    Item,
+    /// `</li>\n`
+    ItemEnd,
+    /// `\n`
+    Newline,
+    /// `<pre>`
+    Pre,
+    /// `</pre>\n`
+    PreEnd,
+    /// `<pre><code>`
+    PreCode,
+    /// `</code></pre>\n`
+    PreCodeEnd,
+    /// `<hr>\n`
+    Rule,
+    /// `<table>\n`
+    Table,
+    /// `</table>\n`
+    TableEnd,
+    /// `<thead>\n<tr>\n`
+    Head,
+    /// `</tr>\n</thead>\n`
+    HeadEnd,
+    /// `<tbody>\n`
+    Body,
+    /// `</tbody>\n`
+    BodyEnd,
+    /// `<tr>\n`
+    Row,
+    /// `</tr>\n`
+    RowEnd,
+    /// `<th>`
+    HeadCell,
+    /// `</th>\n`
+    HeadCellEnd,
+    /// `<td>`
+    Cell,
+    /// `</td>\n`
+    CellEnd,
+    /// `<br>\n`
+    Break,
+    /// `<code>`
+    Code,
+    /// `</code>`
+    CodeEnd,
+    /// `<strong>`
+    Strong,
+    /// `</strong>`
+    StrongEnd,
+    /// `<em>`
+    Em,
+    /// `</em>`
+    EmEnd,
+    /// `<del>`
+    Del,
+    /// `</del>`
+    DelEnd,
+    /// `</a>`
+    LinkEnd,
+    /// `<input checked="" disabled="" type="checkbox"> `
+    Checked,
+    /// `<input disabled="" type="checkbox"> `
+    Unchecked,
+}
+
+fn fixed_text(piece: Fixed) -> &'static [u8]
+    ensures { result.now ≡ specs.fixed_bytes piece }
+{
+    match piece {
+        Fixed::Paragraph => b"<p>",
+        Fixed::ParagraphEnd => b"</p>\n",
+        Fixed::H1 => b"<h1>",
+        Fixed::H2 => b"<h2>",
+        Fixed::H3 => b"<h3>",
+        Fixed::H4 => b"<h4>",
+        Fixed::H5 => b"<h5>",
+        Fixed::H6 => b"<h6>",
+        Fixed::H1End => b"</h1>\n",
+        Fixed::H2End => b"</h2>\n",
+        Fixed::H3End => b"</h3>\n",
+        Fixed::H4End => b"</h4>\n",
+        Fixed::H5End => b"</h5>\n",
+        Fixed::H6End => b"</h6>\n",
+        Fixed::Quote => b"<blockquote>\n",
+        Fixed::QuoteEnd => b"</blockquote>\n",
+        Fixed::Ordered => b"<ol>\n",
+        Fixed::OrderedEnd => b"</ol>\n",
+        Fixed::Bullets => b"<ul>\n",
+        Fixed::BulletsEnd => b"</ul>\n",
+        Fixed::Item => b"<li>",
+        Fixed::ItemEnd => b"</li>\n",
+        Fixed::Newline => b"\n",
+        Fixed::Pre => b"<pre>",
+        Fixed::PreEnd => b"</pre>\n",
+        Fixed::PreCode => b"<pre><code>",
+        Fixed::PreCodeEnd => b"</code></pre>\n",
+        Fixed::Rule => b"<hr>\n",
+        Fixed::Table => b"<table>\n",
+        Fixed::TableEnd => b"</table>\n",
+        Fixed::Head => b"<thead>\n<tr>\n",
+        Fixed::HeadEnd => b"</tr>\n</thead>\n",
+        Fixed::Body => b"<tbody>\n",
+        Fixed::BodyEnd => b"</tbody>\n",
+        Fixed::Row => b"<tr>\n",
+        Fixed::RowEnd => b"</tr>\n",
+        Fixed::HeadCell => b"<th>",
+        Fixed::HeadCellEnd => b"</th>\n",
+        Fixed::Cell => b"<td>",
+        Fixed::CellEnd => b"</td>\n",
+        Fixed::Break => b"<br>\n",
+        Fixed::Code => b"<code>",
+        Fixed::CodeEnd => b"</code>",
+        Fixed::Strong => b"<strong>",
+        Fixed::StrongEnd => b"</strong>",
+        Fixed::Em => b"<em>",
+        Fixed::EmEnd => b"</em>",
+        Fixed::Del => b"<del>",
+        Fixed::DelEnd => b"</del>",
+        Fixed::LinkEnd => b"</a>",
+        Fixed::Checked => b"<input checked=\"\" disabled=\"\" type=\"checkbox\"> ",
+        Fixed::Unchecked => b"<input disabled=\"\" type=\"checkbox\"> ",
+    }
+}
+
+/// The opening tag of a heading, or its closing tag. A level outside 1 to 6 is taken as the nearest.
+pub fn heading(level: u8, open: bool) -> Fixed {
+    match level {
+        0 | 1 => if open { Fixed::H1 } else { Fixed::H1End },
+        2 => if open { Fixed::H2 } else { Fixed::H2End },
+        3 => if open { Fixed::H3 } else { Fixed::H3End },
+        4 => if open { Fixed::H4 } else { Fixed::H4End },
+        5 => if open { Fixed::H5 } else { Fixed::H5End },
+        _ => if open { Fixed::H6 } else { Fixed::H6End },
+    }
+}
+
+/// Appends `text` with the characters escaped that mean something in HTML. A NUL becomes U+FFFD.
+pub fn escape_into(out: &mut Vec<u8>, text: &[u8])
+    ensures { out.new ≡ out.old ++ specs.escaped text.now }
+{
+    for &c in text {
+        match c {
+            b'&' => out.extend_from_slice(b"&amp;"),
+            b'<' => out.extend_from_slice(b"&lt;"),
+            b'>' => out.extend_from_slice(b"&gt;"),
+            b'"' => out.extend_from_slice(b"&#34;"),
+            b'\'' => out.extend_from_slice(b"&#39;"),
+            0 => out.extend_from_slice("\u{fffd}".as_bytes()),
+            _ => out.push(c),
+        }
+    }
+}
+
+/// Whether `text` has a carriage return.
+fn has_cr(text: &[u8]) -> bool {
+    for &c in text {
+        if c == b'\r' {
+            return true;
+        }
+    }
+    false
+}
+
+/// `text` with each line ending written as a line feed, as an HTML tokenizer reads it: a carriage return becomes
+/// one, and a line feed right after a carriage return is left out. `after_cr` says whether the byte before
+/// `text` was a carriage return, and the second result says whether its last byte is one.
+fn unix_lines(after_cr: bool, text: &[u8]) -> (Vec<u8>, bool) {
+    let mut out: Vec<u8> = Vec::new();
+    let mut after_cr = after_cr;
+    for &c in text {
+        if c == b'\r' {
+            out.push(b'\n');
+            after_cr = true;
+        } else {
+            if !(after_cr && c == b'\n') {
+                out.push(c);
+            }
+            after_cr = false;
+        }
+    }
+    (out, after_cr)
+}
+
+/// ` name="value"`, with the value escaped.
+fn attribute(name: &[u8], value: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.attribute name.now value.now }
+{
+    let mut out: Vec<u8> = Vec::new();
+    out.push(b' ');
+    out.extend_from_slice(name);
+    out.extend_from_slice(b"=\"");
+    escape_into(&mut out, value);
+    out.push(b'"');
+    out
+}
+
+/// Whether `text` has no white space and no control character.
+fn visible(text: &[u8]) -> bool
+    ensures { result ≡ specs.visible text.now }
+{
+    for &c in text {
+        if c <= b' ' || c == 0x7f {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether `text` starts with `prefix`.
+fn starts(text: &[u8], prefix: &[u8]) -> bool
+    ensures { result ≡ specs.starts prefix.now text.now }
+{
+    let mut need = prefix;
+    let mut left = text;
+    while let [p, more @ ..] = need {
+        match left {
+            [c, rest @ ..] => {
+                if *c != *p {
+                    return false;
+                }
+                left = rest;
+            }
+            [] => return false,
+        }
+        need = more;
+    }
+    true
+}
+
+/// Whether `url` has no `:` before its first `/`, `?` or `#`, so that it names no scheme.
+fn relative(url: &[u8]) -> bool
+    ensures { result ≡ specs.relative url.now }
+{
+    for &c in url {
+        if c == b':' {
+            return false;
+        }
+        if c == b'/' || c == b'?' || c == b'#' {
+            return true;
+        }
+    }
+    true
+}
+
+/// Whether a browser reads `url` as relative, or with the scheme `http`, `https` or `mailto`.
+pub fn safe_url(url: &[u8]) -> bool
+    ensures { result ≡ specs.safe_url url.now }
+{
+    if !visible(url) {
+        return false;
+    }
+    starts(url, b"http:") || starts(url, b"https:") || starts(url, b"mailto:") || relative(url)
+}
+
+/// The elements that take attributes.
+#[derive(Clone, Copy)]
+pub enum Element {
+    /// `<a`
+    Link,
+    /// `<img`
+    Image,
+    /// `<code`
+    Code,
+}
+
+fn element_text(element: Element) -> &'static [u8]
+    ensures { result.now ≡ specs.element_bytes element }
+{
+    match element {
+        Element::Link => b"<a",
+        Element::Image => b"<img",
+        Element::Code => b"<code",
+    }
+}
+
+/// The attributes whose value is text.
+#[derive(Clone, Copy)]
+pub enum Plain {
+    Title,
+    Alt,
+    Class,
+}
+
+fn plain_text(name: Plain) -> &'static [u8]
+    ensures { result.now ≡ specs.plain_bytes name }
+{
+    match name {
+        Plain::Title => b"title",
+        Plain::Alt => b"alt",
+        Plain::Class => b"class",
+    }
+}
+
+/// The attributes whose value is a URL.
+#[derive(Clone, Copy)]
+pub enum Address {
+    Href,
+    Src,
+}
+
+fn address_text(name: Address) -> &'static [u8]
+    ensures { result.now ≡ specs.address_bytes name }
+{
+    match name {
+        Address::Href => b"href",
+        Address::Src => b"src",
+    }
+}
+
+/// An opening tag that is being written, without its `>`.
+pub struct Tag {
+    bytes: Vec<u8>,
+    ghost shape: { specs.Tag bytes },
+}
+
+impl Tag {
+    pub fn new(element: Element) -> Tag {
+        let mut bytes: Vec<u8> = Vec::new();
+        bytes.extend_from_slice(element_text(element));
+        Tag { bytes }
+    }
+
+    /// Adds an attribute whose value is text.
+    fn put(&mut self, name: Plain, value: &[u8]) {
+        let piece = attribute(plain_text(name), value);
+        self.bytes.extend_from_slice(&piece);
+    }
+
+    /// Adds an attribute whose value is text, with its line endings as line feeds.
+    pub fn plain(&mut self, name: Plain, value: &[u8]) {
+        if has_cr(value) {
+            let (lines, _) = unix_lines(false, value);
+            self.put(name, &lines);
+        } else {
+            self.put(name, value);
+        }
+    }
+
+    /// Adds an attribute whose value is a URL, if `safe_url` holds of it. False if it doesn't.
+    pub fn address(&mut self, name: Address, url: &[u8]) -> bool {
+        if !safe_url(url) {
+            return false;
+        }
+        let piece = attribute(address_text(name), url);
+        self.bytes.extend_from_slice(&piece);
+        true
+    }
+
+    /// Adds `rel="nofollow"`.
+    pub fn nofollow(&mut self) {
+        self.bytes.extend_from_slice(b" rel=\"nofollow\"");
+    }
+}
+
+/// The page so far.
+struct Page {
+    bytes: Vec<u8>,
+    ghost safe: { specs.Safe bytes },
+}
+
+impl Page {
+    fn new() -> Page {
+        Page { bytes: Vec::new() }
+    }
+
+    fn fixed(&mut self, piece: Fixed) {
+        self.bytes.extend_from_slice(fixed_text(piece));
+    }
+
+    fn text(&mut self, text: &[u8]) {
+        escape_into(&mut self.bytes, text);
+    }
+
+    fn tag(&mut self, tag: Tag) {
+        let Tag { bytes } = tag;
+        let mut piece = bytes;
+        piece.push(b'>');
+        self.bytes.extend_from_slice(&piece);
+    }
+
+    fn finish(self) -> Vec<u8>
+        ensures { specs.Safe result }
+    {
+        let Page { bytes } = self;
+        bytes
+    }
+}
+
+/// Writes a page piece by piece, with each line ending as a line feed, whatever the source has.
+pub struct Writer {
+    page: Page,
+    /// Whether the text that was written last ended in a carriage return, which a line feed may still follow.
+    after_cr: bool,
+}
+
+impl Writer {
+    pub fn new() -> Writer {
+        Writer { page: Page::new(), after_cr: false }
+    }
+
+    /// Writes one of the fixed strings.
+    pub fn fixed(&mut self, piece: Fixed) {
+        if self.after_cr {
+            self.after_cr = false;
+            // The line feed of a line ending whose carriage return is written already.
+            if let Fixed::Newline = piece {
+                return;
+            }
+        }
+        self.page.fixed(piece);
+    }
+
+    /// Writes text, escaped.
+    pub fn text(&mut self, text: &[u8]) {
+        if !self.after_cr && !has_cr(text) {
+            self.page.text(text);
+            return;
+        }
+        let (lines, after_cr) = unix_lines(self.after_cr, text);
+        self.after_cr = after_cr;
+        self.page.text(&lines);
+    }
+
+    /// Writes `count` spaces.
+    pub fn spaces(&mut self, count: usize) {
+        let mut i = 0usize;
+        while i < count {
+            self.text(b" ");
+            i += 1;
+        }
+    }
+
+    /// Writes a tag, and ends it.
+    pub fn tag(&mut self, tag: Tag) {
+        self.after_cr = false;
+        self.page.tag(tag);
+    }
+
+    /// The page, which is all that leaves the writer.
+    pub fn finish(self) -> Vec<u8>
+        ensures { specs.Safe result }
+    {
+        let Writer { page, after_cr: _ } = self;
+        page.finish()
+    }
+}

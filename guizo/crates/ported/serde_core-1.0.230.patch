@@ -1,0 +1,432 @@
+serde_core 1.0.230, MIT OR Apache-2.0, https://github.com/serde-rs/serde
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/de/impls.rs
++++ b/src/de/impls.rs
+@@ -855,11 +855,7 @@
+     }
+ }
+ 
+-forwarded_impl! {
+-    #[cfg(any(feature = "std", feature = "alloc"))]
+-    #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+-    (), Box<CStr>, CString::into_boxed_c_str
+-}
++
+ 
+ forwarded_impl! {
+     (T), Reverse<T>, Reverse
+@@ -1796,7 +1792,7 @@
+     where
+         E: Error,
+     {
+-        Ok(v.as_ref())
++        Ok(Path::new(v))
+     }
+ 
+     fn visit_borrowed_bytes<E>(self, v: &'a [u8]) -> Result<Self::Value, E>
+@@ -1804,7 +1800,7 @@
+         E: Error,
+     {
+         str::from_utf8(v)
+-            .map(AsRef::as_ref)
++            .map(|text| Path::new(text))
+             .map_err(|_| Error::invalid_value(Unexpected::Bytes(v), &self))
+     }
+ }
+@@ -1969,25 +1965,43 @@
+     (), Box<str>, String::into_boxed_str
+ }
+ 
+-forwarded_impl! {
+-    #[cfg(all(feature = "std", any(unix, windows)))]
+-    #[cfg_attr(docsrs, doc(cfg(all(feature = "std", any(unix, windows)))))]
+-    (), Box<OsStr>, OsString::into_boxed_os_str
+-}
++
+ 
+ #[cfg(any(feature = "std", feature = "alloc"))]
+ #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+ impl<'de, 'a, T> Deserialize<'de> for Cow<'a, T>
+ where
+-    T: ?Sized + ToOwned,
+-    T::Owned: Deserialize<'de>,
++    T: Deserialize<'de> + Clone,
+ {
+     #[inline]
+     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+     where
+         D: Deserializer<'de>,
+     {
+-        T::Owned::deserialize(deserializer).map(Cow::Owned)
++        T::deserialize(deserializer).map(Cow::Owned)
++    }
++}
++
++impl<'de, 'a> Deserialize<'de> for Cow<'a, str> {
++    #[inline]
++    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
++    where
++        D: Deserializer<'de>,
++    {
++        String::deserialize(deserializer).map(Cow::Owned)
++    }
++}
++
++impl<'de, 'a, T> Deserialize<'de> for Cow<'a, [T]>
++where
++    T: Deserialize<'de> + Clone,
++{
++    #[inline]
++    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
++    where
++        D: Deserializer<'de>,
++    {
++        Vec::<T>::deserialize(deserializer).map(Cow::Owned)
+     }
+ }
+ 
+@@ -2054,7 +2068,7 @@
+             where
+                 D: Deserializer<'de>,
+             {
+-                Box::deserialize(deserializer).map(Into::into)
++                Box::<T>::deserialize(deserializer).map(Into::into)
+             }
+         }
+     };
+@@ -2086,6 +2100,15 @@
+     Arc
+ }
+ 
++#[cfg(feature = "rc")]
++forwarded_impl! { (), Rc<str>, |text: String| Rc::from(text) }
++#[cfg(feature = "rc")]
++forwarded_impl! { (T), Rc<[T]>, |list: Vec<T>| Rc::from(list) }
++#[cfg(feature = "rc")]
++forwarded_impl! { (), Arc<str>, |text: String| Arc::from(text) }
++#[cfg(feature = "rc")]
++forwarded_impl! { (T), Arc<[T]>, |list: Vec<T>| Arc::from(list) }
++
+ ////////////////////////////////////////////////////////////////////////////////
+ 
+ impl<'de, T> Deserialize<'de> for Cell<T>
+--- a/src/de/mod.rs
++++ b/src/de/mod.rs
+@@ -502,9 +502,9 @@
+     }
+ }
+ 
+-impl Display for dyn Expected + '_ {
++impl Display for &(dyn Expected + '_) {
+     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+-        Expected::fmt(self, formatter)
++        Expected::fmt(*self, formatter)
+     }
+ }
+ 
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -99,11 +99,165 @@
+ extern crate alloc;
+ 
+ #[macro_use]
+-mod crate_root;
+-#[macro_use]
+ mod macros;
+ 
+-crate_root!();
++
++        /// A facade around all the types we need from the `std`, `core`, and `alloc`
++        /// crates. This avoids elaborate import wrangling having to happen in every
++        /// module.
++        mod lib {
++            mod core {
++                #[cfg(not(feature = "std"))]
++                pub use core::*;
++                #[cfg(feature = "std")]
++                pub use std::*;
++            }
++
++            pub use self::core::{f32, f64};
++            pub use self::core::{iter, num, str};
++
++            #[cfg(any(feature = "std", feature = "alloc"))]
++            pub use self::core::{cmp, mem};
++
++            pub use self::core::cell::{Cell, RefCell};
++            pub use self::core::cmp::Reverse;
++            pub use self::core::ffi::CStr;
++            pub use self::core::fmt::{self, Debug, Display, Write as FmtWrite};
++            pub use self::core::marker::PhantomData;
++            pub use self::core::num::Wrapping;
++            pub use self::core::ops::{Bound, Range, RangeFrom, RangeInclusive, RangeTo};
++            pub use self::core::result;
++            pub use self::core::time::Duration;
++
++            #[cfg(all(feature = "alloc", not(feature = "std")))]
++            pub use alloc::borrow::{Cow, ToOwned};
++            #[cfg(feature = "std")]
++            pub use std::borrow::{Cow, ToOwned};
++
++            #[cfg(all(feature = "alloc", not(feature = "std")))]
++            pub use alloc::string::{String, ToString};
++            #[cfg(feature = "std")]
++            pub use std::string::{String, ToString};
++
++            #[cfg(all(feature = "alloc", not(feature = "std")))]
++            pub use alloc::vec::Vec;
++            #[cfg(feature = "std")]
++            pub use std::vec::Vec;
++
++            #[cfg(all(feature = "alloc", not(feature = "std")))]
++            pub use alloc::boxed::Box;
++            #[cfg(feature = "std")]
++            pub use std::boxed::Box;
++
++            #[cfg(all(feature = "rc", feature = "alloc", not(feature = "std")))]
++            pub use alloc::rc::{Rc, Weak as RcWeak};
++            #[cfg(all(feature = "rc", feature = "std"))]
++            pub use std::rc::{Rc, Weak as RcWeak};
++
++            #[cfg(all(feature = "rc", feature = "alloc", not(feature = "std")))]
++            pub use alloc::sync::{Arc, Weak as ArcWeak};
++            #[cfg(all(feature = "rc", feature = "std"))]
++            pub use std::sync::{Arc, Weak as ArcWeak};
++
++            #[cfg(all(feature = "alloc", not(feature = "std")))]
++            pub use alloc::collections::{BTreeMap, BTreeSet, BinaryHeap, LinkedList, VecDeque};
++            #[cfg(feature = "std")]
++            pub use std::collections::{BTreeMap, BTreeSet, BinaryHeap, LinkedList, VecDeque};
++
++            #[cfg(all(feature = "alloc", not(feature = "std")))]
++            pub use alloc::ffi::CString;
++            #[cfg(feature = "std")]
++            pub use std::ffi::CString;
++
++            #[cfg(all(not(no_core_net), not(feature = "std")))]
++            pub use self::core::net;
++            #[cfg(feature = "std")]
++            pub use std::net;
++
++            #[cfg(feature = "std")]
++            pub use std::error;
++
++            #[cfg(feature = "std")]
++            pub use std::collections::{HashMap, HashSet};
++            #[cfg(feature = "std")]
++            pub use std::ffi::{OsStr, OsString};
++            #[cfg(feature = "std")]
++            pub use std::hash::{BuildHasher, Hash};
++            #[cfg(feature = "std")]
++            pub use std::io::Write;
++            #[cfg(feature = "std")]
++            pub use std::path::{Path, PathBuf};
++            #[cfg(feature = "std")]
++            pub use std::sync::{Mutex, RwLock};
++            #[cfg(feature = "std")]
++            pub use std::time::{SystemTime, UNIX_EPOCH};
++
++            #[cfg(feature = "std")]
++            pub use std::sync::atomic::Ordering;
++            #[cfg(all(feature = "std", target_has_atomic = "8"))]
++            pub use std::sync::atomic::{AtomicBool, AtomicI8, AtomicU8};
++            #[cfg(all(feature = "std", target_has_atomic = "16"))]
++            pub use std::sync::atomic::{AtomicI16, AtomicU16};
++            #[cfg(all(feature = "std", target_has_atomic = "32"))]
++            pub use std::sync::atomic::{AtomicI32, AtomicU32};
++            #[cfg(all(feature = "std", target_has_atomic = "64"))]
++            pub use std::sync::atomic::{AtomicI64, AtomicU64};
++            #[cfg(all(feature = "std", target_has_atomic = "ptr"))]
++            pub use std::sync::atomic::{AtomicIsize, AtomicUsize};
++
++            #[cfg(not(no_core_num_saturating))]
++            pub use self::core::num::Saturating;
++        }
++
++        // None of this crate's error handling needs the `From::from` error conversion
++        // performed implicitly by the `?` operator or the standard library's `try!`
++        // macro. This simplified macro gives a 5.5% improvement in compile time
++        // compared to standard `try!`, and 9% improvement compared to `?`.
++        macro_rules! tri {
++            ($expr:expr) => {
++                match $expr {
++                    Ok(val) => val,
++                    Err(err) => return Err(err),
++                }
++            };
++        }
++
++        #[cfg_attr(all(docsrs, if_docsrs_then_no_serde_core), path = "core/de/mod.rs")]
++        pub mod de;
++        #[cfg_attr(all(docsrs, if_docsrs_then_no_serde_core), path = "core/ser/mod.rs")]
++        pub mod ser;
++
++        #[cfg_attr(all(docsrs, if_docsrs_then_no_serde_core), path = "core/format.rs")]
++        mod format;
++
++        #[doc(inline)]
++        pub use crate::de::{Deserialize, Deserializer};
++        #[doc(inline)]
++        pub use crate::ser::{Serialize, Serializer};
++
++        // Used by generated code. Not public API.
++        #[doc(hidden)]
++        #[cfg_attr(
++            all(docsrs, if_docsrs_then_no_serde_core),
++            path = "core/private/mod.rs"
++        )]
++        mod private;
++
++        // Used by declarative macro generated code. Not public API.
++        #[doc(hidden)]
++        pub mod __private {
++            #[doc(hidden)]
++            pub use crate::private::doc;
++            #[doc(hidden)]
++            pub use core::result::Result;
++        }
++
++        include!(concat!(env!("OUT_DIR"), "/private.rs"));
++
++        #[cfg(all(not(feature = "std"), no_core_error))]
++        #[cfg_attr(all(docsrs, if_docsrs_then_no_serde_core), path = "core/std_error.rs")]
++        mod std_error;
++    
+ 
+ #[macro_export]
+ #[doc(hidden)]
+--- a/src/ser/impls.rs
++++ b/src/ser/impls.rs
+@@ -37,7 +37,7 @@
+ 
+ ////////////////////////////////////////////////////////////////////////////////
+ 
+-impl Serialize for str {
++impl<'a> Serialize for &'a str {
+     #[inline]
+     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+     where
+@@ -71,7 +71,7 @@
+ ////////////////////////////////////////////////////////////////////////////////
+ 
+ #[cfg_attr(docsrs, doc(cfg(feature = "std")))]
+-impl Serialize for CStr {
++impl Serialize for &CStr {
+     #[inline]
+     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+     where
+@@ -171,7 +171,7 @@
+ 
+ ////////////////////////////////////////////////////////////////////////////////
+ 
+-impl<T> Serialize for [T]
++impl<'a, T> Serialize for &'a [T]
+ where
+     T: Serialize,
+ {
+@@ -180,7 +180,7 @@
+     where
+         S: Serializer,
+     {
+-        serializer.collect_seq(self)
++        serializer.collect_seq(*self)
+     }
+ }
+ 
+@@ -478,6 +478,39 @@
+     <'a, T> Serialize for &'a T where T: ?Sized + Serialize
+ }
+ 
++macro_rules! text_and_slice_impl {
++    ($(($($desc:tt)+))+) => {
++        $(
++            impl <$($desc)+ {
++                #[inline]
++                fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
++                where
++                    S: Serializer,
++                {
++                    (&**self).serialize(serializer)
++                }
++            }
++        )+
++    };
++}
++
++text_and_slice_impl! {
++    (> Serialize for Box<str>)
++    (> Serialize for Box<Path>)
++    ('a, T> Serialize for &'a mut [T] where T: Serialize)
++    (T> Serialize for Box<[T]> where T: Serialize)
++}
++
++#[cfg(feature = "rc")]
++text_and_slice_impl! {
++    (> Serialize for Rc<str>)
++    (> Serialize for Rc<Path>)
++    (T> Serialize for Rc<[T]> where T: Serialize)
++    (> Serialize for Arc<str>)
++    (> Serialize for Arc<Path>)
++    (T> Serialize for Arc<[T]> where T: Serialize)
++}
++
+ deref_impl! {
+     <'a, T> Serialize for &'a mut T where T: ?Sized + Serialize
+ }
+@@ -519,7 +552,28 @@
+ deref_impl! {
+     #[cfg(any(feature = "std", feature = "alloc"))]
+     #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+-    <'a, T> Serialize for Cow<'a, T> where T: ?Sized + Serialize + ToOwned
++    <'a, T> Serialize for Cow<'a, T> where T: Serialize + Clone
++}
++
++impl<'a> Serialize for Cow<'a, str> {
++    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
++    where
++        S: Serializer,
++    {
++        serializer.serialize_str(&**self)
++    }
++}
++
++impl<'a, T> Serialize for Cow<'a, [T]>
++where
++    T: Serialize + Clone,
++{
++    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
++    where
++        S: Serializer,
++    {
++        serializer.collect_seq(self.iter())
++    }
+ }
+ 
+ ////////////////////////////////////////////////////////////////////////////////
+@@ -904,7 +958,7 @@
+ 
+ #[cfg(feature = "std")]
+ #[cfg_attr(docsrs, doc(cfg(feature = "std")))]
+-impl Serialize for Path {
++impl Serialize for &Path {
+     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+     where
+         S: Serializer,
+@@ -929,14 +983,14 @@
+ 
+ #[cfg(all(feature = "std", any(unix, windows)))]
+ #[cfg_attr(docsrs, doc(cfg(all(feature = "std", any(unix, windows)))))]
+-impl Serialize for OsStr {
++impl Serialize for &OsStr {
+     #[cfg(unix)]
+     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+     where
+         S: Serializer,
+     {
+         use std::os::unix::ffi::OsStrExt;
+-        serializer.serialize_newtype_variant("OsString", 0, "Unix", self.as_bytes())
++        serializer.serialize_newtype_variant("OsString", 0, "Unix", &self.as_bytes().to_vec())
+     }
+ 
+     #[cfg(windows)]

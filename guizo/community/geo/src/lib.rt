@@ -1,0 +1,473 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle-geo`: WGS-84 coordinates (`LatLon`), Base32 `Geohash` + 8-neighbor ring,
+//! Web Mercator Morton `QuadKey`, spherical Haversine & WGS-84 ellipsoid Vincenty distance,
+//! Ramer-Douglas-Peucker polyline simplification, and Ray-Casting `GeoPolygon` geofencing.
+
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use core::f64::consts::PI;
+use std::string::String;
+use std::vec::Vec;
+
+const EARTH_MEAN_RADIUS_M: f64 = 6_371_008.8;
+const WGS84_A_M: f64 = 6_378_137.0;
+const WGS84_F: f64 = 1.0 / 298.257_223_563;
+const WGS84_B_M: f64 = WGS84_A_M * (1.0 - WGS84_F);
+
+const GEOHASH_BASE32: &[u8; 32] = b"0123456789bcdefghjkmnpqrstuvwxyz";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GeoError {
+    InvalidLatitude,
+    InvalidLongitude,
+    InvalidPrecision,
+    InvalidGeohashChar,
+    InvalidQuadKey,
+    PolygonTooFewVertices,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LatLon {
+    pub lat: f64,
+    pub lon: f64,
+}
+
+impl LatLon {
+    pub fn new(lat: f64, lon: f64) -> Result<LatLon, GeoError> {
+        if !lat.is_finite() || !(-90.0..=90.0).contains(&lat) {
+            return Err(GeoError::InvalidLatitude);
+        }
+        if !lon.is_finite() || !(-180.0..=180.0).contains(&lon) {
+            return Err(GeoError::InvalidLongitude);
+        }
+        Ok(LatLon { lat, lon })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GeoBBox {
+    pub min_lat: f64,
+    pub max_lat: f64,
+    pub min_lon: f64,
+    pub max_lon: f64,
+}
+
+impl GeoBBox {
+    pub fn center(self) -> LatLon {
+        LatLon {
+            lat: (self.min_lat + self.max_lat) * 0.5,
+            lon: (self.min_lon + self.max_lon) * 0.5,
+        }
+    }
+
+    pub fn contains(self, p: LatLon) -> bool {
+        p.lat >= self.min_lat
+            && p.lat <= self.max_lat
+            && p.lon >= self.min_lon
+            && p.lon <= self.max_lon
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 1. Base32 Geohash Codec (`1..=12` chars) & 8-Neighbor Ring
+// ---------------------------------------------------------------------------
+
+pub fn geohash_encode(coord: LatLon, precision: usize) -> Result<String, GeoError> {
+    if !(1..=12).contains(&precision) {
+        return Err(GeoError::InvalidPrecision);
+    }
+    let mut min_lat = -90.0f64;
+    let mut max_lat = 90.0f64;
+    let mut min_lon = -180.0f64;
+    let mut max_lon = 180.0f64;
+
+    let mut is_lon = true;
+    let mut bit = 0u8;
+    let mut ch_idx = 0usize;
+    let mut out = Vec::with_capacity(precision);
+
+    while out.len() < precision {
+        if is_lon {
+            let mid = (min_lon + max_lon) * 0.5;
+            if coord.lon >= mid {
+                ch_idx = (ch_idx << 1) | 1;
+                min_lon = mid;
+            } else {
+                ch_idx <<= 1;
+                max_lon = mid;
+            }
+        } else {
+            let mid = (min_lat + max_lat) * 0.5;
+            if coord.lat >= mid {
+                ch_idx = (ch_idx << 1) | 1;
+                min_lat = mid;
+            } else {
+                ch_idx <<= 1;
+                max_lat = mid;
+            }
+        }
+        is_lon = !is_lon;
+        bit += 1;
+        if bit == 5 {
+            out.push(GEOHASH_BASE32[ch_idx]);
+            bit = 0;
+            ch_idx = 0;
+        }
+    }
+    Ok(String::from_utf8(out).unwrap_or_default())
+}
+
+fn geohash_char_val(b: u8) -> Result<u8, GeoError> {
+    let lc = b.to_ascii_lowercase();
+    for (i, &c) in GEOHASH_BASE32.iter().enumerate() {
+        if c == lc {
+            return Ok(i as u8);
+        }
+    }
+    Err(GeoError::InvalidGeohashChar)
+}
+
+pub fn geohash_decode_bbox(hash: &str) -> Result<GeoBBox, GeoError> {
+    if hash.is_empty() || hash.len() > 12 {
+        return Err(GeoError::InvalidPrecision);
+    }
+    let mut min_lat = -90.0f64;
+    let mut max_lat = 90.0f64;
+    let mut min_lon = -180.0f64;
+    let mut max_lon = 180.0f64;
+    let mut is_lon = true;
+
+    for b in hash.bytes() {
+        let v = geohash_char_val(b)?;
+        for shift in (0..5).rev() {
+            let bit = (v >> shift) & 1;
+            if is_lon {
+                let mid = (min_lon + max_lon) * 0.5;
+                if bit == 1 {
+                    min_lon = mid;
+                } else {
+                    max_lon = mid;
+                }
+            } else {
+                let mid = (min_lat + max_lat) * 0.5;
+                if bit == 1 {
+                    min_lat = mid;
+                } else {
+                    max_lat = mid;
+                }
+            }
+            is_lon = !is_lon;
+        }
+    }
+
+    Ok(GeoBBox {
+        min_lat,
+        max_lat,
+        min_lon,
+        max_lon,
+    })
+}
+
+fn wrap_lon(mut lon: f64) -> f64 {
+    while lon > 180.0 {
+        lon -= 360.0;
+    }
+    while lon < -180.0 {
+        lon += 360.0;
+    }
+    lon
+}
+
+/// Computes the 8 surrounding Geohash cells (`[N, NE, E, SE, S, SW, W, NW]`) at the same precision.
+pub fn geohash_neighbors(hash: &str) -> Result<[String; 8], GeoError> {
+    let bbox = geohash_decode_bbox(hash)?;
+    let prec = hash.len();
+    let c = bbox.center();
+    let dlat = bbox.max_lat - bbox.min_lat;
+    let dlon = bbox.max_lon - bbox.min_lon;
+
+    let dirs: [(f64, f64); 8] = [
+        (dlat, 0.0),
+        (dlat, dlon),
+        (0.0, dlon),
+        (-dlat, dlon),
+        (-dlat, 0.0),
+        (-dlat, -dlon),
+        (0.0, -dlon),
+        (dlat, -dlon),
+    ];
+
+    let mut out: [String; 8] = Default::default();
+    for (i, (dy, dx)) in dirs.iter().enumerate() {
+        let nlat = (c.lat + dy).clamp(-89.999_999, 89.999_999);
+        let nlon = wrap_lon(c.lon + dx);
+        out[i] = geohash_encode(LatLon { lat: nlat, lon: nlon }, prec)?;
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+// 2. Web Mercator Morton `QuadKey` (`zoom 1..=23`)
+// ---------------------------------------------------------------------------
+
+pub fn quadkey_encode(coord: LatLon, zoom: u8) -> Result<String, GeoError> {
+    if !(1..=23).contains(&zoom) {
+        return Err(GeoError::InvalidPrecision);
+    }
+    let lat_clamped = coord.lat.clamp(-85.051_128_78, 85.051_128_78);
+    let n = (1u64 << zoom) as f64;
+    let x = (((coord.lon + 180.0) / 360.0) * n).floor().clamp(0.0, n - 1.0) as u32;
+    let lat_rad = lat_clamped * PI / 180.0;
+    let y = (((1.0 - (lat_rad.tan() + 1.0 / lat_rad.cos()).ln() / PI) * 0.5) * n)
+        .floor()
+        .clamp(0.0, n - 1.0) as u32;
+
+    let mut out = Vec::with_capacity(zoom as usize);
+    for i in (0..zoom).rev() {
+        let mut digit = b'0';
+        if ((x >> i) & 1) != 0 {
+            digit += 1;
+        }
+        if ((y >> i) & 1) != 0 {
+            digit += 2;
+        }
+        out.push(digit);
+    }
+    Ok(String::from_utf8(out).unwrap_or_default())
+}
+
+pub fn quadkey_decode_tile(qk: &str) -> Result<(u32, u32, u8), GeoError> {
+    if qk.is_empty() || qk.len() > 23 {
+        return Err(GeoError::InvalidQuadKey);
+    }
+    let zoom = qk.len() as u8;
+    let mut x = 0u32;
+    let mut y = 0u32;
+    for (idx, b) in qk.bytes().enumerate() {
+        let mask = 1u32 << (zoom as usize - 1 - idx);
+        match b {
+            b'0' => {}
+            b'1' => x |= mask,
+            b'2' => y |= mask,
+            b'3' => {
+                x |= mask;
+                y |= mask;
+            }
+            _ => return Err(GeoError::InvalidQuadKey),
+        }
+    }
+    Ok((x, y, zoom))
+}
+
+// ---------------------------------------------------------------------------
+// 3. Spherical Haversine & WGS-84 Ellipsoid Vincenty Geodesic Distance
+// ---------------------------------------------------------------------------
+
+pub fn haversine_distance_m(a: LatLon, b: LatLon) -> f64 {
+    let lat1 = a.lat.to_radians();
+    let lat2 = b.lat.to_radians();
+    let dlat = (b.lat - a.lat).to_radians();
+    let dlon = (b.lon - a.lon).to_radians();
+
+    let sin_dlat = (dlat * 0.5).sin();
+    let sin_dlon = (dlon * 0.5).sin();
+    let h = sin_dlat * sin_dlat + lat1.cos() * lat2.cos() * sin_dlon * sin_dlon;
+    let c = 2.0 * h.clamp(0.0, 1.0).sqrt().asin();
+    EARTH_MEAN_RADIUS_M * c
+}
+
+/// Computes WGS-84 oblate-spheroid geodesic distance in meters using Vincenty's inverse formula
+/// (falls back cleanly to `haversine_distance_m` for nearly-antipodal pairs).
+pub fn vincenty_distance_m(a: LatLon, b: LatLon) -> f64 {
+    if (a.lat - b.lat).abs() < 1e-12 && (a.lon - b.lon).abs() < 1e-12 {
+        return 0.0;
+    }
+    let u1 = ((1.0 - WGS84_F) * a.lat.to_radians().tan()).atan();
+    let u2 = ((1.0 - WGS84_F) * b.lat.to_radians().tan()).atan();
+    let l = (b.lon - a.lon).to_radians();
+    let (sin_u1, cos_u1) = u1.sin_cos();
+    let (sin_u2, cos_u2) = u2.sin_cos();
+
+    let mut lambda = l;
+    for _ in 0..100 {
+        let (sin_l, cos_l) = lambda.sin_cos();
+        let t1 = cos_u2 * sin_l;
+        let t2 = cos_u1 * sin_u2 - sin_u1 * cos_u2 * cos_l;
+        let sin_sigma = (t1 * t1 + t2 * t2).sqrt();
+        if sin_sigma == 0.0 {
+            return 0.0;
+        }
+        let cos_sigma = sin_u1 * sin_u2 + cos_u1 * cos_u2 * cos_l;
+        let sigma = sin_sigma.atan2(cos_sigma);
+        let sin_alpha = cos_u1 * cos_u2 * sin_l / sin_sigma;
+        let cos_sq_alpha = 1.0 - sin_alpha * sin_alpha;
+        let cos_2sigma_m = if cos_sq_alpha.abs() < 1e-12 {
+            0.0
+        } else {
+            cos_sigma - 2.0 * sin_u1 * sin_u2 / cos_sq_alpha
+        };
+        let c = (WGS84_F / 16.0)
+            * cos_sq_alpha
+            * (4.0 + WGS84_F * (4.0 - 3.0 * cos_sq_alpha));
+        let prev_lambda = lambda;
+        lambda = l
+            + (1.0 - c)
+                * WGS84_F
+                * sin_alpha
+                * (sigma
+                    + c * sin_sigma
+                        * (cos_2sigma_m + c * cos_sigma * (-1.0 + 2.0 * cos_2sigma_m * cos_2sigma_m)));
+
+        if (lambda - prev_lambda).abs() <= 1e-12 {
+            let u_sq = cos_sq_alpha * (WGS84_A_M * WGS84_A_M - WGS84_B_M * WGS84_B_M)
+                / (WGS84_B_M * WGS84_B_M);
+            let big_a = 1.0
+                + (u_sq / 16_384.0)
+                    * (4096.0 + u_sq * (-768.0 + u_sq * (320.0 - 175.0 * u_sq)));
+            let big_b = (u_sq / 1024.0) * (256.0 + u_sq * (-128.0 + u_sq * (74.0 - 47.0 * u_sq)));
+            let delta_sigma = big_b
+                * sin_sigma
+                * (cos_2sigma_m
+                    + (big_b / 4.0)
+                        * (cos_sigma * (-1.0 + 2.0 * cos_2sigma_m * cos_2sigma_m)
+                            - (big_b / 6.0)
+                                * cos_2sigma_m
+                                * (-3.0 + 4.0 * sin_sigma * sin_sigma)
+                                * (-3.0 + 4.0 * cos_2sigma_m * cos_2sigma_m)));
+            return WGS84_B_M * big_a * (sigma - delta_sigma);
+        }
+    }
+    haversine_distance_m(a, b)
+}
+
+/// Initial compass bearing in degrees `[0.0, 360.0)` from `a` to `b`.
+pub fn initial_bearing_deg(a: LatLon, b: LatLon) -> f64 {
+    let lat1 = a.lat.to_radians();
+    let lat2 = b.lat.to_radians();
+    let dlon = (b.lon - a.lon).to_radians();
+    let y = dlon.sin() * lat2.cos();
+    let x = lat1.cos() * lat2.sin() - lat1.sin() * lat2.cos() * dlon.cos();
+    (y.atan2(x).to_degrees() + 360.0) % 360.0
+}
+
+// ---------------------------------------------------------------------------
+// 4. Ray-Casting Point-in-Polygon Geofence & Ramer-Douglas-Peucker Simplifier
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GeoPolygon {
+    ring: Vec<LatLon>,
+}
+
+impl GeoPolygon {
+    pub fn new(ring: Vec<LatLon>) -> Result<GeoPolygon, GeoError> {
+        if ring.len() < 3 {
+            return Err(GeoError::PolygonTooFewVertices);
+        }
+        Ok(GeoPolygon { ring })
+    }
+
+    pub fn contains(&self, pt: LatLon) -> bool {
+        let mut inside = false;
+        let n = self.ring.len();
+        let mut j = n - 1;
+        for i in 0..n {
+            let pi = self.ring[i];
+            let pj = self.ring[j];
+            let intersects = ((pi.lat > pt.lat) != (pj.lat > pt.lat))
+                && (pt.lon
+                    < (pj.lon - pi.lon) * (pt.lat - pi.lat) / (pj.lat - pi.lat) + pi.lon);
+            if intersects {
+                inside = !inside;
+            }
+            j = i;
+        }
+        inside
+    }
+}
+
+fn perp_distance_deg(pt: LatLon, a: LatLon, b: LatLon) -> f64 {
+    let dx = b.lon - a.lon;
+    let dy = b.lat - a.lat;
+    let len_sq = dx * dx + dy * dy;
+    if len_sq <= 1e-18 {
+        return ((pt.lon - a.lon).powi(2) + (pt.lat - a.lat).powi(2)).sqrt();
+    }
+    ((dy * pt.lon - dx * pt.lat + b.lon * a.lat - b.lat * a.lon).abs()) / len_sq.sqrt()
+}
+
+pub fn douglas_peucker_simplify(points: &[LatLon], epsilon_deg: f64) -> Vec<LatLon> {
+    if points.len() <= 2 {
+        return points.to_vec();
+    }
+    let first = points[0];
+    let last = points[points.len() - 1];
+    let mut max_dist = 0.0f64;
+    let mut index = 0usize;
+    for (i, &p) in points.iter().enumerate().take(points.len() - 1).skip(1) {
+        let d = perp_distance_deg(p, first, last);
+        if d > max_dist {
+            max_dist = d;
+            index = i;
+        }
+    }
+    if max_dist > epsilon_deg {
+        let mut left = douglas_peucker_simplify(&points[..=index], epsilon_deg);
+        let right = douglas_peucker_simplify(&points[index..], epsilon_deg);
+        left.pop();
+        left.extend_from_slice(&right);
+        left
+    } else {
+        vec![first, last]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn geohash_quadkey_haversine_vincenty_and_polygon_geofence() {
+        // 1. Canonical Geohash vector: (57.64911, 10.40744) -> "u4pruydqqvj"
+        let jutland = LatLon::new(57.64911, 10.40744).unwrap();
+        let gh = geohash_encode(jutland, 11).unwrap();
+        assert_eq!(gh, "u4pruydqqvj");
+        let bbox = geohash_decode_bbox(&gh).unwrap();
+        assert!(bbox.contains(jutland));
+        let ring = geohash_neighbors("u4pru").unwrap();
+        assert_eq!(ring.len(), 8);
+
+        // 2. QuadKey roundtrip
+        let tokyo = LatLon::new(35.6895, 139.6917).unwrap();
+        let qk = quadkey_encode(tokyo, 12).unwrap();
+        let (_, _, z) = quadkey_decode_tile(&qk).unwrap();
+        assert_eq!(z, 12);
+
+        // 3. Geodesic distance: Singapore (1.3521, 103.8198) <-> Tokyo (35.6895, 139.6917) ~ 5,312 km
+        let sg = LatLon::new(1.3521, 103.8198).unwrap();
+        let d_hav = haversine_distance_m(sg, tokyo);
+        let d_vin = vincenty_distance_m(sg, tokyo);
+        assert!(d_hav > 5_290_000.0 && d_hav < 5_340_000.0);
+        assert!((d_hav - d_vin).abs() < 20_000.0);
+
+        // 4. Point-in-Polygon geofence & Douglas-Peucker simplification
+        let poly = GeoPolygon::new(vec![
+            LatLon::new(0.0, 100.0).unwrap(),
+            LatLon::new(0.0, 110.0).unwrap(),
+            LatLon::new(10.0, 110.0).unwrap(),
+            LatLon::new(10.0, 100.0).unwrap(),
+        ])
+        .unwrap();
+        assert!(poly.contains(sg));
+        assert!(!poly.contains(tokyo));
+
+        let noisy_line = vec![
+            LatLon::new(0.0, 0.0).unwrap(),
+            LatLon::new(1.0, 1.0001).unwrap(),
+            LatLon::new(2.0, 2.0).unwrap(),
+        ];
+        assert_eq!(douglas_peucker_simplify(&noisy_line, 0.01).len(), 2);
+    }
+}

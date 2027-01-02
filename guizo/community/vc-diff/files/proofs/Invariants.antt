@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.files.crate.given use stream-given, valid_window-given
+from native.List use replicate
+
+abbrev pub stream {𝓁} : (g : _) → stream-given {𝓁} g
+stream g = record {
+    compile-ghosts = λ args. record { src = replicate args.source_len 0 };
+}
+
+abbrev pub valid_window {𝓁} : valid_window-given {𝓁}
+valid_window = record {
+    validate_window-ghosts = λ args. record { src = replicate args.source_len 0 };
+}

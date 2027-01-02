@@ -1,0 +1,831 @@
+hashbrown 0.17.1, MIT OR Apache-2.0, https://github.com/rust-lang/hashbrown
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/alloc.rs
++++ b/src/alloc.rs
+@@ -59,7 +59,7 @@
+ 
+     #[expect(clippy::missing_safety_doc)] // not exposed outside of this crate
+     pub unsafe trait Allocator {
+-        fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, ()>;
++        fn allocate(&self, layout: Layout) -> Result<NonNull<u8>, ()>;
+         unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout);
+     }
+ 
+@@ -68,17 +68,9 @@
+ 
+     unsafe impl Allocator for Global {
+         #[inline]
+-        fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, ()> {
++        fn allocate(&self, layout: Layout) -> Result<NonNull<u8>, ()> {
+             match unsafe { NonNull::new(alloc(layout)) } {
+-                Some(data) => {
+-                    // SAFETY: this is NonNull::slice_from_raw_parts.
+-                    Ok(unsafe {
+-                        NonNull::new_unchecked(core::ptr::slice_from_raw_parts_mut(
+-                            data.as_ptr(),
+-                            layout.size(),
+-                        ))
+-                    })
+-                }
++                Some(data) => Ok(data),
+                 None => Err(()),
+             }
+         }
+@@ -97,7 +89,7 @@
+         }
+     }
+ 
+-    pub(crate) fn do_alloc<A: Allocator>(alloc: &A, layout: Layout) -> Result<NonNull<[u8]>, ()> {
++    pub(crate) fn do_alloc<A: Allocator>(alloc: &A, layout: Layout) -> Result<NonNull<u8>, ()> {
+         alloc.allocate(layout)
+     }
+ }
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -120,7 +120,13 @@
+ pub use crate::table::HashTable;
+ 
+ #[cfg(feature = "equivalent")]
+-pub use equivalent::Equivalent;
++pub use equivalent::{Equivalent, Keyed};
++
++/// What a key lends to be compared with a query, for a crate whose keys have a `Borrow` of its own.
++#[cfg(not(feature = "equivalent"))]
++pub trait Keyed<Q: ?Sized> {
++    fn equals(&self, query: &Q) -> bool;
++}
+ 
+ // This is only used as a fallback when building as part of `std`.
+ #[cfg(not(feature = "equivalent"))]
+--- a/src/map.rs
++++ b/src/map.rs
+@@ -192,12 +192,7 @@
+         }
+     }
+ 
+-    fn clone_from(&mut self, source: &Self) {
+-        self.table.clone_from(&source.table);
+ 
+-        // Update hash_builder only if we successfully cloned all elements.
+-        self.hash_builder.clone_from(&source.hash_builder);
+-    }
+ }
+ 
+ /// Ensures that a single closure type across uses of this which, in turn prevents multiple
+@@ -2314,14 +2309,7 @@
+     fn size_hint(&self) -> (usize, Option<usize>) {
+         self.inner.size_hint()
+     }
+-    #[inline]
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner.fold(init, |acc, (k, _)| f(acc, k))
+-    }
++
+ }
+ 
+ impl<K, V, A: Allocator> ExactSizeIterator for IntoKeys<K, V, A> {
+@@ -2391,14 +2379,7 @@
+     fn size_hint(&self) -> (usize, Option<usize>) {
+         self.inner.size_hint()
+     }
+-    #[inline]
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner.fold(init, |acc, (_, v)| f(acc, v))
+-    }
++
+ }
+ 
+ impl<K, V, A: Allocator> ExactSizeIterator for IntoValues<K, V, A> {
+@@ -3156,17 +3137,7 @@
+     fn size_hint(&self) -> (usize, Option<usize>) {
+         self.inner.size_hint()
+     }
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner.fold(init, |acc, x| unsafe {
+-            let (k, v) = x.as_ref();
+-            f(acc, (k, v))
+-        })
+-    }
++
+ }
+ impl<K, V> ExactSizeIterator for Iter<'_, K, V> {
+     #[cfg_attr(feature = "inline-more", inline)]
+@@ -3204,17 +3175,7 @@
+     fn size_hint(&self) -> (usize, Option<usize>) {
+         self.inner.size_hint()
+     }
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner.fold(init, |acc, x| unsafe {
+-            let (k, v) = x.as_mut();
+-            f(acc, (k, v))
+-        })
+-    }
++
+ }
+ impl<K, V> ExactSizeIterator for IterMut<'_, K, V> {
+     #[cfg_attr(feature = "inline-more", inline)]
+@@ -3253,14 +3214,7 @@
+     fn size_hint(&self) -> (usize, Option<usize>) {
+         self.inner.size_hint()
+     }
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner.fold(init, f)
+-    }
++
+ }
+ impl<K, V, A: Allocator> ExactSizeIterator for IntoIter<K, V, A> {
+     #[cfg_attr(feature = "inline-more", inline)]
+@@ -3299,14 +3253,7 @@
+     fn size_hint(&self) -> (usize, Option<usize>) {
+         self.inner.size_hint()
+     }
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner.fold(init, |acc, (k, _)| f(acc, k))
+-    }
++
+ }
+ impl<K, V> ExactSizeIterator for Keys<'_, K, V> {
+     #[cfg_attr(feature = "inline-more", inline)]
+@@ -3339,14 +3286,7 @@
+     fn size_hint(&self) -> (usize, Option<usize>) {
+         self.inner.size_hint()
+     }
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner.fold(init, |acc, (_, v)| f(acc, v))
+-    }
++
+ }
+ impl<K, V> ExactSizeIterator for Values<'_, K, V> {
+     #[cfg_attr(feature = "inline-more", inline)]
+@@ -3379,14 +3319,7 @@
+     fn size_hint(&self) -> (usize, Option<usize>) {
+         self.inner.size_hint()
+     }
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner.fold(init, |acc, (_, v)| f(acc, v))
+-    }
++
+ }
+ impl<K, V> ExactSizeIterator for ValuesMut<'_, K, V> {
+     #[cfg_attr(feature = "inline-more", inline)]
+@@ -3415,14 +3348,7 @@
+     fn size_hint(&self) -> (usize, Option<usize>) {
+         self.inner.size_hint()
+     }
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner.fold(init, f)
+-    }
++
+ }
+ impl<K, V, A: Allocator> ExactSizeIterator for Drain<'_, K, V, A> {
+     #[cfg_attr(feature = "inline-more", inline)]
+--- a/src/raw.rs
++++ b/src/raw.rs
+@@ -48,8 +48,12 @@
+ }
+ 
+ trait SizedTypeProperties: Sized {
+-    const IS_ZERO_SIZED: bool = mem::size_of::<Self>() == 0;
+-    const NEEDS_DROP: bool = mem::needs_drop::<Self>();
++    fn is_zero_sized() -> bool {
++        mem::size_of::<Self>() == 0
++    }
++    fn needs_dropping() -> bool {
++        mem::needs_drop::<Self>()
++    }
+ }
+ 
+ impl<T> SizedTypeProperties for T {}
+@@ -320,7 +324,7 @@
+         //
+         // where: T0...Tlast - our stored data; C0...Clast - control bytes
+         // or metadata for data.
+-        let ptr = if T::IS_ZERO_SIZED {
++        let ptr = if T::is_zero_sized() {
+             // won't overflow because index must be less than length (bucket_mask)
+             // and bucket_mask is guaranteed to be less than `isize::MAX`
+             // (see TableLayout::calculate_layout_for method)
+@@ -386,7 +390,7 @@
+         //                                     (base.as_ptr() as usize - self.ptr.as_ptr() as usize) / mem::size_of::<T>()
+         //
+         // where: T0...Tlast - our stored data; C0...Clast - control bytes or metadata for data.
+-        if T::IS_ZERO_SIZED {
++        if T::is_zero_sized() {
+             // this can not be UB
+             self.ptr.as_ptr() as usize - 1
+         } else {
+@@ -410,7 +414,7 @@
+     /// "lost" if their location does not reflect their state.
+     #[inline]
+     pub(crate) fn as_ptr(&self) -> *mut T {
+-        if T::IS_ZERO_SIZED {
++        if T::is_zero_sized() {
+             // Just return an arbitrary ZST pointer which is properly aligned
+             // invalid pointer is good enough for ZST
+             invalid_mut(mem::align_of::<T>())
+@@ -459,7 +463,7 @@
+     /// function [`RawTable::num_buckets`] or [`RawTableInner::num_buckets`].
+     #[inline]
+     unsafe fn next_n(&self, offset: usize) -> Self {
+-        let ptr = if T::IS_ZERO_SIZED {
++        let ptr = if T::is_zero_sized() {
+             // invalid pointer is good enough for ZST
+             invalid_mut(self.ptr.as_ptr() as usize + offset)
+         } else {
+@@ -603,7 +607,9 @@
+ }
+ 
+ impl<T, A: Allocator> RawTable<T, A> {
+-    const TABLE_LAYOUT: TableLayout = TableLayout::new::<T>();
++    fn table_layout() -> TableLayout {
++        TableLayout::new::<T>()
++    }
+ 
+     /// Creates a new empty hash table without allocating any memory, using the
+     /// given allocator.
+@@ -634,7 +640,7 @@
+ 
+         Ok(Self {
+             table: unsafe {
+-                RawTableInner::new_uninitialized(&alloc, Self::TABLE_LAYOUT, buckets, fallibility)
++                RawTableInner::new_uninitialized(&alloc, Self::table_layout(), buckets, fallibility)
+             }?,
+             alloc,
+             marker: PhantomData,
+@@ -645,7 +651,7 @@
+     /// inserting the given number of elements without reallocating.
+     pub(crate) fn with_capacity_in(capacity: usize, alloc: A) -> Self {
+         Self {
+-            table: RawTableInner::with_capacity(&alloc, Self::TABLE_LAYOUT, capacity),
++            table: RawTableInner::with_capacity(&alloc, Self::table_layout(), capacity),
+             alloc,
+             marker: PhantomData,
+         }
+@@ -702,7 +708,7 @@
+     pub(crate) fn allocation_size(&self) -> usize {
+         // SAFETY: We use the same `table_layout` that was used to allocate
+         // this table.
+-        unsafe { self.table.allocation_size_or_zero(Self::TABLE_LAYOUT) }
++        unsafe { self.table.allocation_size_or_zero(Self::table_layout()) }
+     }
+ 
+     /// Returns the index of a bucket from a `Bucket`.
+@@ -860,7 +866,7 @@
+                 //    and [`TableLayout`] that were used to allocate this table.
+                 // 3. If any elements' drop function panics, then there will only be a memory leak,
+                 //    because we have replaced the inner table with a new one.
+-                old_inner.drop_inner_table::<T, _>(&self.alloc, Self::TABLE_LAYOUT);
++                old_inner.drop_inner_table::<T, _>(&self.alloc, Self::table_layout());
+             }
+             return;
+         }
+@@ -869,7 +875,7 @@
+         // elements. If the calculation overflows then the requested bucket
+         // count must be larger than what we have right and nothing needs to be
+         // done.
+-        let Some(min_buckets) = capacity_to_buckets(min_size, Self::TABLE_LAYOUT) else {
++        let Some(min_buckets) = capacity_to_buckets(min_size, Self::table_layout()) else {
+             return;
+         };
+ 
+@@ -878,7 +884,7 @@
+             // Fast path if the table is empty
+             if self.table.items == 0 {
+                 let new_inner =
+-                    RawTableInner::with_capacity(&self.alloc, Self::TABLE_LAYOUT, min_size);
++                    RawTableInner::with_capacity(&self.alloc, Self::table_layout(), min_size);
+                 let mut old_inner = mem::replace(&mut self.table, new_inner);
+                 unsafe {
+                     // SAFETY:
+@@ -887,7 +893,7 @@
+                     //    and [`TableLayout`] that were used to allocate this table.
+                     // 3. If any elements' drop function panics, then there will only be a memory leak,
+                     //    because we have replaced the inner table with a new one.
+-                    old_inner.drop_inner_table::<T, _>(&self.alloc, Self::TABLE_LAYOUT);
++                    old_inner.drop_inner_table::<T, _>(&self.alloc, Self::table_layout());
+                 }
+             } else {
+                 // SAFETY:
+@@ -964,8 +970,8 @@
+                 additional,
+                 &|table, index| hasher(table.bucket::<T>(index).as_ref()),
+                 fallibility,
+-                Self::TABLE_LAYOUT,
+-                if T::NEEDS_DROP {
++                Self::table_layout(),
++                if T::needs_dropping() {
+                     Some(|ptr| ptr::drop_in_place(ptr.cast::<T>()))
+                 } else {
+                     None
+@@ -988,7 +994,7 @@
+     /// * If `self.table.items != 0`, calling of this function with `capacity`
+     ///   equal to 0 (`capacity == 0`) results in [`undefined behavior`].
+     ///
+-    /// * If `self.table.items > capacity_to_buckets(capacity, Self::TABLE_LAYOUT)`
++    /// * If `self.table.items > capacity_to_buckets(capacity, Self::table_layout())`
+     ///   calling this function are never return (will loop infinitely).
+     ///
+     /// See [`RawTableInner::find_insert_index`] for more information.
+@@ -1012,7 +1018,7 @@
+                 capacity,
+                 &|table, index| hasher(table.bucket::<T>(index).as_ref()),
+                 fallibility,
+-                Self::TABLE_LAYOUT,
++                Self::table_layout(),
+             )
+         }
+     }
+@@ -1455,7 +1461,7 @@
+             None
+         } else {
+             let (layout, ctrl_offset) = {
+-                let option = Self::TABLE_LAYOUT.calculate_layout_for(self.table.num_buckets());
++                let option = Self::table_layout().calculate_layout_for(self.table.num_buckets());
+                 unsafe { option.unwrap_unchecked() }
+             };
+             Some((
+@@ -1577,16 +1583,16 @@
+             Ok(block) => {
+                 // The allocator can't return a value smaller than was
+                 // requested, so this can be != instead of >=.
+-                if block.len() != layout.size() {
++                if false {
+                     // Utilize over-sized allocations.
+-                    let x = maximum_buckets_in(block.len(), table_layout, Group::WIDTH);
++                    let x = maximum_buckets_in(layout.size(), table_layout, Group::WIDTH);
+                     debug_assert!(x >= buckets);
+                     // Calculate the new ctrl_offset.
+                     let (oversized_layout, oversized_ctrl_offset) = {
+                         let option = table_layout.calculate_layout_for(x);
+                         unsafe { option.unwrap_unchecked() }
+                     };
+-                    debug_assert!(oversized_layout.size() <= block.len());
++                    debug_assert!(oversized_layout.size() <= layout.size());
+                     debug_assert!(oversized_ctrl_offset >= ctrl_offset);
+                     ctrl_offset = oversized_ctrl_offset;
+                     buckets = x;
+@@ -1635,7 +1641,7 @@
+                 // SAFETY: We checked that the table is allocated and therefore the table already has
+                 // `self.bucket_mask + 1 + Group::WIDTH` number of control bytes (see TableLayout::calculate_layout_for)
+                 // so writing `self.num_ctrl_bytes() == bucket_mask + 1 + Group::WIDTH` bytes is safe.
+-                result.ctrl_slice().fill_empty();
++                result.ctrl_slice().fill_tag(Tag::EMPTY);
+ 
+                 Ok(result)
+             }
+@@ -2209,7 +2215,7 @@
+     unsafe fn drop_elements<T>(&mut self) {
+         // Check that `self.items != 0`. Protects against the possibility
+         // of creating an iterator on an table with uninitialized control bytes.
+-        if T::NEEDS_DROP && self.items != 0 {
++        if T::needs_dropping() && self.items != 0 {
+             // SAFETY: We know for sure that RawTableInner will outlive the
+             // returned `RawIter` iterator, and the caller of this function
+             // must uphold the safety contract for `drop_elements` method.
+@@ -3183,7 +3189,7 @@
+     #[inline]
+     fn clear_no_drop(&mut self) {
+         if !self.is_empty_singleton() {
+-            self.ctrl_slice().fill_empty();
++            self.ctrl_slice().fill_tag(Tag::EMPTY);
+         }
+         self.items = 0;
+         self.growth_left = bucket_mask_to_capacity(self.bucket_mask);
+@@ -3323,71 +3329,7 @@
+         }
+     }
+ 
+-    fn clone_from(&mut self, source: &Self) {
+-        if source.table.is_empty_singleton() {
+-            let mut old_inner = mem::replace(&mut self.table, RawTableInner::NEW);
+-            unsafe {
+-                // SAFETY:
+-                // 1. We call the function only once;
+-                // 2. We know for sure that `alloc` and `table_layout` matches the [`Allocator`]
+-                //    and [`TableLayout`] that were used to allocate this table.
+-                // 3. If any elements' drop function panics, then there will only be a memory leak,
+-                //    because we have replaced the inner table with a new one.
+-                old_inner.drop_inner_table::<T, _>(&self.alloc, Self::TABLE_LAYOUT);
+-            }
+-        } else {
+-            unsafe {
+-                // Make sure that if any panics occurs, we clear the table and
+-                // leave it in an empty state.
+-                let mut self_ = guard(self, |self_| {
+-                    self_.clear_no_drop();
+-                });
+-
+-                // First, drop all our elements without clearing the control
+-                // bytes. If this panics then the scope guard will clear the
+-                // table, leaking any elements that were not dropped yet.
+-                //
+-                // This leak is unavoidable: we can't try dropping more elements
+-                // since this could lead to another panic and abort the process.
+-                //
+-                // SAFETY: If something gets wrong we clear our table right after
+-                // dropping the elements, so there is no double drop, since `items`
+-                // will be equal to zero.
+-                self_.table.drop_elements::<T>();
+-
+-                // If necessary, resize our table to match the source.
+-                if self_.num_buckets() != source.num_buckets() {
+-                    let new_inner = {
+-                        let result = RawTableInner::new_uninitialized(
+-                            &self_.alloc,
+-                            Self::TABLE_LAYOUT,
+-                            source.num_buckets(),
+-                            Fallibility::Infallible,
+-                        );
+-                        result.unwrap_unchecked()
+-                    };
+-                    // Replace the old inner with new uninitialized one. It's ok, since if something gets
+-                    // wrong `ScopeGuard` will initialize all control bytes and leave empty table.
+-                    let mut old_inner = mem::replace(&mut self_.table, new_inner);
+-                    if !old_inner.is_empty_singleton() {
+-                        // SAFETY:
+-                        // 1. We have checked that our table is allocated.
+-                        // 2. We know for sure that `alloc` and `table_layout` matches
+-                        // the [`Allocator`] and [`TableLayout`] that were used to allocate this table.
+-                        old_inner.free_buckets(&self_.alloc, Self::TABLE_LAYOUT);
+-                    }
+-                }
+-
+-                // Cloning elements may fail (the clone function may panic), but the `ScopeGuard`
+-                // inside the `clone_from_impl` function will take care of that, dropping all
+-                // cloned elements if necessary. Our `ScopeGuard` will clear the table.
+-                self_.clone_from_spec(source);
+ 
+-                // Disarm the scope guard if cloning was successful.
+-                ScopeGuard::into_inner(self_);
+-            }
+-        }
+-    }
+ }
+ 
+ /// Specialization of `clone_from` for `Copy` types
+@@ -3443,7 +3385,7 @@
+         // to make sure we drop only the elements that have been
+         // cloned so far.
+         let mut guard = guard((0, &mut *self), |(index, self_)| {
+-            if T::NEEDS_DROP {
++            if T::needs_dropping() {
+                 for i in 0..*index {
+                     unsafe {
+                         if self_.is_bucket_full(i) {
+@@ -3493,7 +3435,7 @@
+         //    so there won't be any table left in an inconsistent state.
+         unsafe {
+             self.table
+-                .drop_inner_table::<T, _>(&self.alloc, Self::TABLE_LAYOUT);
++                .drop_inner_table::<T, _>(&self.alloc, Self::table_layout());
+         }
+     }
+ }
+@@ -3510,7 +3452,7 @@
+         //    so there won't be any table left in an inconsistent state.
+         unsafe {
+             self.table
+-                .drop_inner_table::<T, _>(&self.alloc, Self::TABLE_LAYOUT);
++                .drop_inner_table::<T, _>(&self.alloc, Self::table_layout());
+         }
+     }
+ }
+@@ -3817,7 +3759,7 @@
+ impl<T> RawIter<T> {
+     unsafe fn drop_elements(&mut self) {
+         unsafe {
+-            if T::NEEDS_DROP && self.items != 0 {
++            if T::needs_dropping() && self.items != 0 {
+                 for item in self {
+                     item.drop();
+                 }
+@@ -3870,14 +3812,7 @@
+         (self.items, Some(self.items))
+     }
+ 
+-    #[inline]
+-    fn fold<B, F>(self, init: B, f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        unsafe { self.iter.fold_impl(self.items, init, f) }
+-    }
++
+ }
+ 
+ impl<T> ExactSizeIterator for RawIter<T> {}
+@@ -4450,7 +4385,7 @@
+             // SAFETY: We checked that the table is allocated and therefore the table already has
+             // `self.bucket_mask + 1 + Group::WIDTH` number of control bytes (see TableLayout::calculate_layout_for)
+             // so writing `table.table.num_ctrl_bytes() == bucket_mask + 1 + Group::WIDTH` bytes is safe.
+-            table.table.ctrl_slice().fill_empty();
++            table.table.ctrl_slice().fill_tag(Tag::EMPTY);
+ 
+             // SAFETY: table.capacity() is guaranteed to be smaller than table.num_buckets()
+             table.table.ctrl(0).write_bytes(0, table.capacity());
+--- a/src/set.rs
++++ b/src/set.rs
+@@ -119,9 +119,7 @@
+         }
+     }
+ 
+-    fn clone_from(&mut self, source: &Self) {
+-        self.map.clone_from(&source.map);
+-    }
++
+ }
+ 
+ #[cfg(feature = "default-hasher")]
+@@ -1775,14 +1773,7 @@
+     fn size_hint(&self) -> (usize, Option<usize>) {
+         self.iter.size_hint()
+     }
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.iter.fold(init, f)
+-    }
++
+ }
+ impl<K> ExactSizeIterator for Iter<'_, K> {
+     #[cfg_attr(feature = "inline-more", inline)]
+@@ -1821,14 +1812,7 @@
+     fn size_hint(&self) -> (usize, Option<usize>) {
+         self.iter.size_hint()
+     }
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.iter.fold(init, |acc, (k, ())| f(acc, k))
+-    }
++
+ }
+ impl<K, A: Allocator> ExactSizeIterator for IntoIter<K, A> {
+     #[cfg_attr(feature = "inline-more", inline)]
+@@ -1860,14 +1844,7 @@
+     fn size_hint(&self) -> (usize, Option<usize>) {
+         self.iter.size_hint()
+     }
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.iter.fold(init, |acc, (k, ())| f(acc, k))
+-    }
++
+ }
+ impl<K, A: Allocator> ExactSizeIterator for Drain<'_, K, A> {
+     #[cfg_attr(feature = "inline-more", inline)]
+@@ -1939,20 +1916,7 @@
+         (0, upper)
+     }
+ 
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.iter.fold(init, |acc, elt| {
+-            if self.other.contains(elt) {
+-                f(acc, elt)
+-            } else {
+-                acc
+-            }
+-        })
+-    }
++
+ }
+ 
+ impl<T, S, A> fmt::Debug for Intersection<'_, T, S, A>
+@@ -2008,20 +1972,7 @@
+         (lower.saturating_sub(self.other.len()), upper)
+     }
+ 
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.iter.fold(init, |acc, elt| {
+-            if self.other.contains(elt) {
+-                acc
+-            } else {
+-                f(acc, elt)
+-            }
+-        })
+-    }
++
+ }
+ 
+ impl<T, S, A> FusedIterator for Difference<'_, T, S, A>
+@@ -2070,14 +2021,7 @@
+         self.iter.size_hint()
+     }
+ 
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.iter.fold(init, f)
+-    }
++
+ }
+ 
+ impl<T, S, A> FusedIterator for SymmetricDifference<'_, T, S, A>
+@@ -2145,14 +2089,7 @@
+         self.iter.size_hint()
+     }
+ 
+-    #[cfg_attr(feature = "inline-more", inline)]
+-    fn fold<B, F>(self, init: B, f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.iter.fold(init, f)
+-    }
++
+ }
+ 
+ /// A view into a single entry in a set, which may either be vacant or occupied.
+--- a/src/table.rs
++++ b/src/table.rs
+@@ -1635,9 +1635,7 @@
+         }
+     }
+ 
+-    fn clone_from(&mut self, source: &Self) {
+-        self.raw.clone_from(&source.raw);
+-    }
++
+ }
+ 
+ impl<T, A> fmt::Debug for HashTable<T, A>
+@@ -2562,14 +2560,7 @@
+         self.inner.size_hint()
+     }
+ 
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner
+-            .fold(init, |acc, bucket| unsafe { f(acc, bucket.as_ref()) })
+-    }
++
+ }
+ 
+ impl<T> ExactSizeIterator for Iter<'_, T> {
+@@ -2643,14 +2634,7 @@
+         self.inner.size_hint()
+     }
+ 
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner
+-            .fold(init, |acc, bucket| unsafe { f(acc, bucket.as_mut()) })
+-    }
++
+ }
+ 
+ impl<T> ExactSizeIterator for IterMut<'_, T> {
+@@ -2760,15 +2744,7 @@
+         self.inner.size_hint()
+     }
+ 
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner.fold(init, |acc, bucket| unsafe {
+-            f(acc, NonNull::new_unchecked(bucket.as_ptr()))
+-        })
+-    }
++
+ }
+ 
+ impl<T> ExactSizeIterator for UnsafeIter<'_, T> {
+@@ -2883,14 +2859,7 @@
+         }
+     }
+ 
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner
+-            .fold(init, |acc, bucket| unsafe { f(acc, bucket.as_ref()) })
+-    }
++
+ }
+ 
+ impl<T> FusedIterator for IterHash<'_, T> {}
+@@ -2948,14 +2917,7 @@
+         }
+     }
+ 
+-    fn fold<B, F>(self, init: B, mut f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner
+-            .fold(init, |acc, bucket| unsafe { f(acc, bucket.as_mut()) })
+-    }
++
+ }
+ 
+ impl<T> FusedIterator for IterHashMut<'_, T> {}
+@@ -3071,13 +3033,7 @@
+         self.inner.size_hint()
+     }
+ 
+-    fn fold<B, F>(self, init: B, f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner.fold(init, f)
+-    }
++
+ }
+ 
+ impl<T, A> ExactSizeIterator for IntoIter<T, A>
+@@ -3132,13 +3088,7 @@
+         self.inner.size_hint()
+     }
+ 
+-    fn fold<B, F>(self, init: B, f: F) -> B
+-    where
+-        Self: Sized,
+-        F: FnMut(B, Self::Item) -> B,
+-    {
+-        self.inner.fold(init, f)
+-    }
++
+ }
+ 
+ impl<T, A: Allocator> ExactSizeIterator for Drain<'_, T, A> {

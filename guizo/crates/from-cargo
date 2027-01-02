@@ -1,0 +1,1301 @@
+#!/usr/bin/env python3
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+"""from-cargo: makes a package of Guizo from a package of Cargo and everything that it depends on.
+
+  from-cargo [-p NAME]... [--manifest-path Cargo.toml] [--to FOLDER] [--dev]
+
+Cargo says which versions, features and build scripts there are, so its lock file holds. This program
+copies the sources to FOLDER, `target/guizo` by default, and changes the copies only:
+
+  - a crate with a file in `ported/` gets that patch, for what the compiler does not take as it is;
+  - what a crate of macros writes, derives among it, is written out before the compiler sees the file: this
+    program builds `expand` with the crates of macros of the project, and runs it on the copies;
+  - a `cfg` that a build script turns on becomes a feature, because the compiler has no `--cfg`;
+  - of two versions of one crate, the older ones get a name with the version;
+  - a crate with `built-by = "rustc"` in its `[package.metadata.guizo]` stays in Rust with all that is below it,
+    and the others get a crate that calls it: across.py writes that one;
+  - a crate with a folder in `standins/` stays in Rust too, behind a front with the same names.
+
+It then writes `Rattle.json`, so `cargo-guizo build`, `run`, `check` and `test` work in FOLDER. A build
+script runs when Cargo runs it, as in every build of that package. Nothing here is proved.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from collections import defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import across  # noqa: E402
+TARGET = "x86_64-unknown-linux-gnu"
+LIBRARIES = {"lib", "rlib", "dylib", "cdylib", "staticlib"}
+# Every macro has to mean the same type by TokenStream, so there is one version of each of these.
+SHARED = {("proc-macro2", 1), ("quote", 1), ("unicode-ident", 1), ("syn", 2), ("syn", 3)}
+
+
+def die(text):
+    sys.exit("from-cargo: " + text)
+
+
+def run(command, **more):
+    done = subprocess.run(command, stdout=subprocess.PIPE, text=True, encoding="utf-8", **more)
+    if done.returncode != 0:
+        die("`%s` ended with %d" % (" ".join(map(str, command)), done.returncode))
+    return done.stdout
+
+
+def metadata(words):
+    return json.loads(run(words + ["--format-version", "1", "--filter-platform", TARGET]))
+
+
+def cargo(args, *words):
+    """A command of Cargo with the choices of the user. `metadata` has no -p: it always says everything."""
+    command = [os.environ.get("CARGO", "cargo"), *words, "--manifest-path", str(args.manifest_path)]
+    for flag, values in (("--features", args.features), ("-p", args.package if words[0] != "metadata" else [])):
+        for value in values:
+            command += [flag, value]
+    command += ["--no-default-features"] if args.no_default_features else []
+    return command + (["--offline"] if args.offline else [])
+
+
+def rust_name(text):
+    return text.replace("-", "_")
+
+
+def library_of(package):
+    """The library target of a package, or None. A crate of macros is one too."""
+    return next((t for t in package["targets"] if (LIBRARIES | {"proc-macro"}) & set(t["kind"])), None)
+
+
+def for_rustc(package):
+    """What `[package.metadata.guizo]` says of a crate that stays in Rust, or None."""
+    said = (package["metadata"] or {}).get("guizo") or {}
+    if said.get("built-by", "rustc") != "rustc":
+        die("`built-by` of %s can only be \"rustc\"" % package["name"])
+    return said if "built-by" in said else None
+
+
+def wanted(meta, names):
+    """The ids of the packages that were asked for: the ones of the workspace without names."""
+    if not names:
+        root = meta["resolve"].get("root")
+        return [root] if root else list(meta["workspace_members"])
+    found = []
+    for name in names:
+        ids = [p["id"] for p in meta["packages"] if p["name"] == name and p["id"] in meta["workspace_members"]]
+        ids = ids or [p["id"] for p in meta["packages"] if p["name"] == name]
+        if len(ids) != 1:
+            die("%d packages are named %s" % (len(ids), name))
+        found += ids
+    return found
+
+
+def below(node, dev):
+    """[(name in the source, id)] of what a package needs to run, without what only its build script needs."""
+    kinds = {None, "dev"} if dev else {None}
+    return [(d["name"], d["pkg"]) for d in node["deps"] if any(k["kind"] in kinds for k in d["dep_kinds"])]
+
+
+def closure(nodes, roots, dev):
+    """The packages that are reached, with what each one depends on, dependencies first."""
+    done, order = {}, []
+
+    def visit(one, path):
+        if one in done:
+            return
+        if one in path:
+            die("a circle of packages: " + " > ".join(path))
+        links = below(nodes[one], dev and one in roots)
+        for _, other in links:
+            if other != one:
+                visit(other, path + [one])
+        done[one] = links
+        order.append(one)
+
+    for root in roots:
+        visit(root, [])
+    return order, done
+
+
+def crate_names(packages, order):
+    """{id: the name of its crate}. A name is of one crate only, and the newest version has it."""
+    versions = defaultdict(list)
+    for one in order:
+        library = library_of(packages[one])
+        if library:
+            versions[rust_name(library["name"]).lower()].append(one)
+    names = {}
+    for name, ids in versions.items():
+        ids.sort(key=lambda i: numbers(packages[i]["version"]))
+        for one in ids[:-1]:
+            names[one] = "%s_v%s" % (name, re.sub(r"[^a-z0-9]", "_", packages[one]["version"].lower()))
+        names[ids[-1]] = name
+    return names
+
+
+def built(args):
+    """What Cargo compiles for the packages that were asked for, from a run of it: {id: the features}, and
+    {id: what its build script said}. `metadata` adds up the features of the whole workspace instead."""
+    features, said = defaultdict(set), {}
+    for line in run(cargo(args, "check", *(["--tests"] if args.dev else [])) + ["--message-format=json"]).splitlines():
+        message = json.loads(line)
+        if message.get("reason") == "build-script-executed":
+            said[message["package_id"]] = message
+        elif message.get("reason") == "compiler-artifact":
+            features[message["package_id"]] |= set(message["features"])
+    return features, said
+
+
+def end_of(text, start):
+    """The place after the `)` that belongs to the `(` before start. Strings are skipped."""
+    depth, at = 1, start
+    while at < len(text) and depth:
+        if text[at] == '"':
+            at = text.index('"', at + 1)
+        depth += {"(": 1, ")": -1}.get(text[at], 0)
+        at += 1
+    return at
+
+
+def feature_of(cfg):
+    return "cfg_" + re.sub(r"\W+", "_", cfg).strip("_")
+
+
+def cfgs_as_features(text, cfgs):
+    """The text with each cfg of a build script as a feature, wherever a condition is written."""
+    out, last = [], 0
+    for match in re.finditer(r"\b(?:cfg|cfg_attr)!?\s*\(", text):
+        if match.start() < last:
+            continue
+        end = end_of(text, match.end())
+        part = text[match.end():end]
+        for cfg in cfgs:
+            name, _, value = cfg.partition("=")
+            found = r'(?<![\w"-])%s(?![\w-])' % re.escape(name)  # The name of a feature can have it as a part.
+            found += r'\s*=\s*%s' % re.escape(value) if value else r'(?!\s*[=("!:])'
+            part = re.sub(found, 'feature = "%s"' % feature_of(cfg), part)
+        out += [text[last:match.end()], part]
+        last = end
+    return "".join(out) + text[last:]
+
+
+def with_includes(text, out):
+    """The text with the files that a build script wrote in it, because the compiler has no `include!`."""
+    written = r'include!\s*\(\s*concat!\s*\(\s*env!\s*\(\s*"OUT_DIR"\s*\)\s*,\s*"/?([^"]+)"\s*,?\s*\)\s*,?\s*\)(\s*;)?'
+
+    def put(match):
+        value = text[:match.start()].rstrip()[-1:] in ("=", "(", ",", "&", "[")
+        if not (out / match[1]).is_file():  # A `cfg` that is off asks for it.
+            return match[0] if value else "const _: () = ();"
+        inside = (out / match[1]).read_text(encoding="utf-8")
+        return "(%s)%s" % (inside, match[2] or "") if value else inside
+
+    return re.sub(written, put, text)
+
+
+def with_files_of_its_own(text, file, folder, inner=()):
+    """The text with the files of the crate that an `include!("x.rs")` between its items names."""
+    def put(match):
+        named = (file.parent / match[3]).resolve()
+        if named in inner or not named.is_file() or not named.is_relative_to(folder.resolve()):
+            return match[0]
+        inside = with_files_of_its_own(named.read_text(encoding="utf-8"), named, folder, (*inner, named))
+        if not match[1]:
+            return match[2] + inside
+        # An attribute is for all that the file has, so it goes on a macro that writes the file.
+        if "$" in inside:
+            return match[0]
+        name = "included_" + re.sub(r"\W", "_", match[3])
+        return "macro_rules! %s { () => {\n%s\n} }\n%s%s%s!{}" % (name, inside, match[1], match[2], name)
+
+    return re.sub(r'(?m)((?:^[ \t]*#\[[^\n]*\][ \t]*\n)*)^([ \t]*)include!\s*[({]\s*"([^"]+)"\s*,?\s*[)}]\s*;?', put, text)
+
+
+# The functions of `libc` that take any number of arguments and that its patch gives a fixed number: how many have a type
+# of their own, and how many words come after them. A formatted text can't be among them, for its words can be floats.
+VARIABLE = {"open": (2, 1), "open64": (2, 1), "openat": (3, 1), "openat64": (3, 1), "fcntl": (2, 1), "ioctl": (2, 1),
+            "syscall": (1, 6), "prctl": (1, 4), "ptrace": (1, 4), "mremap": (4, 1)}
+
+
+def arguments(text):
+    """The parts between the commas of what is in the parentheses of a call."""
+    parts, depth, begun, at = [], 0, 0, 0
+    while at < len(text):
+        if text[at] == '"':
+            at = text.index('"', at + 1)
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(text[at], 0)
+        if text[at] == "," and not depth:
+            parts.append(text[begun:at])
+            begun = at + 1
+        at += 1
+    return [p for p in parts + [text[begun:]] if p.strip()]
+
+
+def with_all_arguments(text):
+    """The text where a call of one of VARIABLE has all of them: `libc::fcntl(fd, F_GETFL)` has a zero more, which the
+    system does not read. `libc::word`, of the patch, makes a word of a number, a pointer or a reference."""
+    if "libc" not in text:
+        return text
+    bare = [n for n in VARIABLE if re.search(r"\buse\s+(?:::)?libc::(?:\{[^;]*\b)?%s\b(?!\s*::)" % n, text)]
+    called = r"(?<![\w.])((?:::)?libc::)(%s)\s*\(" % "|".join(VARIABLE)
+    if bare:
+        called += r"|(?<![\w.:])(?<!fn )(%s)\s*\(" % "|".join(bare)
+    out, last = [], 0
+    for match in re.finditer(called, text):
+        if match.start() < last:
+            continue
+        end = end_of(text, match.end())
+        name = match[2] or match[3]
+        own, words = VARIABLE[name]
+        given = [with_all_arguments("use libc::{%s};" % ",".join(bare) + g).split(";", 1)[1] for g in
+                 arguments(text[match.end():end - 1])]
+        if own <= len(given) <= own + words:
+            given[own:] = [" libc::word(%s)" % g.strip() for g in given[own:]]
+            given += [" 0"] * (own + words - len(given))
+        out += [text[last:match.end()], ",".join(given), ")"]
+        last = end
+    return "".join(out) + text[last:]
+
+
+def of_an_edition(text, edition):
+    """The text without what only rustc reads, and without the foreign functions that take any number of arguments,
+    which the compiler has no way to call. Before 2024 a block of foreign functions needs no `unsafe`."""
+    if "..." in text:
+        text = re.sub(r"(?:#\[[^\]]*\]\s*)*\bpub(?:\([^)]*\))?\s+(?:unsafe\s+)?fn\s+\w+\s*\([^;{}]*,\s*(?:\w+\s*:\s*)?"
+                      r"\.\.\.\s*,?\s*\)[^;{}]*;", lambda m: "\n" * m[0].count("\n"), text)
+    text = with_all_arguments(text)
+    # The standard library here is not above libc, so the number of the last error of libc is asked from libc.
+    text = re.sub(r"(?<=\bError::)last_os_error\(\)", "from_raw_os_error({ unsafe extern \"C\" { fn __errno_location() -> *mut "
+                  "i32; } unsafe { *__errno_location() } })", text)
+    # The function takes the reference itself here, and would keep a `&mut`. A new `&` of the same place goes in for it.
+    text = re.sub(r"\b((?:size|align)_of_val)\(\s*(\w+)\s*\)", r"\1(&*\2)", text)
+    text = re.sub(r"(?m)^\s*#!\[crate_(?:name|type)\s*=[^\]\n]*\]", "", text)
+    # The compiler does not find the type of `Self` for the method of a trait that is given as a function.
+    text = re.sub(r"\((?:AsRef::(as_ref)|Borrow::(borrow))\)", lambda m: "(|it| it.%s())" % (m[1] or m[2]), text)
+    if edition < "2024":
+        text = re.sub(r'(?<!unsafe )(?<!unsafe\t)\bextern(\s+"[A-Za-z-]+")?(\s*\{)',
+                      lambda m: "unsafe extern%s%s" % (m[1] or ' "C"', m[2]), text)
+    return text
+
+
+LITERAL = re.compile(r"""//[^\n]*|/\*.*?\*/|\b(?:b|c)?r(#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\(?:x..|u\{[^}]*\}|.)|[^\\'\n])'""", re.S)
+
+
+def hidden(text):
+    """The text with a mark in the place of each comment, string and character, and these. A mark has no bracket."""
+    kept = []
+
+    def hide(match):
+        kept.append(match[0])
+        return "\0%d\0" % (len(kept) - 1)
+
+    return LITERAL.sub(hide, text), kept
+
+
+def shown(text, kept):
+    return re.sub("\0(\\d+)\0", lambda m: kept[int(m[1])], text)
+
+
+def split_at(text, sign):
+    """The parts of a text between a sign that is in no bracket."""
+    parts, depth, begun = [], 0, 0
+    for at, letter in enumerate(text):
+        depth += {"(": 1, "[": 1, "{": 1, "<": 1, ")": -1, "]": -1, "}": -1}.get(letter, 0)
+        if letter == ">" and text[at - 1:at] not in ("-", "="):
+            depth -= 1
+        if letter == sign and not depth:
+            parts.append(text[begun:at])
+            begun = at + 1
+    return [p for p in parts + [text[begun:]] if p.strip()]
+
+
+def closing(text, start, pair):
+    """The place after the bracket that closes the one before start."""
+    depth, at = 1, start
+    while at < len(text) and depth:
+        if text[at] == pair[0]:
+            depth += 1
+        elif text[at] == pair[1] and text[at - 1] not in "-=":
+            depth -= 1
+        at += 1
+    return at
+
+
+def unsized_bound(bounds, traits):
+    """The one trait of `T + ?Sized`, if the project has `dyn T` somewhere, or None."""
+    parts = [b.strip() for b in split_at(bounds, "+")]
+    if "?Sized" not in parts:
+        return None
+    parts = [b for b in parts if b != "?Sized"]
+    return parts[0] if len(parts) == 1 and re.sub(r"<.*", "", parts[0], flags=re.S).split("::")[-1] in traits else None
+
+
+def behind_reference(name):
+    return r"&\s*('\w+)\s+(mut\s+)?%s(?!\w|::)" % name
+
+
+def structs_behind_dyn(texts, traits):
+    """{struct: (the place of its parameter `C: Trait + ?Sized` among the types, how many types it has, the trait)}, for
+    the ones that hold only an `&'a C`. The bound can be in the struct or in its `impl`s."""
+    found = {}
+    bounds = defaultdict(set)
+    for text in texts:
+        for match in re.finditer(r"\bimpl\s*<", text):
+            opened = closing(text, match.end(), "<>")
+            head = text[opened:text.index("{", opened)] if "{" in text[opened:] else ""
+            for one in split_at(text[match.end():opened - 1], ","):
+                name, _, said = one.partition(":")
+                trait = unsized_bound(said, traits)
+                for of in re.findall(r"(\w+)\s*<[^{}]*\b%s\b[^{}]*>" % name.strip(), head) if trait else []:
+                    bounds[of].add(trait)
+    for text in texts:
+        if "?Sized" not in text:
+            continue
+        for match in re.finditer(r"\bstruct\s+(\w+)\s*<", text):
+            opened = closing(text, match.end(), "<>")
+            start = re.compile(r"[{(;]").search(text, opened)
+            types = [g for g in split_at(text[match.end():opened - 1], ",") if not g.strip().startswith("'")]
+            fields = text[start.end():closing(text, start.end(), {"{": "{}", "(": "()"}.get(start[0], "{}"))]
+            for place, one in enumerate(types):
+                name, _, said = one.partition(":")
+                name = name.strip()
+                if "?Sized" not in said and not re.search(r"\b%s\s*:[^,{]*\?Sized" % name, text[opened:start.start()]):
+                    continue
+                trait = unsized_bound(said, traits) or (min(bounds[match[1]]) if len(bounds[match[1]]) == 1 else None)
+                behind = re.findall(behind_reference(name), fields)
+                if trait and behind and len(behind) == len(re.findall(r"\b%s\b" % name, fields)):
+                    public = re.search(r"\bpub(?:\([^)]*\))?\s*$", text[:match.start()])
+                    found[match[1], None if public else text] = place, len(types), trait
+    made = [name for text in texts for name in re.findall(r"\bstruct\s+(\w+)", text)]
+    # The name of a public one has to say which one it is. Another one is of its file only.
+    return {key: said for key, said in found.items() if key[1] or made.count(key[0]) == 1}
+
+
+def with_dyn_structs(text, structs, printed):
+    """The text where each of these structs has `&'a dyn Trait` in the place of `&'a C`, and lost its `C`. It is not
+    `Debug` any more, unless the trait is one of `printed`: for a `dyn` of another one it was not either."""
+    structs = {name: said for (name, file), said in structs.items() if file in (None, text) and name in text}
+    if not structs:
+        return text
+
+    def fixed(name, trait, part):
+        return re.sub(behind_reference(name), lambda m: "&%s %s(dyn %s + %s)" % (m[1], m[2] or "", trait, m[1]), part)
+
+    out, last = [], 0
+    for match in re.finditer(r"\b(?:struct\s+(\w+)|impl)\s*<", text):
+        opened = closing(text, match.end(), "<>")
+        start = re.compile(r"[{;]").search(text, opened)
+        if match.start() < last or not start or (match[1] and match[1] not in structs):
+            continue
+        done = closing(text, start.end(), "{}") if start[0] == "{" else start.end()
+        given, rest, gone = split_at(text[match.end():opened - 1], ","), text[opened:done], False
+        if match[1]:
+            place, count, trait = structs[match[1]]
+            types = [g for g in given if not g.strip().startswith("'")]
+            gone = types[place] if len(types) == count else False
+        else:
+            for name, (place, count, trait) in structs.items():
+                for said in re.finditer(r"\b%s\s*<" % name, text[opened:start.start()]):
+                    at = opened + said.end()
+                    types = [g.strip() for g in split_at(text[at:closing(text, at, "<>") - 1], ",")
+                             if not g.strip().startswith("'")]
+                    mine = [g for g in given if len(types) == count and g.partition(":")[0].strip() == types[place]]
+                    if mine:
+                        gone, own = mine[0], trait
+            trait = own if gone else None
+        if not gone:
+            continue
+        given.remove(gone)
+        rest = fixed(gone.partition(":")[0].strip(), trait, rest)
+        head = text[last:match.end() - 1].rstrip() + ("<%s>" % ",".join(given) if given else "")
+        if match[1] and trait.rpartition("::")[2] not in printed:
+            head = re.sub(r"(\bderive\s*\([^()]*?)\b(?:(?:::)?(?:std|core)::fmt::)?Debug\b\s*,?([^()]*\)[^;{}]*)\Z", r"\1\2", head)
+        out += [head, rest]
+        last = done
+    text = "".join(out) + text[last:]
+    out, last = [], 0
+    for match in re.finditer(r"(?<!struct )\b(%s)\s*(?:::)?<" % "|".join(structs), text):
+        if match.start() < last:
+            continue
+        ended = closing(text, match.end(), "<>")
+        place, count, _ = structs[match[1]]
+        given = split_at(text[match.end():ended - 1], ",")
+        types = [g for g in given if not g.strip().startswith("'")]
+        if len(types) != count:
+            continue
+        given.remove(types[place])
+        out += [text[last:match.end() - 1].removesuffix("::" if not given else "\0"),
+                "<%s>" % ",".join(given) if given else ""]
+        last = ended
+    return "".join(out) + text[last:]
+
+
+def without_slice_names(text):
+    """The text with the slice itself where a file has a name of its own for one, as in `type Names = [String];`, which
+    the compiler takes for a `dyn` and not for a slice."""
+    named = r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?type\s+(\w+)\s*=\s*(\[[^;\]]*\]|str)\s*;"
+    for name, slice_ in re.findall(named, text):
+        text = re.sub(r"(?<![\w:])(?<!type )%s\b(?!\s*::)" % name, lambda _: slice_, text)
+    return re.sub(named, "", text)
+
+
+def with_sizes_of_slices(text):
+    """The text where `size_of_val(&*self.x)` is a product, if the file says once what `x` is and it is a `Box<[T]>` or
+    the like. The compiler takes no slice for the `T` of `size_of_val`."""
+    def put(match):
+        fields = re.findall(r"\b%s\s*:\s*([^\n]+?),?[ \t]*(?:\0\d+\0)?\n" % match[1], text)
+        kinds = {f for f in fields if re.fullmatch(r"(?:Box|Rc|Arc)<\[[^;]*\]>", f)}
+        if len(kinds) != 1:
+            return match[0]
+        return "(self.%s.len() * ::core::mem::size_of::<%s>())" % (match[1], kinds.pop().partition("[")[2][:-2])
+
+    return re.sub(r"\b(?:\w+::)*size_of_val\(\s*&\*\s*self\.(\w+)\s*\)", put, text)
+
+
+def with_dyn(text, traits):
+    """The text where a function that takes `&C`, with `C: Trait + ?Sized`, takes `&dyn Trait`. The compiler has no type
+    parameter without a size, so nobody could give the first one a `&dyn Trait`. The second one takes that, and a
+    reference to a type with a size too. Only for a trait that the project has behind `dyn`, and for a `C` that the
+    function names nowhere else."""
+    if "?Sized" not in text:
+        return text
+    text = re.sub(r"(&\s*(?:'\w+\s+)?(?:mut\s+)?)\(\s*impl\s+([^()]*?)\s*\)", lambda m: m[1] + "dyn " + unsized_bound(
+        m[2], traits) if unsized_bound(m[2], traits) else m[0], text)
+    out, last = [], 0
+    for match in re.finditer(r"\bfn\s+\w+\s*<", text):
+        if match.start() < last:
+            continue
+        opened = closing(text, match.end(), "<>")
+        between = re.match(r"\s*\(", text[opened:])
+        if not between:
+            continue
+        begun = opened + between.end()
+        ended = closing(text, begun, "()")
+        body = re.compile(r"[{;]").search(text, ended)
+        if not body:
+            continue
+        tail, done = text[ended:body.start()], closing(text, body.end(), "{}") if body[0] == "{" else body.end()
+        inside = text[body.end():done]
+        given, taken = split_at(text[match.end():opened - 1], ","), text[begun:ended - 1]
+        result, _, where = tail.partition("where")
+        wheres = split_at(where, ",")
+        for one in list(given):
+            name, _, bounds = one.partition(":")
+            name = name.strip()
+            if not re.fullmatch(r"\w+", name):
+                continue
+            mine = [w for w in wheres if w.partition(":")[0].strip() == name]
+            trait = unsized_bound(" + ".join(filter(str.strip, [bounds] + [w.partition(":")[2] for w in mine])), traits)
+            word = r"\b%s\b" % name
+            rest = [g for g in given if g is not one] + [w for w in wheres if w not in mine] + [result, inside]
+            behind = r"&\s*('\w+\s+)?(mut\s+)?%s(?!\w|::)" % name
+            if not trait or any(re.search(word, r) for r in rest) or \
+                    len(re.findall(word, taken)) != len(re.findall(behind, taken)):
+                continue
+            taken = re.sub(behind, lambda m: "&%s%s%s" % (m[1] or "", m[2] or "", "(dyn %s + %s)" % (trait, m[1].strip())
+                                                          if m[1] else "dyn " + trait), taken)
+            given.remove(one)
+            wheres = [w for w in wheres if w not in mine]
+        if len(given) != len(split_at(text[match.end():opened - 1], ",")):
+            head = text[last:match.end() - 1] + ("<%s>" % ",".join(given) if given else "")
+            out.append("%s(%s)%s%s" % (head, taken, result, "where" + ",".join(wheres) + " " if wheres else ""))
+            last = body.start()
+    return "".join(out) + text[last:]
+
+
+def texts_of(packages):
+    return [file.read_text(encoding="utf-8") for package in packages
+            for file in Path(package["manifest_path"]).parent.rglob("*.rs")]
+
+
+def traits_behind_dyn(texts):
+    """The names of the traits that these texts have and put behind a `dyn`."""
+    made, used = set(), set()
+    for text in texts:
+        made |= set(re.findall(r"\btrait\s+(\w+)", text))
+        used |= set(re.findall(r"\bdyn\s+(?:\w+::)*(\w+)", text))
+    return made & used
+
+
+def modules_of(text):
+    """The names of the modules that a file has in files of their own, and that no `#[path]` places."""
+    text = hidden(text)[0]
+    found = re.finditer(r"((?:#\s*\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?\bmod\s+(?:r#)?(\w+)\s*;", text)
+    return [m[2] for m in found if not re.search(r"\bpath\s*=", m[1])]
+
+
+def with_files(folder, before, package):
+    """Brings what a crate reads from outside the folder of its root into the crate, where the compiler looks for it:
+    the files of `include!`, `include_str!` and `include_bytes!`, and the modules that a `#[path]` places, with those
+    below them. before: the folder that the sources were in."""
+    home, place = Path(package["manifest_path"]).parent, folder / "src"
+    read = (r'(\binclude(?:_str|_bytes)?!\s*\(\s*)(?:concat!\s*\(\s*env!\s*\(\s*"CARGO_MANIFEST_DIR"\s*\)\s*,\s*'
+            r'((?:"[^"]+"\s*,?\s*)+)\)|"([^"]+)")(\s*,?\s*\))')
+    placed = r'(?m)^([^\n"]*#\s*\[\s*(?:cfg_attr\s*\([^"\]]*,\s*)?path\s*=\s*)"([^"]+)"'
+    brought, taken = {}, 0
+    # A file here, where it was, and the folder of its modules here and there, if it came from outside.
+    files = [(file, before / file.relative_to(place), None) for file in place.rglob("*.rs")]
+
+    def bring(named, inside):
+        """The place here of a file from outside."""
+        nonlocal taken
+        if named not in brought:
+            taken += 1
+            brought[named] = place / "included" / (inside % (taken, re.sub(r"[^A-Za-z0-9_.-]", "_", named.name)))
+            brought[named].parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(named, brought[named])
+        return brought[named]
+
+    for file, was, modules in files:
+        def seen_from(named, inside):
+            """The path to write for this file, or None if there is nothing to change."""
+            if not named.is_file() or (before in named.parents and before in was.parents):
+                return None
+            here = place / named.relative_to(before) if before in named.parents else bring(named, inside)
+            return Path(os.path.relpath(here, file.parent)).as_posix()
+
+        def put_text(match):
+            named = home / "".join(re.findall(r'"([^"]+)"', match[2])).lstrip("/") if match[2] else was.parent / match[3]
+            path = seen_from(Path(os.path.normpath(named)), "%d_%s")
+            return '%s"%s"%s' % (match[1], path, match[4]) if path else match[0]
+
+        def put_module(match):
+            named = Path(os.path.normpath(was.parent / match[2]))
+            is_new, path = named not in brought, seen_from(named, "%d/%s")
+            if not path or "//" in match[1]:
+                return match[0]
+            if is_new and named in brought:
+                files.append((brought[named], named, (brought[named].parent, named.parent)))
+            return '%s"%s"' % (match[1], path)
+
+        text = file.read_text(encoding="utf-8")
+        for name in modules_of(text) if modules else ():
+            for own in ("%s.rs" % name, "%s/mod.rs" % name):
+                if (modules[1] / own).is_file():
+                    (modules[0] / own).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(modules[1] / own, modules[0] / own)
+                    files.append((modules[0] / own, modules[1] / own, (modules[0] / name, modules[1] / name)))
+        changed = re.sub(placed, put_module, re.sub(read, put_text, text))
+        if changed != text or modules:
+            file.write_text(changed, encoding="utf-8", newline="")
+
+
+def variables(package, crate):
+    """What Cargo gives to `env!`."""
+    version = package["version"]
+    numbers, _, pre = version.split("+")[0].partition("-")
+    major, minor, patch = numbers.split(".")
+    return {
+        "CARGO_PKG_NAME": package["name"], "CARGO_PKG_VERSION": version, "CARGO_PKG_VERSION_MAJOR": major,
+        "CARGO_PKG_VERSION_MINOR": minor, "CARGO_PKG_VERSION_PATCH": patch, "CARGO_PKG_VERSION_PRE": pre,
+        "CARGO_PKG_AUTHORS": ":".join(package.get("authors") or []),
+        "CARGO_PKG_DESCRIPTION": package.get("description") or "",
+        "CARGO_PKG_HOMEPAGE": package.get("homepage") or "",
+        "CARGO_PKG_REPOSITORY": package.get("repository") or "",
+        "CARGO_PKG_LICENSE": package.get("license") or "",
+        "CARGO_MANIFEST_DIR": str(Path(package["manifest_path"]).parent), "CARGO_CRATE_NAME": crate,
+    }
+
+
+def copy_package(package, folder):
+    """Copies a package, without what a build made, without links and without the packages in it."""
+    source = Path(package["manifest_path"]).parent
+
+    def left_out(where, names):
+        here = Path(where)
+        return [n for n in names if n in (".git", "target") or (here / n).is_symlink()
+                or (here / n / "Cargo.toml").is_file()]
+
+    shutil.copytree(source, folder, ignore=left_out)
+
+
+def root_in_place(folder, package, target, kind):
+    """Puts the root of a target where the compiler looks for it: src/lib.rs or src/main.rs."""
+    source = Path(package["manifest_path"]).parent
+    root = folder / Path(target["src_path"]).relative_to(source)
+    text = root.read_text(encoding="utf-8")
+    place = folder / "src"
+    if root.parent != place:
+        # The modules of a root are beside it, so they come with it.
+        shutil.copytree(root.parent, place, dirs_exist_ok=True, ignore=shutil.ignore_patterns("src"))
+    for other in ("lib.rs", "main.rs", "lib.rt", "main.rt"):
+        (place / other).unlink(missing_ok=True)
+    final = place / kind
+    final.write_text(text, encoding="utf-8", newline="")
+    if not (place / "bin" / "mod.rs").exists():
+        shutil.rmtree(place / "bin", ignore_errors=True)  # Each program is a crate of its own.
+    return final
+
+
+def numbers(version):
+    return [int(n) for n in re.split(r"[-+]", version)[0].split(".")]
+
+
+def patch(folder, package, patches):
+    """Gives a crate its patch. The one of another version will do if it fits without a doubt."""
+    for file in folder.rglob("*.rs"):
+        lines = file.read_bytes()
+        if b"\r\n" in lines:
+            file.write_bytes(lines.replace(b"\r\n", b"\n"))
+
+    def fits(file, *more):
+        command = ["patch", "-p1", "--fuzz=0", "-s", "-f", "--no-backup-if-mismatch", "-d", str(folder)]
+        return subprocess.run(command + ["-i", str(file.resolve()), *more], stdout=subprocess.DEVNULL).returncode == 0
+
+    found = {}
+    for file in patches.glob(package["name"] + "-*.patch"):
+        version = file.stem[len(package["name"]) + 1:]
+        if version[:1].isdigit():
+            found[version] = file
+    own = package["version"]
+    if own in found:
+        if not fits(found[own]):
+            die("%s does not fit the sources" % found[own].name)
+        return True
+    near = [v for v in found if numbers(v)[0] == numbers(own)[0]]
+    for version in sorted(near, key=lambda v: abs(numbers(v)[-1] - numbers(own)[-1])):
+        if fits(found[version], "--dry-run"):
+            return fits(found[version])
+    if near:
+        newest = max(near, key=numbers)
+        print("from-cargo: %s %s goes without a patch. There is one for %s: cargo update -p %s --precise %s" % (
+            package["name"], own, newest, package["name"], newest), file=sys.stderr)
+    return False
+
+
+# Macros
+
+def stand_in(args, package):
+    """The folder of what takes the place of this crate, or None. One is for all versions that go for each other."""
+    major, minor = numbers(package["version"])[:2]
+    folder = args.standins / ("%s-%s" % (package["name"], major if major else "0.%d" % minor))
+    fits = (args.ported / ("%s-%s.patch" % (package["name"], package["version"]))).is_file()
+    return folder if folder.is_dir() and not fits else None
+
+
+def left_out(package, refused):
+    if refused:
+        print("from-cargo: %s is for rustc to build, and this of what it offers can't be called from Guizo:\n  %s"
+              % (package["name"], "\n  ".join(refused)), file=sys.stderr)
+
+
+def for_front(folder, node):
+    """The links of a stand-in that its front uses: `front` in `[package.metadata.guizo]` of its rustc/Cargo.toml."""
+    said = tomllib.loads((folder / "rustc/Cargo.toml").read_text(encoding="utf-8"))["package"]
+    named = said.get("metadata", {}).get("guizo", {}).get("front", [])
+    return [d for d in node["deps"] if d["name"] in named]
+
+
+def put_stand_in(to, name, folder, package, features, lock, links, names):
+    """Writes the crate `name`, which is the front, and `name_rustc`, which has the real crate behind it. Returns the
+    entries of both."""
+    front, behind = to / "crates" / name, name + "_rustc"
+    shutil.copytree(folder / "src", front / "src")
+    others = sorted((extern, names[one]) for extern, one in links if names[one] != extern)
+    called = package["name"].replace("-", "_") + "_rustc"
+    if called != behind:  # A second version of the crate has its version in its name.
+        others.append((called, behind))
+    if others:
+        with open(front / "src/lib.rs", "a", encoding="utf-8", newline="") as file:
+            file.write("\n" + "".join("extern crate %s as %s;\n" % (b, a) for a, b in others))
+    real = to / "real" / behind
+    (real / "src").mkdir(parents=True)
+    shutil.copyfile(folder / "rustc/lib.rs", real / "src/lib.rs")
+    manifest = (folder / "rustc/Cargo.toml").read_text(encoding="utf-8")
+    where = {"version": "=" + package["version"]} if package["source"] and package["source"].startswith("registry") \
+        else {"path": str(Path(package["manifest_path"]).parent)}
+    where.update({"default-features": False, "features": sorted(features)})
+    line = "%s = { %s }" % (package["name"], ", ".join("%s = %s" % (k, json.dumps(v)) for k, v in where.items()))
+    manifest, count = re.subn(r"(?m)^%s = .*$" % re.escape(package["name"]), lambda _: line, manifest)
+    if count != 1:
+        die("%s has to name %s once" % (folder / "rustc/Cargo.toml", package["name"]))
+    (real / "Cargo.toml").write_text(manifest, encoding="utf-8", newline="")
+    said = tomllib.loads(manifest)["package"]
+    entry, refused = across.write_halves(to, behind, {"name": said["name"], "folder": real},
+                                         {"name": behind, "src_path": str(real / "src/lib.rs")}, [], lock,
+                                         said.get("metadata", {}).get("guizo", {}))
+    left_out(said, refused)
+    return {name: {"path": "crates/" + name, "edition": "2024", "features": sorted(features), "tests": False,
+                   "deps": [behind, *sorted(names[one] for _, one in links), "alloc", "std"]}, behind: entry}
+
+
+# A macro under one of these is there for the tests of its own crate.
+NEVER_BUILT = r"test|doctest|miri|coverage|coverage_nightly|docsrs|__\w+"
+FRAGMENTS = {"ident": r"(?:r#)?\w+", "literal": r'(?:"(?:[^"\\]|\\.)*"|\w+)', "meta": r"[^\]]*",
+             "path": r"(?:r#)?\w+(?:\s*::\s*(?:r#)?\w+)*"}
+
+
+def without_comments(text):
+    """The text with spaces in the place of each comment, so that every other place stays where it was."""
+    return re.sub(r'"(?:[^"\\]|\\.)*"|//[^\n]*|/\*.*?\*/',
+                  lambda one: one[0] if one[0][0] == '"' else re.sub(r"[^\n]", " ", one[0]), text, flags=re.S)
+
+
+def past_bracket(text, start):
+    """The place after the bracket that belongs to the one before start, whichever of the three it is."""
+    depth, at = 1, start
+    while at < len(text) and depth:
+        if text[at] == '"':
+            at = re.compile(r'"(?:[^"\\]|\\.)*"', re.S).match(text, at).end()
+            continue
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(text[at], 0)
+        at += 1
+    return at
+
+
+def matcher(pattern):
+    """A regular expression for the pattern of a `macro_rules!`, and its names. Each name is a group. One inside of a
+    `$( )*` has the text of all the turns."""
+    out, at, names = [], 0, []
+    while at < len(pattern):
+        name = re.compile(r"\$(\w+)\s*:\s*(\w+)").match(pattern, at)
+        if pattern[at].isspace():
+            at += 1
+        elif name:
+            out.append("(?P<%s>%s)" % (name[1], FRAGMENTS.get(name[2], ".+?")))
+            names.append(name[1])
+            at = name.end()
+        elif pattern.startswith("$(", at):
+            end = past_bracket(pattern, at + 2)
+            inside, inner = matcher(pattern[at + 2:end - 1])
+            tail = re.compile(r"\s*([^\s*+?])?\s*([*+?])").match(pattern, end)
+            if not tail or len(inner) > 1:
+                raise ValueError("a repetition")
+            turn = re.sub(r"\(\?P<\w+>", "(?:", inside)
+            between = r"\s*(?:%s\s*)?" % re.escape(tail[1]) if tail[1] else r"\s*"
+            out.append("(%s(?:%s%s)%s)" % ("?P<%s>" % inner[0] if inner else "?:", turn, between, tail[2]))
+            names += inner
+            at = tail.end()
+        else:
+            word = re.compile(r"\w+|.").match(pattern, at)
+            out.append(re.escape(word[0]))
+            at = word.end()
+    return r"\s*".join(out), names
+
+
+def turns_of(text, at):
+    """What the names of the `macro_rules!` around the place at stand for, in each call of it: a crate can write its
+    derives with one."""
+    for rules in re.finditer(r"\bmacro_rules!\s*(\w+)\s*[({]", text):
+        end = past_bracket(text, rules.end())
+        if not rules.start() < at < end:
+            continue
+        arm = text.index("(", rules.end())
+        pattern, names = matcher(text[arm + 1:past_bracket(text, arm + 1) - 1])
+        turns = []
+        for call in re.finditer(r"(?m)^\s*%s!\s*[({]" % re.escape(rules[1]), text):
+            said = text[call.end():past_bracket(text, call.end()) - 1]
+            match = re.fullmatch(r"\s*%s\s*" % pattern, said, re.S)
+            if not match:
+                raise ValueError("%s!(%s)" % (rules[1], " ".join(said.split())[:60]))
+            turns.append({name: match[name] or "" for name in names})
+        return turns
+    raise ValueError("a name that no `macro_rules!` gives")
+
+
+def macros_in(package):
+    """[(kind, name, attributes that go with it, function)] of a crate of macros, from the text of its root."""
+    root = library_of(package)["src_path"]
+    text = without_comments(Path(root).read_text(encoding="utf-8"))
+    found = []
+    for match in re.finditer(r"#\s*\[\s*proc_macro(_derive|_attribute)?\b\s*(\()?", text):
+        said = text[match.end():end_of(text, match.end())] if match[2] else ""
+        function = re.search(r"\bpub\s+fn\s+(\$?\w+)", text[match.end():])
+        begun = max(text.rfind(sign, 0, match.start()) for sign in "};{") + 1
+        if not function or re.search(r"#\s*\[\s*cfg\s*\(\s*(?:%s)\s*\)" % NEVER_BUILT, text[begun:match.end() + function.start()]):
+            continue
+        kind = {"_derive": "derive", "_attribute": "attribute", None: "function"}[match[1]]
+        helpers = re.search(r"\battributes\s*\((.*)\)", said, re.S)
+        name = re.match(r"\s*(\$?\w+)", said) if kind == "derive" else function
+        try:
+            if not name:
+                raise ValueError("a derive that has no name")
+            turns = turns_of(text, match.start()) if "$" in name[1] + function[1] else [{}]
+        except ValueError as error:
+            die("%s: from-cargo can't read %s" % (root, error))
+        for turn in turns:
+            fill = lambda what: re.sub(r"\$(\w+)", lambda one: turn.get(one[1], one[0]), what)  # noqa: B023
+            found.append((kind, fill(name[1]), re.findall(r"\w+", fill(helpers[1])) if helpers else [], fill(function[1])))
+    return found
+
+
+def without_marks(text):
+    """The root of a crate of macros as an ordinary library: the attributes that mark a macro are gone."""
+    out, last = [], 0
+    for match in re.finditer(r"#\s*\[\s*proc_macro(?:_derive|_attribute)?\b\s*(\()?", text):
+        end = text.index("]", end_of(text, match.end()) if match[1] else match.end()) + 1
+        out += [text[last:match.start()], "\n" * text.count("\n", match.start(), end)]
+        last = end
+    return "".join(out) + text[last:]
+
+
+# These write text for the pages of a crate, and nothing of the program. They need not run.
+FOR_PAGES = {"document-features"}
+
+
+def write_stub(folder, macros, for_pages=False):
+    """What stands for a crate of macros in the program: its names, so that a `use` of them still holds."""
+    lines = ["// Written by from-cargo. The macros of this crate ran before the compiler."]
+    for _, name, _, _ in macros:
+        gives = '""' if for_pages else "compile_error!(\"from-cargo did not write out `%s`\");" % name
+        lines += ["#[macro_export]", "macro_rules! %s {" % name, "    ($($t:tt)*) => { %s };" % gives, "}"]
+    (folder / "src").mkdir(parents=True)
+    (folder / "src" / "lib.rs").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="")
+
+
+def macro_program(args, packages, nodes, wanted_macros, said):
+    """Builds `expand` with these crates of macros in it, and returns the program."""
+    here = metadata([os.environ.get("CARGO", "cargo"), "metadata", "--locked", "--manifest-path",
+                     str(HERE / "expand" / "Cargo.toml")] + (["--offline"] if args.offline else []))
+    packages = dict(packages, **{p["id"]: p for p in here["packages"]})
+    ours = {n["id"]: n for n in here["resolve"]["nodes"]}
+    shared = {(p["name"], numbers(p["version"])[0]): p["id"] for p in here["packages"]}
+
+    def same(one):
+        key = (packages[one]["name"], numbers(packages[one]["version"])[0])
+        return shared[key] if key in SHARED else one
+
+    # A shared package gets what every version of it was asked for.
+    merged = {}
+    for one, node in [*nodes.items(), *ours.items()]:
+        entry = merged.setdefault(same(one), {"id": same(one), "features": set(), "deps": {}})
+        entry["features"] |= set(node["features"])
+        for link in node["deps"]:
+            if any(k["kind"] is None for k in link["dep_kinds"]):
+                entry["deps"][link["name"]] = dict(link, pkg=same(link["pkg"]))
+    merged = {i: dict(n, deps=list(n["deps"].values())) for i, n in merged.items()}
+    driver = here["resolve"]["root"]
+    order, links = closure(merged, sorted(wanted_macros) + [d["pkg"] for d in merged[driver]["deps"]], False)
+    names = crate_names(packages, order)
+    args.in_program = {one: names[one] for one in wanted_macros}
+
+    key = hashlib.sha256()
+    for one in order:
+        key.update(("%s %s\n" % (one, sorted(merged[one]["features"]))).encode())
+    for file in [Path(__file__), *sorted(HERE.glob("expand/**/*.rs")), *sorted(HERE.glob("proc_macro/**/*.rs")),
+                 *sorted(args.ported.glob("*.patch"))]:
+        key.update(file.read_bytes())
+    folder = args.to / "macros"
+    program, stamp = folder / "target/debug/expand", folder / "key"
+    if program.is_file() and stamp.is_file() and stamp.read_text() == key.hexdigest():
+        return program
+
+    shutil.rmtree(folder, ignore_errors=True)
+    (folder / "crates").mkdir(parents=True)
+    shutil.copytree(HERE / "proc_macro", folder / "crates" / "proc_macro")
+    shutil.copytree(HERE / "expand" / "src", folder / "crates" / "expand" / "src")
+    crates = {"proc_macro": {"path": "crates/proc_macro", "edition": "2021", "deps": ["proc_macro2"]}}
+    table = ["// Written by from-cargo.", "use proc_macro2::TokenStream;", "",
+             "pub enum Run {", "    One(fn(TokenStream) -> TokenStream),",
+             "    Two(fn(TokenStream, TokenStream) -> TokenStream),", "}", "",
+             "pub struct Entry {", "    pub kind: &'static str,", "    pub name: &'static str,",
+             "    pub package: &'static str,", "    pub helpers: &'static [&'static str],", "    pub run: Run,", "}",
+             "",
+             "pub fn table() -> Vec<Entry> {", "    vec!["]
+    for one in order:
+        package, name = packages[one], names[one]
+        features = set(merged[one]["features"])
+        if package["name"] in ("proc-macro2", "quote"):
+            features.discard("proc-macro")
+        script = {} if one in shared.values() else said.get(one, {})
+        if package["name"] == "proc-macro2":
+            script = {"cfgs": ["span_locations"]}  # What its build script says of the feature that `expand` asks for.
+        entry, _, root = make_crate(args, folder, name, package, library_of(package), "lib.rs", links[one], names,
+                                    script, features)
+        if package["name"] not in ("proc-macro2", "unicode-ident"):
+            entry["deps"].append("proc_macro")
+        if one in wanted_macros:
+            root.write_text(without_marks(root.read_text(encoding="utf-8")), encoding="utf-8", newline="")
+            for kind, macro, helpers, function in macros_in(package):
+                run_as = "Run::%s(%s::%s)" % ("Two" if kind == "attribute" else "One", name, function)
+                table.append('        Entry { kind: "%s", name: "%s", package: "%s", helpers: &[%s], run: %s },'
+                             % (kind, macro, name, ", ".join('"%s"' % h for h in helpers), run_as))
+        crates[name] = entry
+    table += ["    ]", "}", ""]
+    (folder / "crates/expand/src/table.rs").write_text("\n".join(table), encoding="utf-8", newline="")
+    crates["expand"] = {"path": "crates/expand", "edition": "2021",
+                        "deps": sorted({names[i] for i in wanted_macros} | {"proc_macro2", "quote", "syn"})}
+    write_manifest(folder, "expand", "0.1.0", crates)
+    print("from-cargo: building the macros of the project: %s" % ", ".join(sorted(names[i] for i in wanted_macros)),
+          file=sys.stderr)
+    done = subprocess.run([sys.executable, str(args.cargo_guizo), "build"], cwd=folder)
+    if done.returncode != 0 or not program.is_file():
+        die("the macros of the project do not build. Their sources are in %s" % folder)
+    stamp.write_text(key.hexdigest())
+    return program
+
+
+def write_manifest(folder, name, version, crates):
+    manifest = {"name": name, "version": version, "crates": crates}
+    (folder / "Rattle.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+                                        encoding="utf-8", newline="")
+
+
+# Crates
+
+def inside(text, start):
+    """The place of the `>` that closes the `<` before start."""
+    depth, at = 1, start
+    while at < len(text) and depth:
+        depth += {"<": 1, ">": 0 if text[at - 1] in "-=" else -1}.get(text[at], 0)
+        at += 1
+    return at - 1
+
+
+def with_any(text):
+    """The text where a function that asks for `type_name::<E>()` of its own `E` says that `E` is `Any`. The compiler
+    reads the name from what `Any` gives, and a caller has a type without borrows there in almost every program."""
+    for match in reversed(list(re.finditer(r"\btype_name::<(\w+)>\(\)", text))):
+        heads = list(re.finditer(r"\bfn\s+\w+\s*(<)?", text[:match.start()]))
+        if not heads or not heads[-1][1]:
+            continue
+        start = heads[-1].end()
+        end = inside(text, start)
+        one = re.search(r"(?:^|,)\s*%s\s*(:?)" % match[1], text[start:end])
+        if not one:
+            continue
+        # The bounds end at the comma of the next parameter, which is outside every bracket.
+        at, depth = start + one.end(), 0
+        while at < end and (depth or text[at] != ","):
+            depth += 1 if text[at] in "<([" else -1 if text[at] in ")]" or (text[at] == ">" and text[at - 1] != "-") else 0
+            at += 1
+        if not re.search(r"\bAny\b", text[start + one.end():at]):
+            bounds = text[:at].rstrip()
+            text = bounds + (" + " if one[1] else ": ") + "::core::any::Any" + text[len(bounds):]
+    return text
+
+
+def with_unsafe_changes(text):
+    """The text of an edition before 2024, where `env::set_var` and `env::remove_var` are safe to call. The compiler has
+    them as 2024 does, so each call gets an `unsafe` block."""
+    out, last = [], 0
+    for match in re.finditer(r"(?<![\w:])(?:(?:::)?std::)?env::(?:set_var|remove_var)\s*\(", text):
+        begun = text.rfind("\n", 0, match.start()) + 1
+        if match.start() < last or "//" in text[begun:match.start()] or re.search(r"unsafe\s*\{\s*$", text[:match.start()]):
+            continue
+        depth, at, quoted = 1, match.end(), False
+        while at < len(text) and depth:
+            if quoted:
+                at += text[at] == "\\"
+                quoted = text[at:at + 1] != '"'
+            else:
+                quoted = text[at] == '"'
+                depth += {"(": 1, ")": -1}.get(text[at], 0)
+            at += 1
+        out += [text[last:match.start()], "unsafe { ", text[match.start():at], " }"]
+        last = at
+    return "".join(out) + text[last:]
+
+
+# The keywords of Rust and those of Guizo.
+KEYWORDS = set("""
+Self _ abstract as async await become box break const continue crate do dyn else ensures enum extern
+false final fn for gen ghost if impl in let loop macro match mod move mut override priv pub ref
+requires return self static struct super trait true try type typeof unsafe unsized use virtual where
+while yield
+""".split())
+
+
+def with_plain_names(text):
+    """The text with `r#name` as `name`, which is the same. The compiler takes the first one for a keyword alone."""
+    if "r#" not in text:
+        return text
+    text, kept = hidden(text)
+    return shown(re.sub(r"\br#(\w+)", lambda one: one[0] if one[1] in KEYWORDS else one[1], text), kept)
+
+
+def end_of_type(text, start):
+    """The place of the first `{`, `;`, `,`, `where` or closing bracket after start that is in no bracket."""
+    depth, at, word = 0, start, re.compile(r"\bwhere\b")
+    while at < len(text):
+        letter = text[at]
+        if not depth and (letter in "{;,)]" or (letter == ">" and text[at - 1] not in "-=")
+                          or word.match(text, at)):
+            break
+        depth += {"(": 1, "[": 1, "<": 1, ")": -1, "]": -1}.get(letter, 0)
+        depth -= letter == ">" and text[at - 1] not in "-="
+        at += 1
+    return at
+
+
+def with_own_captures(text):
+    """The text of an edition before 2024, where the `impl Trait` that a function returns holds only the lifetimes that
+    its bounds name. The compiler goes by the rule of 2024, so each one gets a `use<..>` that says the older rule. In a
+    trait and its impls the two rules are one. A lifetime that a reference in a bound can reach goes along, since the
+    compiler doesn't shorten it to the one that the bound names."""
+    if "impl" not in text or "->" not in text:
+        return text
+    text, kept = hidden(text)
+
+    def names_of(given):
+        words = [re.sub(r"^\s*(?:#\[[^\]]*\]\s*)*(?:const\s+)?", "", g) for g in split_at(given, ",")]
+        return [w for w in (re.split(r"[:=]", g)[0].strip() for g in words) if w and not w.startswith("'")]
+
+    def lifetimes_of(given):
+        return list(dict.fromkeys(h for h in re.findall(r"'\w+", given) if h not in ("'_", "'static")))
+
+    blocks = []  # (where the body begins, where it ends, its parameters, whether it is of a trait)
+    for match in re.finditer(r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(impl|trait)\b", text):
+        generics = re.match(r"\s*<", text[match.end():]) if match[1] == "impl" else None
+        opened = closing(text, match.end() + generics.end(), "<>") if generics else match.end()
+        begun = text.find("{", opened)
+        if begun < 0:
+            continue
+        given = text[match.end() + generics.end():opened - 1] if generics else ""
+        blocks.append((begun + 1, closing(text, begun + 1, "{}"), given,
+                       match[1] == "trait" or bool(re.search(r"\bfor\b(?!\s*<)", text[opened:begun]))))
+
+    out, last = [], 0
+    for match in re.finditer(r"\bfn\s+\w+\s*(<)?", text):
+        opened = closing(text, match.end(), "<>") if match[1] else match.end()
+        between = re.match(r"\s*\(", text[opened:])
+        if not between:
+            continue
+        ended = closing(text, opened + between.end(), "()")
+        arrow = re.match(r"\s*->", text[ended:])
+        if not arrow or re.search(r"\bimpl\b", text[opened:ended]):  # An `impl` argument has no name to give.
+            continue
+        begun = ended + arrow.end()
+        result = text[begun:end_of_type(text, begun)]
+        if not re.search(r"\bimpl\b", result) or "use<" in result or "$" in text[match.start():begun + len(result)]:
+            continue
+        outer = [b for b in blocks if b[0] <= match.start() < b[1]]
+        own = names_of(text[match.end():opened - 1]) if match[1] else []
+        around = []
+        if outer:
+            # A function in the body of another one has nothing of the `impl` around both.
+            before = text[outer[-1][0]:match.start()]
+            if before.count("{") == before.count("}"):
+                if outer[-1][3]:
+                    continue
+                own, around = names_of(outer[-1][2]) + own, lifetimes_of(outer[-1][2])
+        at, given = 0, split_at(text[opened + between.end():ended - 1], ",")
+        while (one := re.compile(r"\bimpl\b").search(result, at)):
+            end = end_of_type(result, one.end())
+            # A reference that a closure is given or gives has a lifetime of its own.
+            bounds = re.sub(r"\bFn(?:Mut|Once)?\s*\([^()]*\)(?:\s*->\s*&)?", "", result[one.end():end])
+            bounds = re.sub(r"&(?!\s*')", "&'_ ", bounds)
+            passed = {"'static", *re.findall(r"'\w+", " ".join(re.findall(r"\bfor\s*<([^>]*)>", bounds)))}
+            held = [h for h in dict.fromkeys(re.findall(r"'\w+", bounds)) if h not in passed]
+            at = one.end()
+            beside = [g for g in given if set(lifetimes_of(g)) & set(held)]
+            if any(re.search(r"&(?!\s*')|'_", g) for g in beside):
+                continue  # What goes along has no name.
+            if held:
+                held = list(dict.fromkeys(held + around + lifetimes_of(" ".join(beside))))
+            result = result[:end].rstrip() + " + use<%s>" % ", ".join(held + own) + result[len(result[:end].rstrip()):]
+        size = end_of_type(text, begun) - begun
+        out += [text[last:begun], result]
+        last = begun + size
+    return shown("".join(out) + text[last:], kept)
+
+
+def with_static_boxes(text):
+    """The text where a closure's parameter `Box<dyn Trait>` is `Box<dyn Trait + 'static>`. The compiler takes the first
+    one for a box that may borrow, and then refuses to give it to a thread."""
+    def fixed(match):
+        said, at = match[0], 0
+        while (at := said.find("Box<dyn ", at)) >= 0:
+            at += len("Box<")
+            end = inside(said, at)
+            if not re.search(r"\+\s*'\w+\s*$", said[at:end]):
+                said = said[:end] + " + 'static" + said[end:]
+        return said
+
+    return re.sub(r"(?<=[(=,{])(\s*(?:move\s+)?)\|[^|;{}]*:[^|;{}]*\bBox<dyn [^|;{}]*\|", fixed, text)
+
+
+def make_crate(args, to, name, package, target, kind, links, names, said, features):
+    """Writes the folder of one crate. Returns its entry in the manifest, whether it has a patch, and its root."""
+    folder = to / "crates" / name
+    copy_package(package, folder)
+    patched = patch(folder, package, args.ported)
+    root = root_in_place(folder, package, target, kind)
+    if said.get("out_dir"):
+        shutil.copytree(said["out_dir"], folder / "out")
+        for file in (folder / "src").rglob("*.rs"):
+            text = file.read_text(encoding="utf-8")
+            file.write_text(with_includes(text, folder / "out"), encoding="utf-8", newline="")
+    with_files(folder, Path(target["src_path"]).parent, package)
+    for file in (folder / "src").rglob("*.rs"):
+        text = file.read_text(encoding="utf-8")
+        changed = with_files_of_its_own(text, file, folder) if "include!" in text else text
+        changed = with_plain_names(of_an_edition(changed, target["edition"]))
+        if args.behind_dyn and not package["source"]:
+            changed, kept = hidden(changed)
+            changed = with_sizes_of_slices(without_slice_names(changed))
+            changed = shown(with_dyn(with_dyn_structs(changed, args.structs, args.printed), args.behind_dyn), kept)
+        if changed != text:
+            file.write_text(changed, encoding="utf-8", newline="")
+    for file in (folder / "src").rglob("*.rs") if not package["source"] else ():
+        text = file.read_text(encoding="utf-8")
+        changed = with_static_boxes(with_any(text))
+        if target["edition"] < "2024":
+            changed = with_own_captures(with_unsafe_changes(changed))
+        if changed != text:
+            file.write_text(changed, encoding="utf-8", newline="")
+    cfgs, features = said.get("cfgs", []), list(features)
+    env = variables(package, name)
+    env.update((k, v) for k, v in said.get("env", []))
+    if said.get("out_dir"):
+        env["OUT_DIR"] = str(folder / "out")
+    if cfgs:
+        for file in (folder / "src").rglob("*.rs"):
+            text = file.read_text(encoding="utf-8")
+            file.write_text(cfgs_as_features(text, cfgs), encoding="utf-8", newline="")
+        features += [feature_of(cfg) for cfg in cfgs]
+    others = sorted((extern, names[one]) for extern, one in links if one in names and names[one] != extern)
+    text = root.read_text(encoding="utf-8")
+    for own, extern in [(b, a) for a, b in others]:  # `pub use x;` of a crate with another name here
+        text, found = re.subn(r"(?m)^pub use (?:::)?%s(;|::\{self, )" % extern, lambda m: "pub extern crate %s as %s;%s" % (
+            own, extern, "" if m[1] == ";" else " pub use %s::{" % extern), text)
+        if found:
+            root.write_text(text, encoding="utf-8", newline="")
+            others.remove((extern, own))
+    if others:
+        with open(root, "a", encoding="utf-8", newline="") as file:
+            file.write("\n" + "".join("extern crate %s as %s;\n" % (b, a) for a, b in others))
+    entry = {"path": folder.relative_to(to).as_posix(), "edition": target["edition"],
+             "features": sorted(set(features)), "env": env,
+             "deps": sorted({names[one] for _, one in links if one in names}) + ["alloc"]}
+    return entry, patched, root
+
+
+def expand(args, program, folder, entry, reached, names, listed):
+    """Runs the macros that this crate can reach. reached: {id of a crate of macros: the names that lead to it}"""
+    command = [str(program)] + (["--test"] if args.dev else [])
+    command += [w for f in entry["features"] for w in ("--feature", f)]
+    for one, roots in sorted(reached.items()):
+        for kind, name, _, _ in listed[one]:
+            command += ["--macro", "%s:%s:%s:%s" % (kind, name, args.in_program[one], ",".join(sorted(roots)))]
+    files = sorted(str(f) for f in folder.rglob("*.rs") if "src" in f.relative_to(folder).parts
+                   or "out" in f.relative_to(folder).parts)
+    run(command + files, env=dict(os.environ, **entry["env"]))
+    # What `#[tokio::test]` and the like write is the attribute that the compiler and `guizo test` look for.
+    for file in map(Path, files):
+        text = file.read_text(encoding="utf-8")
+        changed = re.sub(r"#\s*\[\s*::\s*(?:core|std)\s*::\s*prelude\s*::\s*v1\s*::\s*test\s*\]", "#[test]", text)
+        if changed != text:
+            file.write_text(changed, encoding="utf-8", newline="")
+
+
+def options():
+    parser = argparse.ArgumentParser(prog="from-cargo", description=__doc__.partition("\n")[0])
+    parser.add_argument("-p", "--package", action="append", default=[])
+    parser.add_argument("--manifest-path", type=Path, default=Path("Cargo.toml"))
+    parser.add_argument("--features", action="append", default=[])
+    parser.add_argument("--no-default-features", action="store_true")
+    parser.add_argument("--offline", action="store_true", help="ask Cargo not to use the network")
+    parser.add_argument("--dev", action="store_true", help="with what only the tests of the packages need")
+    parser.add_argument("--to", type=Path, default=Path("target/guizo"))
+    parser.add_argument("--ported", type=Path, default=HERE / "ported", help="the folder of the patches")
+    parser.add_argument("--standins", type=Path, default=HERE / "standins", help="the folder of the stand-ins")
+    parser.add_argument("--cargo-guizo", type=Path, default=HERE.parent / "cargo" / "cargo-guizo",
+                        help="what builds the macros of the project")
+    return parser.parse_args()
+
+
+def empty_folder(folder):
+    """The folder of the copies, without those of an earlier run. Nobody else's files go."""
+    mark = folder / "made-by-from-cargo"
+    if folder.exists() and any(folder.iterdir()):
+        if not mark.is_file():
+            die("%s has files and was not made by this program" % folder)
+        shutil.rmtree(folder / "crates", ignore_errors=True)
+        shutil.rmtree(folder / "real", ignore_errors=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    mark.write_text("A run of from-cargo replaces what is here.\n", encoding="utf-8", newline="")
+    return folder.resolve()
+
+
+def main():
+    args = options()
+    if not args.manifest_path.is_file():
+        die("there is no %s" % args.manifest_path)
+    meta = metadata(cargo(args, "metadata"))
+    packages = {p["id"]: p for p in meta["packages"]}
+    macros = {i for i, p in packages.items() if any("proc-macro" in t["kind"] for t in p["targets"])}
+    used, said = built(args)
+    whole = {n["id"]: dict(n, features=sorted(used[n["id"]]), deps=[d for d in n["deps"] if d["pkg"] in used])
+             for n in meta["resolve"]["nodes"] if n["id"] in used}
+    # What only a crate of macros needs is not in the program.
+    outside = {i: for_rustc(packages[i]) for i in whole if for_rustc(packages[i]) is not None}
+    fronts = {i: folder for i in whole if (folder := stand_in(args, packages[i]))}
+    nodes = {i: dict(n, deps=[] if i in {*macros, *outside} else for_front(fronts[i], n) if i in fronts else n["deps"])
+             for i, n in whole.items()}
+    roots = [i for i in wanted(meta, args.package) if i in used and i not in outside]
+    if not roots:
+        die("nothing is left for Guizo to build")
+    order, links = closure(nodes, roots, args.dev)
+    macros &= set(order)
+    names = crate_names(packages, order)
+    listed = {one: macros_in(packages[one]) for one in macros}
+
+    texts = texts_of([packages[i] for i in order if not packages[i]["source"]])
+    texts = [with_sizes_of_slices(without_slice_names(hidden(of_an_edition(text, "2024"))[0])) for text in texts]
+    args.behind_dyn = traits_behind_dyn(texts)
+    args.structs = structs_behind_dyn(texts, args.behind_dyn)
+    args.printed = {name for text in texts for name in re.findall(r"\btrait\s+(\w+)\s*:[^{;]*\bDebug\b", text)}
+    args.to = empty_folder(args.to)
+    program = None
+    running = {i for i in macros if packages[i]["name"] not in FOR_PAGES}
+    if running:
+        program = macro_program(args, packages, whole, running, said)
+    # {package: {crate of macros: the names in its source that lead there}}
+    reach = {}
+    for one in order:
+        reach[one] = defaultdict(set)
+        for extern, other in links[one]:
+            for macro in {other} if other in running else reach[other]:
+                reach[one][macro].add(extern)
+
+    crates, patched, written, lock = {}, set(), 0, Path(meta["workspace_root"]) / "Cargo.lock"
+    for one in order:
+        package = packages[one]
+        if one in macros:
+            write_stub(args.to / "crates" / names[one], listed[one], one not in running)
+            crates[names[one]] = {"path": "crates/" + names[one], "edition": "2021", "tests": False, "deps": []}
+            continue
+        if one in outside:
+            package = dict(package, folder=Path(package["manifest_path"]).parent)
+            crates[names[one]], refused = across.write_halves(args.to, names[one], package, library_of(package),
+                                                              nodes[one]["features"], lock, outside[one])
+            left_out(package, refused)
+            continue
+        if one in fronts:
+            crates.update(put_stand_in(args.to, names[one], fronts[one], package, whole[one]["features"], lock,
+                                       links[one], names))
+            continue
+        targets = [(names[one], library_of(package), "lib.rs")] if one in names else []
+        for target in package["targets"] if one in roots else []:
+            if "bin" in target["kind"]:
+                name = rust_name(target["name"]).lower()
+                targets.append((name + "_bin" if name in names.values() else name, target, "main.rs"))
+        for name, target, kind in targets:
+            own, reached = list(links[one]), {m: set(r) for m, r in reach[one].items()}
+            if kind == "main.rs" and one in names:
+                own.append((rust_name(library_of(package)["name"]), one))
+            entry, changed, _ = make_crate(args, args.to, name, package, target, kind, own, names, said.get(one, {}),
+                                           nodes[one]["features"])
+            if reached:
+                expand(args, program, args.to / entry["path"], entry, reached, names, listed)
+                written += 1
+            if one not in roots:
+                entry["tests"] = False
+            crates[name] = entry
+            patched |= {package["name"]} if changed else set()
+    first = packages[roots[0]]
+    write_manifest(args.to, re.sub(r"[^a-z0-9]", "", first["name"].lower()), first["version"].split("-")[0], crates)
+    print("%s: %d crates, %d with a patch, %d read for macros" % (args.to, len(crates), len(patched), written))
+
+
+if __name__ == "__main__":
+    main()

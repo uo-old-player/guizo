@@ -6,7 +6,10 @@
 #   kind      what the programs of the group work on
 #   programs  their folders in guizo/programs. Every folder there with a src/main.rt has to be in one group
 #   compared  the figures that count what the answers were compared for, and `of`, what is counted
-#   refused   the figure that counts the mistakes. Together the groups have every mistake of the last run
+#   refused   the figure that counts the mistakes. Together the groups have every mistake of the last run,
+#             but for those that the figures of `apart` count: they are in a library that no program here uses
+
+apart = ["versions_mistakes"]
 
 [[group]]
 kind = "Files"

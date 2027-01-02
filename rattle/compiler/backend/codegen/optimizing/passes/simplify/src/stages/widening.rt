@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: `limit_again` follows `limit_loops`.
 
 //! The stage that unrolls loops and makes them wide.
 
@@ -242,7 +243,32 @@ fn limit_loops(
         × IfOk result (λ _. Analyzed s.new.analyses f.new)
     }
 {
-    if !reshaping::write_limits(f, spare, s) {
+    if !reshaping::write_limits(f, spare, s, false) {
+        return Ok(());
+    }
+    walk_with_preheaders(f, spare, s, eq)?;
+    number_with_ranges(f, spare, s, Stage::Early, Phis::Walked);
+    reshaping::rotate_tests(f, spare, s);
+    walk_and_tidy(f, spare, s, eq)?;
+    limit_again(f, spare, s, eq)
+}
+
+/// The same for the copies whose products still have tests.
+fn limit_again(
+    f: &mut Func,
+    spare: &mut Func,
+    s: &mut Scratch,
+    eq: &mut Equations,
+) -> Result<(), Stopped>
+    requires { Ready_ f.old spare.old s.old × StateOk eq.old.state × Analyzed s.old.analyses f.old }
+    ensures {
+        Stepped f.old f.new spare.new s.new
+        × StateOk eq.new.state
+        × Fresh f.new s.new
+        × IfOk result (λ _. Analyzed s.new.analyses f.new)
+    }
+{
+    if !reshaping::write_limits(f, spare, s, true) {
         return Ok(());
     }
     walk_with_preheaders(f, spare, s, eq)?;

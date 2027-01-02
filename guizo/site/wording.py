@@ -6,12 +6,16 @@
 from __future__ import annotations
 
 import re
-import tomllib
+import sys
 from datetime import date
 from html import escape
 from pathlib import Path
 
-FORGE = "https://github.com/cfigueiroa/guizo"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+from guizo_tools import address, lists  # noqa: E402
+
+PLACE = address.read(Path(__file__).resolve().parents[2])
+FORGE = PLACE.forge
 
 MONTHS = "January February March April May June July August September October November December".split()
 
@@ -21,7 +25,8 @@ class Unfit(Exception):
 
 
 def load(path: Path) -> dict:
-    return tomllib.loads(path.read_text(encoding="utf-8"))
+    """A file of TOML, with the files of the folder beside it that has its name."""
+    return lists.read(path)
 
 
 def typeset(text: str) -> str:
@@ -68,7 +73,7 @@ def painted(text: str, language: str) -> str:
 
 
 def run_link(run: int) -> str:
-    return f'<a href="{FORGE}/actions/runs/{run}">run {run}</a>'
+    return f'<a href="{PLACE.run(run)}">run {run}</a>'
 
 
 def file_link(path: str, text: str) -> str:

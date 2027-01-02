@@ -1,0 +1,561 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle-template`: Mustache/Handlebars-style AST template compiler and HTML-safe renderer.
+
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use std::collections::BTreeMap;
+use std::string::String;
+use std::vec::Vec;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TemplateError {
+    UnclosedTag(usize),
+    EmptyTag(usize),
+    UnexpectedElse(usize),
+    DuplicateElse(usize),
+    MismatchedClose {
+        expected: String,
+        found: String,
+        offset: usize,
+    },
+    UnclosedBlock(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TemplateValue {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+    List(Vec<TemplateValue>),
+    Map(BTreeMap<String, TemplateValue>),
+}
+
+impl TemplateValue {
+    pub fn object() -> TemplateValue {
+        TemplateValue::Map(BTreeMap::new())
+    }
+
+    pub fn with<V: Into<TemplateValue>>(mut self, key: &str, val: V) -> TemplateValue {
+        if let TemplateValue::Map(ref mut m) = self {
+            m.insert(String::from(key), val.into());
+        }
+        self
+    }
+
+    pub fn insert<V: Into<TemplateValue>>(&mut self, key: &str, val: V) {
+        if let TemplateValue::Map(m) = self {
+            m.insert(String::from(key), val.into());
+        }
+    }
+
+    pub fn is_truthy(&self) -> bool {
+        match self {
+            TemplateValue::Null => false,
+            TemplateValue::Bool(b) => *b,
+            TemplateValue::Int(n) => *n != 0,
+            TemplateValue::Float(x) => *x != 0.0 && !x.is_nan(),
+            TemplateValue::Str(s) => !s.is_empty(),
+            TemplateValue::List(v) => !v.is_empty(),
+            TemplateValue::Map(m) => !m.is_empty(),
+        }
+    }
+
+    pub fn format_scalar(&self) -> String {
+        match self {
+            TemplateValue::Null => String::new(),
+            TemplateValue::Bool(b) => String::from(if *b { "true" } else { "false" }),
+            TemplateValue::Int(n) => n.to_string(),
+            TemplateValue::Float(x) => x.to_string(),
+            TemplateValue::Str(s) => s.clone(),
+            TemplateValue::List(_) | TemplateValue::Map(_) => String::new(),
+        }
+    }
+
+    fn get_direct<'a>(&'a self, seg: &str) -> Option<&'a TemplateValue> {
+        match self {
+            TemplateValue::Map(m) => m.get(seg),
+            TemplateValue::List(items) => {
+                let idx = seg.parse::<usize>().ok()?;
+                items.get(idx)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn resolve_dotted<'a>(&'a self, path: &str) -> Option<&'a TemplateValue> {
+        if path == "." || path == "this" {
+            return Some(self);
+        }
+        let mut cur = self;
+        for seg in path.split('.') {
+            cur = cur.get_direct(seg)?;
+        }
+        Some(cur)
+    }
+}
+
+impl From<&str> for TemplateValue {
+    fn from(s: &str) -> Self {
+        TemplateValue::Str(String::from(s))
+    }
+}
+
+impl From<String> for TemplateValue {
+    fn from(s: String) -> Self {
+        TemplateValue::Str(s)
+    }
+}
+
+impl From<bool> for TemplateValue {
+    fn from(b: bool) -> Self {
+        TemplateValue::Bool(b)
+    }
+}
+
+impl From<i64> for TemplateValue {
+    fn from(n: i64) -> Self {
+        TemplateValue::Int(n)
+    }
+}
+
+impl From<f64> for TemplateValue {
+    fn from(x: f64) -> Self {
+        TemplateValue::Float(x)
+    }
+}
+
+impl From<Vec<TemplateValue>> for TemplateValue {
+    fn from(v: Vec<TemplateValue>) -> Self {
+        TemplateValue::List(v)
+    }
+}
+
+/// Escapes `&`, `<`, `>`, `"`, and `'` into HTML entities.
+pub fn escape_html(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+#[derive(Clone, Debug)]
+enum Node {
+    Literal(String),
+    EscapedVar(String),
+    RawVar(String),
+    IfBlock {
+        cond_path: String,
+        negated: bool,
+        then_branch: Vec<Node>,
+        else_branch: Vec<Node>,
+    },
+    EachBlock {
+        list_path: String,
+        body: Vec<Node>,
+        empty_branch: Vec<Node>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct Template {
+    nodes: Vec<Node>,
+}
+
+struct Frame {
+    kind: FrameKind,
+    primary: Vec<Node>,
+    secondary: Vec<Node>,
+    in_else: bool,
+}
+
+enum FrameKind {
+    If { cond_path: String, negated: bool },
+    Each { list_path: String },
+}
+
+impl FrameKind {
+    fn close_name(&self) -> &'static str {
+        match self {
+            FrameKind::If { negated: false, .. } => "if",
+            FrameKind::If { negated: true, .. } => "unless",
+            FrameKind::Each { .. } => "each",
+        }
+    }
+}
+
+impl Template {
+    pub fn compile(source: &str) -> Result<Template, TemplateError> {
+        let mut root_nodes: Vec<Node> = Vec::new();
+        let mut stack: Vec<Frame> = Vec::new();
+        let mut pos = 0usize;
+
+        let push_node = |stack: &mut Vec<Frame>, root: &mut Vec<Node>, node: Node| {
+            if let Some(top) = stack.last_mut() {
+                if top.in_else {
+                    top.secondary.push(node);
+                } else {
+                    top.primary.push(node);
+                }
+            } else {
+                root.push(node);
+            }
+        };
+
+        while pos < source.len() {
+            let rest = &source[pos..];
+            let Some(rel_open) = rest.find("{{") else {
+                push_node(
+                    &mut stack,
+                    &mut root_nodes,
+                    Node::Literal(String::from(rest)),
+                );
+                break;
+            };
+
+            if rel_open > 0 {
+                push_node(
+                    &mut stack,
+                    &mut root_nodes,
+                    Node::Literal(String::from(&rest[..rel_open])),
+                );
+            }
+
+            let tag_start = pos + rel_open;
+            let after_open = &source[tag_start + 2..];
+
+            // 1. Block comment `{{!-- ... --}}`
+            if let Some(comment_body) = after_open.strip_prefix("!--") {
+                let close_rel = comment_body
+                    .find("--}}")
+                    .ok_or(TemplateError::UnclosedTag(tag_start))?;
+                pos = tag_start + 5 + close_rel + 4;
+                continue;
+            }
+
+            // 2. Triple-mustache raw unescaped `{{{ expr }}}`
+            if let Some(raw_body) = after_open.strip_prefix('{') {
+                let close_rel = raw_body
+                    .find("}}}")
+                    .ok_or(TemplateError::UnclosedTag(tag_start))?;
+                let expr = raw_body[..close_rel].trim();
+                if expr.is_empty() {
+                    return Err(TemplateError::EmptyTag(tag_start));
+                }
+                push_node(
+                    &mut stack,
+                    &mut root_nodes,
+                    Node::RawVar(String::from(expr)),
+                );
+                pos = tag_start + 3 + close_rel + 3;
+                continue;
+            }
+
+            // 3. Standard `{{ ... }}`
+            let close_rel = after_open
+                .find("}}")
+                .ok_or(TemplateError::UnclosedTag(tag_start))?;
+            let inner = after_open[..close_rel].trim();
+            pos = tag_start + 2 + close_rel + 2;
+
+            if inner.is_empty() {
+                return Err(TemplateError::EmptyTag(tag_start));
+            }
+            if inner.starts_with('!') {
+                continue;
+            }
+
+            if let Some(raw_expr) = inner.strip_prefix('&') {
+                let p = raw_expr.trim();
+                if p.is_empty() {
+                    return Err(TemplateError::EmptyTag(tag_start));
+                }
+                push_node(&mut stack, &mut root_nodes, Node::RawVar(String::from(p)));
+                continue;
+            }
+
+            if inner == "else" {
+                let top = stack
+                    .last_mut()
+                    .ok_or(TemplateError::UnexpectedElse(tag_start))?;
+                if top.in_else {
+                    return Err(TemplateError::DuplicateElse(tag_start));
+                }
+                top.in_else = true;
+                continue;
+            }
+
+            if let Some(block_spec) = inner.strip_prefix('#') {
+                let spec = block_spec.trim();
+                if let Some(arg) = spec.strip_prefix("if ") {
+                    let cond = arg.trim();
+                    if cond.is_empty() {
+                        return Err(TemplateError::EmptyTag(tag_start));
+                    }
+                    stack.push(Frame {
+                        kind: FrameKind::If {
+                            cond_path: String::from(cond),
+                            negated: false,
+                        },
+                        primary: Vec::new(),
+                        secondary: Vec::new(),
+                        in_else: false,
+                    });
+                } else if let Some(arg) = spec.strip_prefix("unless ") {
+                    let cond = arg.trim();
+                    if cond.is_empty() {
+                        return Err(TemplateError::EmptyTag(tag_start));
+                    }
+                    stack.push(Frame {
+                        kind: FrameKind::If {
+                            cond_path: String::from(cond),
+                            negated: true,
+                        },
+                        primary: Vec::new(),
+                        secondary: Vec::new(),
+                        in_else: false,
+                    });
+                } else if let Some(arg) = spec.strip_prefix("each ") {
+                    let list_p = arg.trim();
+                    if list_p.is_empty() {
+                        return Err(TemplateError::EmptyTag(tag_start));
+                    }
+                    stack.push(Frame {
+                        kind: FrameKind::Each {
+                            list_path: String::from(list_p),
+                        },
+                        primary: Vec::new(),
+                        secondary: Vec::new(),
+                        in_else: false,
+                    });
+                } else {
+                    return Err(TemplateError::EmptyTag(tag_start));
+                }
+                continue;
+            }
+
+            if let Some(close_spec) = inner.strip_prefix('/') {
+                let found = close_spec.trim();
+                let Some(frame) = stack.pop() else {
+                    return Err(TemplateError::MismatchedClose {
+                        expected: String::from("<none>"),
+                        found: String::from(found),
+                        offset: tag_start,
+                    });
+                };
+                let expected = frame.kind.close_name();
+                if found != expected {
+                    return Err(TemplateError::MismatchedClose {
+                        expected: String::from(expected),
+                        found: String::from(found),
+                        offset: tag_start,
+                    });
+                }
+                let node = match frame.kind {
+                    FrameKind::If { cond_path, negated } => Node::IfBlock {
+                        cond_path,
+                        negated,
+                        then_branch: frame.primary,
+                        else_branch: frame.secondary,
+                    },
+                    FrameKind::Each { list_path } => Node::EachBlock {
+                        list_path,
+                        body: frame.primary,
+                        empty_branch: frame.secondary,
+                    },
+                };
+                push_node(&mut stack, &mut root_nodes, node);
+                continue;
+            }
+
+            push_node(
+                &mut stack,
+                &mut root_nodes,
+                Node::EscapedVar(String::from(inner)),
+            );
+        }
+
+        if let Some(unclosed) = stack.pop() {
+            return Err(TemplateError::UnclosedBlock(String::from(
+                unclosed.kind.close_name(),
+            )));
+        }
+
+        Ok(Template { nodes: root_nodes })
+    }
+
+    pub fn render(&self, root: &TemplateValue) -> String {
+        let mut out = String::new();
+        let mut scopes: Vec<&TemplateValue> = vec![root];
+        let mut loop_meta: Vec<LoopMeta> = Vec::new();
+        render_nodes(&self.nodes, &mut scopes, &mut loop_meta, &mut out);
+        out
+    }
+}
+
+pub fn render_str(source: &str, root: &TemplateValue) -> Result<String, TemplateError> {
+    let tpl = Template::compile(source)?;
+    Ok(tpl.render(root))
+}
+
+#[derive(Clone, Copy)]
+struct LoopMeta {
+    index: usize,
+    len: usize,
+}
+
+fn lookup_in_scopes<'a>(scopes: &[&'a TemplateValue], path: &str) -> Option<&'a TemplateValue> {
+    if path == "." || path == "this" {
+        return scopes.last().copied();
+    }
+    let first_seg = path.split('.').next().unwrap_or(path);
+    for scope in scopes.iter().rev() {
+        if scope.get_direct(first_seg).is_some() {
+            return scope.resolve_dotted(path);
+        }
+    }
+    None
+}
+
+fn format_var(scopes: &[&TemplateValue], loop_meta: &[LoopMeta], path: &str) -> String {
+    match path {
+        "@index" => loop_meta
+            .last()
+            .map(|m| m.index.to_string())
+            .unwrap_or_default(),
+        "@first" => loop_meta
+            .last()
+            .map(|m| String::from(if m.index == 0 { "true" } else { "false" }))
+            .unwrap_or_default(),
+        "@last" => loop_meta
+            .last()
+            .map(|m| String::from(if m.index + 1 == m.len { "true" } else { "false" }))
+            .unwrap_or_default(),
+        _ => lookup_in_scopes(scopes, path)
+            .map(TemplateValue::format_scalar)
+            .unwrap_or_default(),
+    }
+}
+
+fn eval_truthy(scopes: &[&TemplateValue], loop_meta: &[LoopMeta], path: &str) -> bool {
+    match path {
+        "@first" => loop_meta.last().map(|m| m.index == 0).unwrap_or(false),
+        "@last" => loop_meta
+            .last()
+            .map(|m| m.index + 1 == m.len)
+            .unwrap_or(false),
+        _ => lookup_in_scopes(scopes, path)
+            .map(TemplateValue::is_truthy)
+            .unwrap_or(false),
+    }
+}
+
+fn render_nodes<'a>(
+    nodes: &[Node],
+    scopes: &mut Vec<&'a TemplateValue>,
+    loop_meta: &mut Vec<LoopMeta>,
+    out: &mut String,
+) {
+    for node in nodes {
+        match node {
+            Node::Literal(s) => out.push_str(s),
+            Node::EscapedVar(path) => {
+                let raw = format_var(scopes, loop_meta, path);
+                out.push_str(&escape_html(&raw));
+            }
+            Node::RawVar(path) => {
+                let raw = format_var(scopes, loop_meta, path);
+                out.push_str(&raw);
+            }
+            Node::IfBlock {
+                cond_path,
+                negated,
+                then_branch,
+                else_branch,
+            } => {
+                let cond = eval_truthy(scopes, loop_meta, cond_path);
+                let take_then = if *negated { !cond } else { cond };
+                if take_then {
+                    render_nodes(then_branch, scopes, loop_meta, out);
+                } else {
+                    render_nodes(else_branch, scopes, loop_meta, out);
+                }
+            }
+            Node::EachBlock {
+                list_path,
+                body,
+                empty_branch,
+            } => {
+                let resolved = lookup_in_scopes(scopes, list_path);
+                match resolved {
+                    Some(TemplateValue::List(items)) if !items.is_empty() => {
+                        let len = items.len();
+                        for (index, item) in items.iter().enumerate() {
+                            scopes.push(item);
+                            loop_meta.push(LoopMeta { index, len });
+                            render_nodes(body, scopes, loop_meta, out);
+                            loop_meta.pop();
+                            scopes.pop();
+                        }
+                    }
+                    _ => {
+                        render_nodes(empty_branch, scopes, loop_meta, out);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Template, TemplateError, TemplateValue, render_str};
+
+    #[test]
+    fn html_escaping_raw_vars_conditionals_and_each_loops() {
+        let items = vec![
+            TemplateValue::object().with("name", "alpha").with("cost", 10i64),
+            TemplateValue::object()
+                .with("name", "<script>beta</script>")
+                .with("cost", 25i64),
+        ];
+        let ctx = TemplateValue::object()
+            .with("title", "Report & <Summary>")
+            .with("raw_banner", "<b>LIVE</b>")
+            .with("active", true)
+            .with("items", items);
+
+        let src = "{{! header comment }}<h1>{{ title }}</h1>{{{ raw_banner }}}\n\
+{{#if active}}<ul>{{#each items}}<li>{{@index}}:{{ name }}={{ cost }}{{#unless @last}}, {{/unless}}</li>{{/each}}</ul>{{else}}inactive{{/if}}";
+
+        let rendered = render_str(src, &ctx).unwrap();
+        assert_eq!(
+            rendered,
+            "<h1>Report &amp; &lt;Summary&gt;</h1><b>LIVE</b>\n\
+<ul><li>0:alpha=10, </li><li>1:&lt;script&gt;beta&lt;/script&gt;=25</li></ul>"
+        );
+    }
+
+    #[test]
+    fn detects_mismatched_and_unclosed_blocks_at_compile_time() {
+        assert!(matches!(
+            Template::compile("{{#if ok}}hello{{/each}}"),
+            Err(TemplateError::MismatchedClose { .. })
+        ));
+        assert!(matches!(
+            Template::compile("{{#each rows}}{{this}}"),
+            Err(TemplateError::UnclosedBlock(_))
+        ));
+    }
+}

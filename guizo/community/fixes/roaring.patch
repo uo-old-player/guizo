@@ -1,0 +1,79 @@
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: Apache-2.0
++// Modified by the Guizo project: from_bytes refuses a wrong bitmap cardinality, unsorted arrays and runs that overlap or pass 65535.
+ 
+ //! `rattle-roaring`: Compressed hybrid Roaring 32-bit `RoaringBitmap` and 64-bit `RoaringTreemap`
+ //! with `Array` (`<= 4096`), `Bitmap` (`[u64; 1024]`), and RLE `Runs` containers.
+@@ -709,6 +710,9 @@
+                     while k < n {
+                         let val = u16::from_le_bytes([raw[pos], raw[pos + 1]]);
+                         pos += 2;
++                        if v.last().is_some_and(|&last| val <= last) {
++                            return Err(RoaringError::UnsortedData);
++                        }
+                         v.push(val);
+                         k += 1;
+                     }
+@@ -736,6 +740,9 @@
+                         pos += 8;
+                         k += 1;
+                     }
++                    if card != words.iter().map(|w| w.count_ones()).sum::<u32>() {
++                        return Err(RoaringError::UnsortedData);
++                    }
+                     Container::Bitmap(words, card)
+                 }
+                 2 => {
+@@ -749,10 +756,15 @@
+                     }
+                     let mut runs = Vec::with_capacity(n);
+                     let mut k = 0;
++                    let mut next_free = 0u32;
+                     while k < n {
+                         let s = u16::from_le_bytes([raw[pos], raw[pos + 1]]);
+                         let l = u16::from_le_bytes([raw[pos + 2], raw[pos + 3]]);
+                         pos += 4;
++                        if (s as u32) < next_free || (s as u32) + (l as u32) > 0xFFFF {
++                            return Err(RoaringError::UnsortedData);
++                        }
++                        next_free = (s as u32) + (l as u32) + 1;
+                         runs.push((s, l));
+                         k += 1;
+                     }
+@@ -862,4 +874,34 @@
+         assert!(tm.remove(7));
+         assert_eq!(tm.len(), 1);
+     }
++
++    // One chunk with key 0 and the given container.
++    fn one_chunk(tag: u8, payload: &[u8]) -> Vec<u8> {
++        let mut out = Vec::from(&MAGIC_ROARING[..]);
++        out.extend_from_slice(&[1, 0, 0, 0, 0, 0, tag]);
++        out.extend_from_slice(payload);
++        out
++    }
++
++    #[test]
++    fn a_bitmap_with_a_wrong_cardinality_is_an_error() {
++        let mut payload = vec![0u8; 4 + BITMAP_WORDS * 8];
++        payload[4] = 1;
++        assert!(RoaringBitmap::from_bytes(&one_chunk(1, &payload)).is_err());
++    }
++
++    #[test]
++    fn an_unsorted_array_is_an_error() {
++        assert!(RoaringBitmap::from_bytes(&one_chunk(0, &[2, 0, 9, 0, 3, 0])).is_err());
++    }
++
++    #[test]
++    fn a_run_past_the_end_of_its_chunk_is_an_error() {
++        assert!(RoaringBitmap::from_bytes(&one_chunk(2, &[1, 0, 0xFF, 0xFF, 1, 0])).is_err());
++    }
++
++    #[test]
++    fn overlapping_runs_are_an_error() {
++        assert!(RoaringBitmap::from_bytes(&one_chunk(2, &[2, 0, 0, 0, 9, 0, 5, 0, 9, 0])).is_err());
++    }
+ }

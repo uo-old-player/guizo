@@ -1,0 +1,139 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// From rattlelang/rattle, rattle/examples/versions/tests/src/main.rs, commit
+// 5a1a478e69408eed64200e5a4d260dc3e14aecb4, under Apache-2.0.
+// Modified by the Guizo project: a program of its own became these tests, which use only `core`.
+
+//! The order of versions, reading and writing each, and texts that aren't versions.
+
+use crate::{Version, compare, read, write};
+
+/// From first to last. Most are in section 11 of the standard, which gives versions that differ only in
+/// build metadata the same precedence.
+const ORDER: [&[u8]; 22] = [
+    b"0.9.9",
+    b"1.0.0-0",
+    b"1.0.0-2",
+    b"1.0.0-11",
+    b"1.0.0--",
+    b"1.0.0-alpha",
+    b"1.0.0-alpha.1",
+    b"1.0.0-alpha.beta",
+    b"1.0.0-beta",
+    b"1.0.0-beta.2",
+    b"1.0.0-beta.11",
+    b"1.0.0-rc.1",
+    b"1.0.0",
+    b"1.0.0+1",
+    b"1.0.0+01",
+    b"1.0.0+2",
+    b"1.0.0+a",
+    b"1.0.1",
+    b"1.1.0",
+    b"2.0.0",
+    b"10.0.0",
+    b"18446744073709551615.0.0",
+];
+
+const WRONG: [&[u8]; 18] = [
+    b"",
+    b"latest",
+    b"v1.0.0",
+    b"1",
+    b"1.2",
+    b"1.2.",
+    b"01.2.3",
+    b" 1.2.3",
+    b"1.2.3 ",
+    b"1.2.3.4",
+    b"18446744073709551616.0.0",
+    b"1.2.3-",
+    b"1.2.3+",
+    b"1.2.3-a..b",
+    b"1.2.3-01",
+    b"1.2.3-a_",
+    b"1.2.3+a+b",
+    b"1.2.3-\xc3\xa9",
+];
+
+#[partial]
+fn read_text(text: &[u8]) -> Version<'_> {
+    let Some(version) = read(text) else { panic!() };
+    version
+}
+
+#[partial]
+fn check_written(text: &[u8]) {
+    let version = read_text(text);
+    let mut out = [0; 512];
+    let Some(size) = write(version, &mut out) else {
+        panic!()
+    };
+    // `get` and `checked_sub`, so that no proof has to say that an index fits.
+    let Some(written) = out.get(..size) else {
+        panic!()
+    };
+    assert!(written == text);
+    let Some(less) = text.len().checked_sub(1) else {
+        panic!()
+    };
+    let Some(short) = out.get_mut(..less) else {
+        panic!()
+    };
+    assert!(write(version, short).is_none());
+}
+
+#[test]
+#[partial]
+fn every_pair_is_in_order() {
+    let mut i = 0;
+    while i < ORDER.len() {
+        let mut j = 0;
+        while j < ORDER.len() {
+            assert_eq!(compare(read_text(ORDER[i]), read_text(ORDER[j])), i.cmp(&j));
+            j += 1;
+        }
+        i += 1;
+    }
+}
+
+#[test]
+#[partial]
+fn what_was_read_is_written_back() {
+    let mut i = 0;
+    while i < ORDER.len() {
+        check_written(ORDER[i]);
+        i += 1;
+    }
+    check_written(b"18446744073709551615.18446744073709551615.18446744073709551615-a.0+01.b");
+}
+
+#[test]
+#[partial]
+fn long_build_metadata() {
+    // `1.0.0+`, and then 201 names that are each an `a`.
+    let mut text = [b'a'; 407];
+    text[0] = b'1';
+    text[1] = b'.';
+    text[2] = b'0';
+    text[3] = b'.';
+    text[4] = b'0';
+    text[5] = b'+';
+    let mut i = 7;
+    while i < text.len() {
+        text[i] = b'.';
+        i += 2;
+    }
+    check_written(&text);
+}
+
+#[test]
+#[partial]
+fn other_texts_are_refused() {
+    let mut i = 0;
+    while i < WRONG.len() {
+        assert!(read(WRONG[i]).is_none());
+        i += 1;
+    }
+}

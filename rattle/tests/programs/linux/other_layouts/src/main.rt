@@ -1,0 +1,120 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+// Linux only: it makes raw Linux system calls.
+#![targets("x86_64-linux")]
+
+//! Calls that ARM64 lacks or lays out otherwise, so that a program for it makes others: `select`, `getdents`, `utimes`,
+//! `utime`, `futimesat`, `mknod`, and `pipe2` and `openat2` with flags of other numbers. A sandbox or an older kernel may
+//! refuse `openat2`.
+
+use std::os::linux;
+
+const HERE: u32 = 0xffff_ff9c;
+const O_DIRECT: u32 = 0x4000;
+const O_DIRECTORY: u32 = 0x1_0000;
+const REGULAR: u32 = 0o100_600;
+
+/// Each number in 8 bytes.
+fn words(numbers: &[u64]) -> Vec<u8> {
+    numbers.iter().flat_map(|it| it.to_le_bytes()).collect()
+}
+
+fn number(bytes: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap())
+}
+
+/// When the file was read last, and changed last: the seconds and the nanoseconds of each.
+fn times_of(path: &[u8]) -> [u64; 4] {
+    let mut stat = [0; 144];
+    assert!(linux::stat(path, &mut stat) == 0);
+    [72, 80, 88, 96].map(|at| number(&stat, at))
+}
+
+/// The ends of a pipe.
+fn pipe(flags: u32) -> (u32, u32) {
+    let mut ends = [0; 8];
+    assert!(linux::pipe2(&mut ends, flags) == 0);
+    (ends[0] as u32, ends[4] as u32)
+}
+
+/// It gives the time that is left, too.
+fn select(from: u32, seconds: u64, micros: u64) -> (isize, u64, u64) {
+    let mut set = [0; 128];
+    set[from as usize / 8] = 1 << (from % 8);
+    let mut left = [0; 16];
+    left.copy_from_slice(&words(&[seconds, micros]));
+    let count = linux::select(1024, &mut set, &mut [0; 128], &mut [0; 128], Some(&mut left));
+    (count, number(&left, 0), number(&left, 8))
+}
+
+fn selects() {
+    let (from, to) = pipe(0);
+    assert!(select(from, 0, 20_000) == (0, 0, 0));
+    assert!(linux::write(to, b"hi") == 2);
+    let (count, seconds, micros) = select(from, 50, 1_500_000);
+    assert!(count == 1 && (seconds == 50 || seconds == 51) && micros < 1_000_000);
+    assert!(select(from, u64::MAX, 0).0 == -22);
+}
+
+/// Each `read` gets one `write`.
+fn keeps_packets_apart() {
+    let (from, to) = pipe(O_DIRECT);
+    assert!(linux::write(to, b"one") == 3 && linux::write(to, b"four") == 4);
+    let mut buffer = [0; 16];
+    assert!(linux::read(from, &mut buffer) == 3 && linux::read(from, &mut buffer) == 4);
+}
+
+fn lists_a_folder() {
+    let folder = linux::open(b"listed\0", O_DIRECTORY, 0);
+    assert!(folder >= 0);
+    let mut entries = [0; 1024];
+    let count = linux::getdents(folder as u32, &mut entries, 1024);
+    assert!(count > 0);
+
+    let (mut found, mut at) = (Vec::new(), 0);
+    while at < count as usize {
+        let size = u16::from_le_bytes([entries[at + 16], entries[at + 17]]) as usize;
+        let entry = &entries[at + 18..at + size];
+        let end = entry.iter().position(|it| *it == 0).unwrap();
+        // The type is in the last byte: 4 is a folder, and 8 a file.
+        found.push((entry[..end].to_vec(), entry[size - 19]));
+        at += size;
+    }
+    found.sort();
+    assert!(found == [(b".".to_vec(), 4), (b"..".to_vec(), 4), (b"a_name".to_vec(), 8), (b"folder".to_vec(), 4)]);
+}
+
+fn sets_times() {
+    let path = b"listed/a_name\0";
+    assert!(linux::utimes(path, Some(&words(&[11, 12, 13, 14]))) == 0);
+    assert!(times_of(path) == [11, 12_000, 13, 14_000]);
+    assert!(linux::utime(path, Some(&words(&[21, 22]))) == 0);
+    assert!(times_of(path) == [21, 0, 22, 0]);
+    assert!(linux::futimesat(HERE, path, Some(&words(&[31, 32, 33, 34]))) == 0);
+    assert!(times_of(path) == [31, 32_000, 33, 34_000]);
+    assert!(linux::utimes(path, Some(&words(&[1, 1_000_000, 1, 0]))) == -22);
+    assert!(linux::utimes(path, None) == 0 && times_of(path)[0] > 1_000_000);
+}
+
+fn opens_only_a_folder() {
+    let how = words(&[O_DIRECTORY as u64, 0, 0]);
+    let file = linux::openat2(HERE, b"listed/a_name\0", &how, 24);
+    let folder = linux::openat2(HERE, b"listed\0", &how, 24);
+    let is_refusal = file == -1 || file == -38;
+    assert!(is_refusal || file == -20 && folder >= 0);
+}
+
+fn main() {
+    let scratch = std::env::args().nth(1).unwrap();
+    std::env::set_current_dir(scratch).unwrap();
+    assert!(linux::mkdir(b"listed\0", 0o700) == 0 && linux::mkdir(b"listed/folder\0", 0o700) == 0);
+    assert!(linux::mknod(b"listed/a_name\0", REGULAR, 0) == 0);
+
+    selects();
+    keeps_packets_apart();
+    lists_a_folder();
+    sets_times();
+    opens_only_a_folder();
+}

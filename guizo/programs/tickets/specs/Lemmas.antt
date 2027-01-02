@@ -1,0 +1,6 @@
+-- Copyright 2026 Caio Figueirôa
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What other crates can import.
+
+pub mod Once

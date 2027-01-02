@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MIT
+
+//! HTML that is escaped as you build it.
+//!
+//! Build markup with [`Html`]: text and attribute values are always escaped,
+//! tags always balance, and a page renders into one buffer. A component is a
+//! plain function that writes into a `&mut Html`.
+//!
+//! The whole library is proved not to panic.
+
+#![dialect(Rust)]
+#![never_panics]
+
+mod html;
+
+pub use html::{escape_attribute, escape_text, Html};

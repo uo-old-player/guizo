@@ -1,0 +1,19 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from Rattle examples/zlib/format/proofs/Invariants/Adler32.antt.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌<◌
+use Rattle.checksum.crate.given {𝓁} as given
+from Rattle.checksum.specs use step
+from std.List use foldl
+from std.Path use ◌≡◌
+
+abbrev pub adler32 : given.adler32-given
+adler32 = record {
+  loop-byte = λ now.
+      (now.s1 < 65521)
+      × (now.s2 < 65521)
+      × (foldl step (now.s1, now.s2) now.byte-iterator ≡ foldl step (1, 0) now.bytes.now);
+}

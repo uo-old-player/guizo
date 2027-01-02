@@ -1,0 +1,301 @@
+//! Strict depth-bounded ASN.1 DER AST, decoder, and canonical encoder.
+//! Supports universal tags (`BOOLEAN`, `INTEGER`, `BIT STRING`, `OCTET STRING`, `NULL`, `OID`,
+//! `SEQUENCE`, and tag `0x31` under ITU-T X.690 §11.6 `SET OF` ascending octet-string order;
+//! schema-dependent X.690 §10.3 `SET` tag-order sorting ignoring the P/C bit is out of scope)
+//! plus single-byte context-specific tags (`[0]..[30]` primitive `0x80..=0x9E` and constructed `0xA0..=0xBE`).
+
+use core::marker::Model;
+
+use crate::oid::{is_canonical_oid, parse_oid_content};
+use crate::primitives::{
+    encode_bit_string_content, encode_bool_content, is_canonical_int, parse_bit_string_content,
+    parse_bool_content, parse_int_content, parse_null_content, try_encode_bit_string_content,
+};
+use crate::tlv::{
+    TAG_BIT_STRING, TAG_BOOLEAN, TAG_CONTEXT_CONS_BASE, TAG_CONTEXT_PRIM_BASE, TAG_INTEGER,
+    TAG_NULL, TAG_OCTET_STRING, TAG_OID, TAG_SEQUENCE, TAG_SET, copy_bytes, encode_tlv,
+    is_context_cons_tag, is_context_prim_tag, parse_tlv, push_bytes, try_encode_tlv,
+};
+
+ghost { use Rattle.strict_der.specs.Der as twin };
+ghost { from Rattle.strict_der.specs.Parser use ◌leaving◌ };
+
+/// Default maximum container (`SEQUENCE` / `SET` / constructed context) nesting depth.
+pub const DEFAULT_MAX_DEPTH: usize = 32;
+
+/// Hard maximum container nesting depth enforced at the API boundary.
+pub const MAX_DER_DEPTH: usize = 64;
+
+#[derive(Drop)]
+#[total]
+pub enum DerValue {
+    Bool(bool),
+    Int(Vec<u8>),
+    BitString(u8, Vec<u8>),
+    OctetString(Vec<u8>),
+    Null,
+    Oid(Vec<u8>),
+    Seq(Vec<DerValue>),
+    Set(Vec<DerValue>),
+    ContextPrimitive(u8, Vec<u8>),
+    ContextConstructed(u8, Vec<DerValue>),
+}
+
+impl Model for DerValue {
+    ghost Value = { twin.DerValue };
+    ghost Bool = { twin.der_bool };
+    ghost Int = { twin.der_int };
+    ghost BitString = { twin.der_bit_string };
+    ghost OctetString = { twin.der_octet_string };
+    ghost Null = { twin.der_null };
+    ghost Oid = { twin.der_oid };
+    ghost Seq = { λ items. twin.der_seq (twin.to_der_list items) };
+    ghost Set = { λ items. twin.der_set (twin.to_der_list items) };
+    ghost ContextPrimitive = { twin.der_context_prim };
+    ghost ContextConstructed = { λ tag items. twin.der_context_cons tag (twin.to_der_list items) };
+}
+
+/// Lexicographic `<=` comparison over byte slices (coincides with ITU-T X.690 §11.6
+/// trailing-0-padded comparison on all prefix-free canonical DER encodings).
+pub fn bytes_le(mut a: &[u8], mut b: &[u8]) -> bool
+    ensures { result ≡ twin.bytes_le a.now b.now }
+{
+    'cmp: loop {
+        let &[x, ref at @ ..] = a else { return true };
+        let &[y, ref bt @ ..] = b else { return false };
+        if x < y { return true; }
+        if y < x { return false; }
+        a = at;
+        b = bt;
+    }
+}
+
+/// Decodes one canonical `DerValue` up to `max_depth`, rejecting any trailing bytes.
+pub fn decode_der(max_depth: usize, bytes: &[u8]) -> Option<DerValue>
+    requires { max_depth ≤ twin.MAX_DER_DEPTH }
+    ensures { result ≡ twin.decode_der max_depth bytes.now }
+    ensures valid { elim result [ None ↦ ⊤ | Some v ↦ twin.ValidDer max_depth v ] }
+{
+    let mut rest = bytes;
+    let value = parse_der_value(max_depth, &mut rest)?;
+    if rest.len() != 0 { return None; }
+    Some(value)
+}
+
+pub fn encode_der(value: &DerValue) -> Vec<u8>
+    requires { (d : ℕ) × (d ≤ twin.MAX_DER_DEPTH) × twin.ValidDer d value.now }
+    ensures { result ≡ twin.encode_der value.now }
+{
+    match value {
+        DerValue::Bool(b) => encode_tlv(TAG_BOOLEAN, &encode_bool_content(*b)),
+        DerValue::Int(bs) => encode_tlv(TAG_INTEGER, bs),
+        DerValue::BitString(unused, data) => encode_tlv(TAG_BIT_STRING, &encode_bit_string_content(*unused, data)),
+        DerValue::OctetString(bs) => encode_tlv(TAG_OCTET_STRING, bs),
+        DerValue::Null => encode_tlv(TAG_NULL, &[]),
+        DerValue::Oid(bs) => encode_tlv(TAG_OID, bs),
+        DerValue::Seq(items) => encode_tlv(TAG_SEQUENCE, &encode_der_list(items)),
+        DerValue::Set(items) => encode_tlv(TAG_SET, &encode_der_list(items)),
+        DerValue::ContextPrimitive(n, bs) => encode_tlv(TAG_CONTEXT_PRIM_BASE + *n, bs),
+        DerValue::ContextConstructed(n, items) => encode_tlv(TAG_CONTEXT_CONS_BASE + *n, &encode_der_list(items)),
+    }
+}
+
+fn encode_der_list(items: &[DerValue]) -> Vec<u8>
+    requires { (d : ℕ) × (d ≤ twin.MAX_DER_DEPTH) × twin.ValidDerList d (twin.to_der_list items.now) }
+    ensures { result ≡ twin.encode_der_list (twin.to_der_list items.now) }
+{
+    let mut body = Vec::new();
+    'seq_enc: for item in items {
+        push_bytes(&encode_der(item), &mut body);
+    }
+    body
+}
+
+/// Validates a runtime-constructed `DerValue` against `max_depth`, canonicality, and
+/// X.690 §11.6 `SET` sorting rules, returning its canonical DER encoding or `None`.
+pub fn try_encode_der(max_depth: usize, value: &DerValue) -> Option<Vec<u8>>
+    requires { max_depth ≤ twin.MAX_DER_DEPTH }
+    ensures { result ≡ twin.try_encode_der max_depth value.now }
+    ensures sound {
+        elim result [
+          | None ↦ ⊤
+          | Some wire ↦ twin.ValidDer max_depth value.now × (wire ≡ twin.encode_der value.now)
+        ]
+    }
+{
+    match value {
+        DerValue::Bool(b) => Some(encode_tlv(TAG_BOOLEAN, &encode_bool_content(*b))),
+        DerValue::Int(bs) => if is_canonical_int(bs) { try_encode_tlv(TAG_INTEGER, bs) } else { None },
+        DerValue::BitString(unused, data) => {
+            let content = try_encode_bit_string_content(*unused, data)?;
+            try_encode_tlv(TAG_BIT_STRING, &content)
+        }
+        DerValue::OctetString(bs) => try_encode_tlv(TAG_OCTET_STRING, bs),
+        DerValue::Null => Some(encode_tlv(TAG_NULL, &[])),
+        DerValue::Oid(bs) => if is_canonical_oid(bs) { try_encode_tlv(TAG_OID, bs) } else { None },
+        DerValue::Seq(items) => {
+            if max_depth == 0 { return None; }
+            let body = try_encode_der_list(max_depth - 1, items)?;
+            try_encode_tlv(TAG_SEQUENCE, &body)
+        }
+        DerValue::Set(items) => {
+            if max_depth == 0 { return None; }
+            let body = try_encode_der_set(max_depth - 1, items)?;
+            try_encode_tlv(TAG_SET, &body)
+        }
+        DerValue::ContextPrimitive(n, bs) => {
+            if *n >= 31 { return None; }
+            try_encode_tlv(TAG_CONTEXT_PRIM_BASE + *n, bs)
+        }
+        DerValue::ContextConstructed(n, items) => {
+            if max_depth == 0 || *n >= 31 { return None; }
+            let body = try_encode_der_list(max_depth - 1, items)?;
+            try_encode_tlv(TAG_CONTEXT_CONS_BASE + *n, &body)
+        }
+    }
+}
+
+fn try_encode_der_list(max_depth: usize, items: &[DerValue]) -> Option<Vec<u8>>
+    requires { max_depth ≤ twin.MAX_DER_DEPTH }
+    ensures { result ≡ twin.try_encode_der_list max_depth (twin.to_der_list items.now) }
+    ensures sound {
+        elim result [
+          | None ↦ ⊤
+          | Some body ↦
+              twin.ValidDerList max_depth (twin.to_der_list items.now)
+              × (body ≡ twin.encode_der_list (twin.to_der_list items.now))
+        ]
+    }
+{
+    let mut body = Vec::new();
+    'try_seq_enc: for item in items {
+        push_bytes(&try_encode_der(max_depth, item)?, &mut body);
+    }
+    Some(body)
+}
+
+fn try_encode_der_set(max_depth: usize, items: &[DerValue]) -> Option<Vec<u8>>
+    requires { max_depth ≤ twin.MAX_DER_DEPTH }
+    ensures { result ≡ twin.try_encode_der_set max_depth None (twin.to_der_list items.now) }
+    ensures sound {
+        elim result [
+          | None ↦ ⊤
+          | Some body ↦
+              twin.ValidDerList max_depth (twin.to_der_list items.now)
+              × (twin.is_sorted_der (twin.to_der_list items.now) ≡ true)
+              × (body ≡ twin.encode_der_list (twin.to_der_list items.now))
+        ]
+    }
+{
+    let mut body = Vec::new();
+    let mut prev: Option<Vec<u8>> = None;
+    'try_set_enc: for item in items {
+        let encoded = try_encode_der(max_depth, item)?;
+        match &prev {
+            Some(p) => {
+                if !bytes_le(p, &encoded) { return None; }
+            }
+            None => {}
+        }
+        push_bytes(&encoded, &mut body);
+        prev = Some(encoded);
+    }
+    Some(body)
+}
+
+/// Parses one canonical `DerValue` up to `depth`, advancing `*input` only on success.
+pub fn parse_der_value(depth: usize, input: &mut &[u8]) -> Option<DerValue>
+    requires { depth ≤ twin.MAX_DER_DEPTH }
+    ensures { result leaving input.new.now ≡ twin.parse_der_value depth input.old.now }
+    ensures unchanged { result ≡ None → input.new.now ≡ input.old.now }
+    ensures valid { elim result [ None ↦ ⊤ | Some v ↦ twin.ValidDer depth v ] }
+    ensures canonical { elim result [ None ↦ ⊤ | Some v ↦ input.old.now ≡ twin.encode_der v ++ input.new.now ] }
+{
+    let mut rest = *input;
+    let (tag, content) = parse_tlv(&mut rest)?;
+
+    let value = if tag == TAG_BOOLEAN {
+        DerValue::Bool(parse_bool_content(content)?)
+    } else if tag == TAG_INTEGER {
+        DerValue::Int(copy_bytes(parse_int_content(content)?))
+    } else if tag == TAG_BIT_STRING {
+        let (unused, data) = parse_bit_string_content(content)?;
+        DerValue::BitString(unused, copy_bytes(data))
+    } else if tag == TAG_OCTET_STRING {
+        DerValue::OctetString(copy_bytes(content))
+    } else if tag == TAG_NULL {
+        parse_null_content(content)?;
+        DerValue::Null
+    } else if tag == TAG_OID {
+        DerValue::Oid(copy_bytes(parse_oid_content(content)?))
+    } else if tag == TAG_SEQUENCE {
+        if depth == 0 { return None; }
+        DerValue::Seq(parse_seq_items(depth - 1, content)?)
+    } else if tag == TAG_SET {
+        if depth == 0 { return None; }
+        DerValue::Set(parse_set_items(depth - 1, content)?)
+    } else if is_context_prim_tag(tag) {
+        DerValue::ContextPrimitive(tag - TAG_CONTEXT_PRIM_BASE, copy_bytes(content))
+    } else if is_context_cons_tag(tag) {
+        if depth == 0 { return None; }
+        DerValue::ContextConstructed(tag - TAG_CONTEXT_CONS_BASE, parse_seq_items(depth - 1, content)?)
+    } else {
+        return None;
+    };
+
+    *input = rest;
+    Some(value)
+}
+
+fn parse_seq_items(depth: usize, mut body: &[u8]) -> Option<Vec<DerValue>>
+    requires { depth ≤ twin.MAX_DER_DEPTH }
+    ensures {
+        elim result [
+          | None ↦ twin.parse_seq_items (twin.parse_der_value depth) (length body.now) body.now ≡ None
+          | Some xs ↦ twin.parse_seq_items (twin.parse_der_value depth) (length body.now) body.now ≡ Some (twin.to_der_list xs)
+        ]
+    }
+{
+    let mut items = Vec::new();
+    'items: while body.len() > 0 {
+        items.push(parse_der_value(depth, &mut body)?);
+    }
+    Some(items)
+}
+
+fn parse_set_items(depth: usize, mut body: &[u8]) -> Option<Vec<DerValue>>
+    requires { depth ≤ twin.MAX_DER_DEPTH }
+    ensures {
+        elim result [
+          | None ↦ twin.parse_set_from depth None body.now ≡ None
+          | Some xs ↦ twin.parse_set_from depth None body.now ≡ Some (twin.to_der_list xs)
+        ]
+    }
+{
+    let mut items = Vec::new();
+    let mut prev: Option<&[u8]> = None;
+    'set_items: while body.len() > 0 {
+        let start = body;
+        let item = parse_der_value(depth, &mut body)?;
+        let item_wire = &start[..start.len() - body.len()];
+        match prev {
+            Some(p) => {
+                if !bytes_le(p, item_wire) { return None; }
+            }
+            None => {}
+        }
+        prev = Some(item_wire);
+        items.push(item);
+    }
+    Some(items)
+}
+
+/// Verified round-trip witness: `decode_der(d, &encode_der(v)) == Some(v)`.
+#[cfg(test)]
+fn round_trip_der(max_depth: usize, value: &DerValue) -> Option<DerValue>
+    requires { max_depth ≤ twin.MAX_DER_DEPTH }
+    requires { twin.ValidDer max_depth value.now }
+    ensures { result ≡ Some value.now }
+{
+    decode_der(max_depth, &encode_der(value))
+}

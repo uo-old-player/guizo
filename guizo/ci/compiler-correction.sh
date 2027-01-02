@@ -12,6 +12,9 @@
 # from nothing, as in upstream's `./bootstrap.sh COMPILER`. That compiler is then trusted, and it is
 # used only when its sha256 is the one in RECORD, which is this fork's record of it.
 #
+# RECORD may also be that of a release of this fork. Its compiler was built by the one before it, and so on
+# down to the one that was built from nothing. Only `with` can start from it.
+#
 # Each half lays its sources in the working tree and asks a compiler:
 #   control  builds the compiler from the sources of the base. What comes out has to be the given
 #            compiler, byte for byte. It runs no test.
@@ -202,20 +205,41 @@ summary() {
   echo "|---|---|"
   awk -F '\t' '{ printf "| %s | `%s` |\n", $1, $2 }' "$out/facts.tsv"
   echo
-  echo "The given compiler was built from nothing by an earlier run of this fork. Its sha256 is \`$sum\`, as in its record, \`guizo/measurements/$(basename "$record")\`."
+  if [ "$version" = - ]; then
+    echo "The given compiler was built from nothing by an earlier run of this fork."
+  else
+    echo "The given compiler is that of the release $version."
+  fi
+  echo "Its sha256 is \`$sum\`, as in its record, \`guizo/measurements/$(basename "$record")\`."
 }
 
 rm -rf "$out/bootstrap"
 rm -f "$out"/*.tsv "$out"/*.txt "$out"/*.md "$out"/*.json "$out"/*.out "$out"/*.log
-wanted=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["compiler"]["sha256"])' "$record")
+# The sha256 of the given compiler, and for the one of a release also its version and its commit.
+read -r wanted version release < <(python3 -c '
+import json, sys
+record = json.load(open(sys.argv[1]))
+info = record.get("build_info")
+print(info["compiler_sha256"], info["version"], info["commit"]) if info else print(record["compiler"]["sha256"], "-", "-")' "$record")
 sum=$(sha256sum "$compiler" | cut -d' ' -f1)
 if [ "$sum" != "$wanted" ]; then
   echo "error: the given compiler has the sha256 $sum, and its record says $wanted" >&2
   exit 1
 fi
+if [ "$version" != - ]; then
+  if [ "$half" != with ]; then
+    echo "error: the given compiler is that of $version, and $half needs the one that was built from the sources of the base" >&2
+    exit 1
+  fi
+  # The checkout of a workflow has one commit and no tags.
+  git -C "$root" rev-parse --quiet --verify "$release^{commit}" > /dev/null 2>&1 ||
+    git -C "$root" fetch --quiet --depth 1 origin "refs/tags/$version"
+  export GIVEN_SOURCES=$release
+fi
 fact half "$half"
 fact commit "$(git -C "$root" rev-parse HEAD)"
 fact given_sha256 "$sum"
+fact given_version "$version"
 fact bazel "$(cd "$rattle" && bazel --version)"
 
 sources

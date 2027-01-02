@@ -1,0 +1,421 @@
+// SPDX-License-Identifier: MIT
+
+//! The type [`Html`], which escapes everything that is added to it.
+
+/// A piece of HTML that you are building.
+///
+/// Text and attribute values are escaped when you add them, and the names of
+/// elements must be written in your source code. So text from a request can
+/// never become HTML. The only exception is [`Html::trusted`].
+///
+/// Browsers do not treat the inside of `script` and `style` as normal text, so
+/// escaping does not help there. Never put anything from a request in them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Html {
+    out: String,
+}
+
+/// Attributes whose value is a URL. Their values must use a safe scheme.
+const URL_ATTRIBUTES: [&str; 9] =
+    ["href", "xlink:href", "src", "action", "formaction", "poster", "cite", "data", "srcset"];
+
+/// Elements with no closing tag.
+const VOID_ELEMENTS: [&str; 13] = [
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
+];
+
+impl Html {
+    /// Empty markup.
+    pub fn new() -> Html
+        ensures { result.out ≡ [] }
+    {
+        Html { out: String::new() }
+    }
+
+    /// An empty piece of HTML with memory reserved for `bytes`. This is faster
+    /// if you know roughly how large the page will be.
+    pub fn with_capacity(bytes: usize) -> Html
+        ensures { result.out ≡ [] }
+    {
+        Html { out: String::with_capacity(bytes) }
+    }
+
+    /// Add HTML without escaping it. Use this only for HTML that you wrote
+    /// yourself, such as an icon. Never pass it text that came from a request,
+    /// a database, or another service.
+    pub fn trusted(markup: &str) -> Html
+        ensures { result.out ≡ markup.now }
+    {
+        Html { out: String::from(markup) }
+    }
+
+    /// `<!DOCTYPE html>`, for the start of a page.
+    pub fn doctype(&mut self) -> &mut Html {
+        self.out.push_str("<!DOCTYPE html>");
+        self
+    }
+
+    /// Add `text`, escaped.
+    pub fn text(&mut self, text: &str) -> &mut Html
+        ensures { (result.old.out ≡ self.old.out ++ specs.escaped text.now) × (self.new ≡ result.new) }
+    {
+        escape_text_into(text, &mut self.out);
+        self
+    }
+
+    /// Add `number` in decimal.
+    pub fn number(&mut self, number: i64) -> &mut Html {
+        self.out.push_str(&number.to_string());
+        self
+    }
+
+    /// Add other markup, such as a component rendered on its own.
+    pub fn append(&mut self, other: &Html) -> &mut Html
+        ensures { (result.old.out ≡ self.old.out ++ other.now.out) × (self.new ≡ result.new) }
+    {
+        self.out.push_str(&other.out);
+        self
+    }
+
+    /// Add `<name attributes>`, then what `body` adds, then `</name>`. A
+    /// void element such as `img` gets no body and no closing tag; use
+    /// [`Html::void`] for those.
+    pub fn element<F>(&mut self, name: &'static str, attributes: &[(&'static str, &str)], body: F) -> &mut Html
+    where
+        F: FnOnce(&mut Html),
+    {
+        self.open(name, attributes);
+        if is_void(name) {
+            return self;
+        }
+        body(self);
+        self.out.push_str("</");
+        self.out.push_str(name);
+        self.out.push('>');
+        self
+    }
+
+    /// Add `<name attributes>` with escaped `text` inside.
+    pub fn element_text(&mut self, name: &'static str, attributes: &[(&'static str, &str)], text: &str) -> &mut Html {
+        self.element(name, attributes, |inner| {
+            inner.text(text);
+        })
+    }
+
+    /// Add a void element such as `<img>`, `<input>`, or `<meta>`.
+    pub fn void(&mut self, name: &'static str, attributes: &[(&'static str, &str)]) -> &mut Html {
+        self.open(name, attributes);
+        self
+    }
+
+    fn open(&mut self, name: &'static str, attributes: &[(&'static str, &str)]) {
+        self.out.push('<');
+        self.out.push_str(name);
+        for (attribute, value) in attributes {
+            if runs_its_value(attribute) {
+                continue;
+            }
+            self.out.push(' ');
+            self.out.push_str(attribute);
+            self.out.push_str("=\"");
+            if is_url_attribute(attribute) && !is_safe_url(value) {
+                self.out.push_str("about:invalid");
+            } else {
+                escape_attribute_into(value, &mut self.out);
+            }
+            self.out.push('"');
+        }
+        self.out.push('>');
+    }
+
+    /// The markup.
+    pub fn as_str(&self) -> &str
+        ensures { result.now ≡ self.now.out }
+    {
+        &self.out
+    }
+
+    /// Byte length of the markup.
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.out }
+    {
+        self.out.len()
+    }
+
+    /// Whether nothing has been added.
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ true ↔ self.now.out ≡ [] }
+    {
+        self.out.is_empty()
+    }
+
+    /// The markup, as owned text.
+    pub fn into_string(self) -> String
+        ensures { result ≡ self.out }
+    {
+        self.out
+    }
+}
+
+fn is_void(name: &str) -> bool {
+    VOID_ELEMENTS.iter().any(|void| void.eq_ignore_ascii_case(name))
+}
+
+/// Event handlers such as `onclick` run their value as script, and `srcdoc`
+/// shows its value as a page, so neither is ever written.
+fn runs_its_value(name: &str) -> bool {
+    let prefix = name.as_bytes().get(..2).unwrap_or(b"");
+    (name.len() > 2 && prefix.eq_ignore_ascii_case(b"on")) || name.eq_ignore_ascii_case("srcdoc")
+}
+
+fn is_url_attribute(name: &str) -> bool {
+    URL_ATTRIBUTES.iter().any(|url| url.eq_ignore_ascii_case(name))
+}
+
+/// Relative URLs, fragments, and `http`, `https`, and `mailto` URLs. Anything
+/// with another scheme, such as `javascript:` or `data:`, is unsafe.
+fn is_safe_url(value: &str) -> bool {
+    // Browsers ignore leading spaces and control bytes, and tabs and
+    // newlines anywhere, when they read a scheme.
+    let mut cleaned = String::with_capacity(value.len());
+    for c in value.chars() {
+        if cleaned.is_empty() && c <= ' ' {
+            continue;
+        }
+        if c != '\t' && c != '\n' && c != '\r' {
+            cleaned.push(c);
+        }
+    }
+    let Some((before, _)) = cleaned.split_once(':') else {
+        return true;
+    };
+    if before.contains('/') || before.contains('?') || before.contains('#') {
+        return true;
+    }
+    before.eq_ignore_ascii_case("http") || before.eq_ignore_ascii_case("https") || before.eq_ignore_ascii_case("mailto")
+}
+
+/// `text` escaped for an element's content.
+pub fn escape_text(text: &str) -> String
+    ensures { result ≡ specs.escaped text.now }
+{
+    let mut out = String::with_capacity(text.len());
+    escape_text_into(text, &mut out);
+    out
+}
+
+/// `value` escaped for a double-quoted attribute value.
+pub fn escape_attribute(value: &str) -> String
+    ensures { result ≡ specs.escaped value.now }
+{
+    let mut out = String::with_capacity(value.len());
+    escape_attribute_into(value, &mut out);
+    out
+}
+
+fn escape_text_into(text: &str, out: &mut String)
+    ensures { out.new ≡ out.old ++ specs.escaped text.now }
+{
+    escape_into(text, out);
+}
+
+fn escape_attribute_into(value: &str, out: &mut String)
+    ensures { out.new ≡ out.old ++ specs.escaped value.now }
+{
+    escape_into(value, out);
+}
+
+/// Escape `&`, `<`, `>`, `"`, and `'`, which is safe in both contexts. Runs
+/// of plain text are copied whole.
+fn escape_into(text: &str, out: &mut String)
+    ensures { out.new ≡ out.old ++ specs.escaped text.now }
+{
+    let bytes = text.as_bytes();
+    let mut copied = 0;
+    for (index, byte) in bytes.iter().enumerate() {
+        let entity = match byte {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
+            b'\'' => "&#39;",
+            _ => continue,
+        };
+        out.push_str(text.get(copied..index).unwrap_or(""));
+        out.push_str(entity);
+        copied = index.saturating_add(1);
+    }
+    out.push_str(text.get(copied..).unwrap_or(""));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Task {
+        title: String,
+        link: String,
+    }
+
+    fn task_row(page: &mut Html, task: &Task) {
+        page.element("li", &[("class", "task")], |li| {
+            li.element_text("a", &[("href", task.link.as_str())], &task.title);
+        });
+    }
+
+    #[test]
+    fn components_render_into_one_buffer() {
+        let tasks = vec![
+            Task { title: "Ship <it>".to_string(), link: "/tasks/1".to_string() },
+            Task { title: "Fish & chips".to_string(), link: "https://example.com/?a=1&b=2".to_string() },
+        ];
+        let mut page = Html::new();
+        page.doctype().element("ul", &[], |ul| {
+            for task in &tasks {
+                task_row(ul, task);
+            }
+        });
+        assert_eq!(
+            page.as_str(),
+            "<!DOCTYPE html><ul>\
+             <li class=\"task\"><a href=\"/tasks/1\">Ship &lt;it&gt;</a></li>\
+             <li class=\"task\"><a href=\"https://example.com/?a=1&amp;b=2\">Fish &amp; chips</a></li>\
+             </ul>"
+        );
+    }
+
+    #[test]
+    fn text_cannot_become_markup() {
+        let mut page = Html::new();
+        page.element_text("p", &[], "<script>alert('x')</script>");
+        assert_eq!(page.as_str(), "<p>&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;</p>");
+    }
+
+    #[test]
+    fn attribute_values_cannot_break_out() {
+        let mut page = Html::new();
+        page.void("input", &[("value", "\" autofocus onfocus=\"alert(1)"), ("title", "it's")]);
+        assert_eq!(
+            page.as_str(),
+            "<input value=\"&quot; autofocus onfocus=&quot;alert(1)\" title=\"it&#39;s\">"
+        );
+    }
+
+    #[test]
+    fn unsafe_urls_are_replaced() {
+        for bad in ["javascript:alert(1)", " JavaScript:alert(1)", "java\tscript:alert(1)", "data:text/html,<p>", "vbscript:x"] {
+            let mut page = Html::new();
+            page.element_text("a", &[("href", bad)], "x");
+            assert_eq!(page.as_str(), "<a href=\"about:invalid\">x</a>", "{bad}");
+            let mut icon = Html::new();
+            icon.void("a", &[("xlink:href", bad)]);
+            assert_eq!(icon.as_str(), "<a xlink:href=\"about:invalid\">", "{bad}");
+        }
+        for good in ["/a/b", "b?c=d:e", "#top", "https://x.test/", "HTTP://x.test", "mailto:a@b.test", "./x:y"] {
+            let mut page = Html::new();
+            page.void("img", &[("src", good)]);
+            assert!(!page.as_str().contains("about:invalid"), "{good}");
+        }
+    }
+
+    #[test]
+    fn event_handlers_are_left_out() {
+        let mut page = Html::new();
+        page.element("button", &[("onclick", "steal()"), ("ONLOAD", "x"), ("on", "kept")], |_| {});
+        assert_eq!(page.as_str(), "<button on=\"kept\"></button>");
+    }
+
+    #[test]
+    fn a_page_inside_an_attribute_is_left_out() {
+        let mut page = Html::new();
+        page.element("iframe", &[("srcdoc", "<script>steal()</script>"), ("SrcDoc", "x"), ("title", "a")], |_| {});
+        assert_eq!(page.as_str(), "<iframe title=\"a\"></iframe>");
+    }
+
+    #[test]
+    fn void_elements_have_no_body_or_close() {
+        let mut page = Html::new();
+        page.element("br", &[], |inner| {
+            inner.text("ignored");
+        });
+        page.void("meta", &[("charset", "utf-8")]);
+        assert_eq!(page.as_str(), "<br><meta charset=\"utf-8\">");
+    }
+
+    #[test]
+    fn trusted_and_append_keep_markup() {
+        let mut page = Html::with_capacity(64);
+        assert!(page.is_empty());
+        let icon = Html::trusted("<svg></svg>");
+        page.append(&icon).text("ok");
+        assert_eq!(page.len(), 13);
+        assert_eq!(page.into_string(), "<svg></svg>ok");
+        assert_eq!(escape_text("a<b"), "a&lt;b");
+        assert_eq!(escape_attribute("\"'"), "&quot;&#39;");
+    }
+
+    #[test]
+    fn numbers_render_without_format() {
+        let mut page = Html::new();
+        for number in [0, 7, -7, 10, 1234567890, i64::MAX, i64::MIN] {
+            page.number(number).text(" ");
+        }
+        assert_eq!(
+            page.as_str(),
+            "0 7 -7 10 1234567890 9223372036854775807 -9223372036854775808 "
+        );
+    }
+
+    /// A component and a page that the compiler proves never panic.
+    fn counted(page: &mut Html, title: &str, count: i64) {
+        page.element("p", &[("class", "count")], |p| {
+            p.text(title).text(": ").number(count);
+        });
+    }
+
+    #[test]
+    fn never_panicking_components_compose() {
+        let mut page = Html::new();
+        counted(&mut page, "Open <tasks>", 3);
+        assert_eq!(page.as_str(), "<p class=\"count\">Open &lt;tasks&gt;: 3</p>");
+    }
+
+    #[test]
+    fn plain_text_is_copied_whole() {
+        let long = "plain ".repeat(1000);
+        let mut page = Html::new();
+        page.text(&long);
+        assert_eq!(page.as_str(), long);
+    }
+
+    #[test]
+    fn every_attribute_that_takes_a_url_is_checked() {
+        for name in ["href", "xlink:href", "src", "action", "formaction", "poster", "cite", "data", "srcset", "HREF", "FormAction"] {
+            let mut page = Html::new();
+            page.element("x", &[(name, "javascript:alert(1)")], |_| {});
+            assert_eq!(page.as_str(), format!("<x {name}=\"about:invalid\"></x>"));
+        }
+    }
+
+    #[test]
+    fn a_scheme_is_read_as_a_browser_reads_it() {
+        // Browsers leave these characters out, so a good address stays good.
+        for good in [" https://x.test/", "\u{1}\u{1f} https://x.test/", "ht\ttps://x.test/", "ht\r\ntps://x.test/"] {
+            assert!(is_safe_url(good), "{good:?}");
+        }
+        for bad in ["java\nscript:x", "java\rscript:x", "\u{0}javascript:x", "javascript\u{0}:x", "https\u{a0}:x"] {
+            assert!(!is_safe_url(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn no_void_element_is_closed() {
+        for name in ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr", "BR"] {
+            let mut page = Html::new();
+            page.element(name, &[], |inner| {
+                inner.text("ignored");
+            });
+            assert_eq!(page.as_str(), format!("<{name}>"));
+        }
+    }
+}

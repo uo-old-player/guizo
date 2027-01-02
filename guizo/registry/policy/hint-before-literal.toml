@@ -1,0 +1,58 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/syntax/src/parser/item_text.rt",
+  "rattle/compiler/syntax/src/parser/items.rt",
+  "rattle/compiler/syntax/src/parser/types.rt",
+]
+kind = "modified"
+reason = "Correction hint-before-literal of guizo/registry/corrections.toml: a hint can stand before a literal, and three misplaced forms get an error of their own."
+
+[[divergence]]
+path = "rattle/compiler/syntax/src/parser/hints.rt"
+kind = "modified"
+reason = "Correction hint-before-literal of guizo/registry/corrections.toml: a hint can stand before a literal, and three misplaced forms get an error of their own. Correction 321 of guizo/registry/corrections.toml: a block that holds only inner hints parses, and its grammar and proofs say so."
+
+[[divergence]]
+paths = [
+  "rattle/compiler/syntax/specs/Grammar/Types.antt",
+  "rattle/compiler/syntax/specs/Internal/Tests.antt",
+  "rattle/compiler/syntax/specs/ItemText.antt",
+]
+kind = "modified"
+reason = "Correction hint-before-literal of guizo/registry/corrections.toml: the grammar says the same."
+
+[[divergence]]
+path = "rattle/third_party/rust/compiler/syntax/specs/Grammar/Expressions.antt"
+kind = "modified"
+reason = "Correction hint-before-literal of guizo/registry/corrections.toml: the grammar says the same. Correction 321 of guizo/registry/corrections.toml: a block that holds only inner hints parses, and its grammar and proofs say so."
+
+[[divergence]]
+path = "rattle/compiler/syntax/specs/Hints.antt"
+kind = "modified"
+reason = "Correction hint-before-literal of guizo/registry/corrections.toml: the grammar says the same. Correction 321 of guizo/registry/corrections.toml: a block that holds only inner hints parses, and its grammar and proofs say so."
+
+[[divergence]]
+path = "rattle/compiler/syntax/lemmas/Hints.antt"
+kind = "modified"
+reason = "Correction hint-before-literal of guizo/registry/corrections.toml: the grammar says the same. Correction 321 of guizo/registry/corrections.toml: a block that holds only inner hints parses, and its grammar and proofs say so."
+
+[[divergence]]
+paths = [
+  "rattle/compiler/syntax/tests/src/items.rt",
+  "rattle/tests/language/lexical/src/main.rt",
+]
+kind = "modified"
+reason = "Correction hint-before-literal of guizo/registry/corrections.toml: its tests."
+
+[[divergence]]
+paths = [
+  "rattle/tests/errors/messages/misplaced.rt",
+  "rattle/tests/errors/messages/misplaced.stderr",
+  "rattle/tests/errors/messages/misplaced_ghost.rt",
+  "rattle/tests/errors/messages/misplaced_ghost.stderr",
+]
+kind = "added"
+reason = "Correction hint-before-literal of guizo/registry/corrections.toml: its tests."

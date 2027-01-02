@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see guizo/registry/policy/kept-errors.toml.
 
 //! The dialect's comparisons, which have no laws, what is built on them, and its locks and threads. `core`'s
 //! module says how the usual names come to mean these.
@@ -8,6 +9,7 @@ pub mod borrow;
 mod by_name;
 pub mod collections;
 mod halves;
+mod io_errors;
 mod lists;
 mod mixed;
 mod queues;

@@ -1,0 +1,27 @@
+//! One orientation and one in-circle test, on points where `f64` arithmetic answers "on the line" and "on the circle".
+
+#![targets("x86_64-linux")]
+
+use cocircle::{in_circle, orientation, Point, Sign};
+
+#[unconfined]
+fn main() {
+    // An `f64` cannot tell 2^53 + 1 from 2^53.
+    let far = 9_007_199_254_740_993;
+
+    let origin = Point { x: 0, y: 0 };
+    let turn = orientation(origin, Point { x: far, y: 1 }, Point { x: far - 1, y: 1 });
+    println!("the third point is {}", match turn {
+        Sign::Positive => "left of the line",
+        Sign::Negative => "right of the line",
+        Sign::Zero => "on the line",
+    });
+
+    let (east, north, west) = (Point { x: far, y: 0 }, Point { x: 0, y: far }, Point { x: -far, y: 0 });
+    let side = in_circle(east, north, west, Point { x: 0, y: 1 - far });
+    println!("the fourth point is {}", match side {
+        Sign::Positive => "inside the circle",
+        Sign::Negative => "outside the circle",
+        Sign::Zero => "on the circle",
+    });
+}

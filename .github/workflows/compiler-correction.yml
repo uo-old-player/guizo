@@ -3,10 +3,11 @@
 
 # Runs the tests of the corrections of the compiler, once without the corrections and once with a
 # compiler built from the sources under test. guizo/ci/compiler-correction.sh says what each half does
-# and what it must show, and guizo/registry/corrections.toml names the tests. The compiler of an
-# earlier run of this fork builds stage 1, and is the one without the corrections. It is an artifact
-# of run 50748933656, which the forge deletes on 2027-03-21. A later build takes its place with its
-# run and its artifact named here, and its record named in the script.
+# and what it must show, and guizo/registry/corrections.toml names the tests.
+#
+# The compiler of the last release builds stage 1 of the half `with`, so that half needs nothing but this
+# repository. The other two need the compiler that this fork built from nothing, out of the sources of the
+# base. It is an artifact of run 50748933656 of the repository where the project began, so they run only there.
 #
 # No job takes anything from a cache, so each compiler comes from the sources of its own job and
 # from the given compiler. A build lasts an hour, so a pull request does not start one: a push to a
@@ -19,13 +20,15 @@ on:
     paths:
       - "guizo/ci/compiler-correction.sh"
       - "guizo/ci/bootstrap-resumable.sh"
+      - "guizo/ci/older_compiler.py"
       - "guizo/registry/corrections.toml"
+      - "guizo/registry/corrections/**"
       - ".github/workflows/compiler-correction.yml"
   workflow_dispatch:
     inputs:
       halves:
         description: The halves to run, as a list. ["with"] builds the compiler of these sources and tests it, and nothing else
-        default: '["control", "without", "with"]'
+        default: '["with"]'
 
 permissions:
   contents: read
@@ -37,12 +40,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A branch that takes the main branch in brings its corrections along, and then a run would say again what one
+  # of the main branch says. The branch is compared with the commit where it left the main branch, since the
+  # main branch may have gone on.
+  look:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    outputs:
+      news: ${{ steps.look.outputs.news }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What this branch changed since it left the main branch
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_REF" = refs/heads/main ]; then
+            echo news=all >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .merge_base_commit.sha)
+          git fetch --quiet --depth=1 origin "$base"
+          python3 guizo/tools/run.py corrections-news --asks bazel --base "$base" > "$RUNNER_TEMP/news"
+          cat "$RUNNER_TEMP/news" >> "$GITHUB_OUTPUT"
+
   half:
+    needs: look
+    if: ${{ needs.look.outputs.news != '0' }}
     strategy:
       # What one half shows does not depend on the others.
       fail-fast: false
       matrix:
-        half: ${{ fromJSON(inputs.halves || '["control", "without", "with"]') }}
+        half: ${{ fromJSON(inputs.halves || '["with"]') }}
     # The runner is chosen by a repository variable, so that it can move without a code change.
     runs-on: ${{ vars.CI_RUNNER_LARGE || vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 355
@@ -63,7 +94,16 @@ jobs:
           channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
           rustup toolchain install "$channel" --profile minimal
           rustup target add x86_64-unknown-linux-musl
+      - name: The compiler of the last release
+        if: matrix.half == 'with'
+        run: |
+          folder=$(guizo/ci/stack-toolchain.sh "$RUNNER_TEMP/release")
+          install -D "$folder/bin/rattle" "$RUNNER_TEMP/given/rattle"
+          rm -r "$RUNNER_TEMP/release"
+          record=$(sed -n 's/^record = "\(.*\)"$/\1/p' guizo/toolchain/released.toml)
+          echo "RECORD=$PWD/guizo/measurements/$record" >> "$GITHUB_ENV"
       - name: The compiler of the earlier run
+        if: matrix.half != 'with'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bootstrap-record-50748933656
@@ -82,7 +122,7 @@ jobs:
           sudo systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" \
             --property=MemoryMax=13G --property=OOMPolicy=continue \
             env "PATH=$PATH" "HOME=$HOME" "USER=$USER" "CI=$CI" "BUDGET_SECONDS=$BUDGET_SECONDS" \
-            guizo/ci/compiler-correction.sh "$HALF" "$RUNNER_TEMP/given/rattle" "out/$HALF"
+            guizo/ci/compiler-correction.sh "$HALF" "$RUNNER_TEMP/given/rattle" "out/$HALF" ${RECORD:+"$RECORD"}
       - name: What the run showed
         if: always()
         run: |

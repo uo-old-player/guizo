@@ -2,7 +2,8 @@
 //
 // From iluebbe/coilregex, coilregex/src/tests.rt, commit
 // 5699f986b129d503f6bdb610dc2fe2850ac99053, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and nothing else changed.
+// Modified by the Guizo project: it tests counts, ^ and $ too, and no longer asks that they be
+// refused.
 
 //! Some expressions, and the limit on groups.
 
@@ -31,7 +32,7 @@ fn first_and_longest() {
 #[test]
 #[partial]
 fn refused() {
-    for pattern in [b"a**".as_slice(), b"(a", b"a)", b"*", b"[]", b"[b-a]", b"a{2}", b"^a", br"\x", br"\"] {
+    for pattern in [b"a**".as_slice(), b"(a", b"a)", b"*", b"[]", b"[b-a]", br"\x", br"\"] {
         assert!(Regex::new(pattern).is_none());
     }
 }
@@ -42,4 +43,91 @@ fn slow_for_others() {
     let many = Regex::new(b"(a*)*(a|a)*b").unwrap();
     let text = vec![b'a'; 2000];
     assert!(!many.matches(text.as_slice()) && many.find(text.as_slice()).is_none());
+}
+
+#[test]
+#[partial]
+fn counts() {
+    let date = Regex::new(br"\d{4}-\d{2}-\d{2}").unwrap();
+    assert!(date.matches(b"2026-12-29") && !date.matches(b"2026-12-9") && !date.matches(b"12026-12-29"));
+    assert!(date.find(b"on 2026-12-29.") == Some((3, 13)));
+    let address = Regex::new(br"(\d{1,3}\.){3}\d{1,3}").unwrap();
+    assert!(address.matches(b"192.0.2.1") && !address.matches(b"192.0.2") && !address.matches(b"1920.0.2.1"));
+    let some = Regex::new(b"a{2,}").unwrap();
+    assert!(!some.matches(b"a") && some.matches(b"aa") && some.matches(b"aaaaaaa"));
+    assert!(Regex::new(b"a{0}").unwrap().find(b"aa") == Some((0, 0)));
+    assert!(Regex::new(b"(){1000}").unwrap().matches(b""));
+}
+
+#[test]
+#[partial]
+fn refused_counts() {
+    for pattern in [
+        b"{2}".as_slice(),
+        b"a{",
+        b"a{}",
+        b"a{2",
+        b"a{,2}",
+        b"a{2,1}",
+        b"a{ 2}",
+        b"a{2}{3}",
+        b"a{2}*",
+        b"a{x}",
+        b"a}",
+    ] {
+        assert!(Regex::new(pattern).is_none());
+    }
+}
+
+#[test]
+#[partial]
+fn at_the_start_and_the_end() {
+    let start = Regex::new(b"^a+").unwrap();
+    assert!(start.find(b"aab") == Some((0, 2)) && start.find(b"baa").is_none() && start.find(b"").is_none());
+    let end = Regex::new(br"\d+$").unwrap();
+    assert!(end.find(b"12 and 345") == Some((7, 10)) && end.find(b"12 and").is_none() && end.find(b"").is_none());
+    let both = Regex::new(b"^(yes|no)$").unwrap();
+    assert!(both.find(b"yes") == Some((0, 3)) && both.find(b"no") == Some((0, 2)));
+    assert!(both.find(b"yes, no").is_none() && both.find(b"not").is_none());
+    assert!(both.matches(b"yes") && !both.matches(b"yes, no"));
+    assert!(Regex::new(b"^").unwrap().find(b"ab") == Some((0, 0)));
+    assert!(Regex::new(b"$").unwrap().find(b"ab") == Some((2, 2)));
+    assert!(Regex::new(b"^$").unwrap().find(b"") == Some((0, 0)) && Regex::new(b"^$").unwrap().find(b"a").is_none());
+    assert!(Regex::new(b"b*$").unwrap().find(b"bab") == Some((2, 3)));
+    assert!(Regex::new(b"b*$").unwrap().find(b"ba") == Some((2, 2)));
+    assert!(Regex::new(b"^b*").unwrap().find(b"ab") == Some((0, 0)));
+    assert!(Regex::new(br"a\$").unwrap().find(b"a$b") == Some((0, 2)));
+    assert!(Regex::new(br"\^a").unwrap().find(b"b^a") == Some((1, 3)));
+    assert!(Regex::new(b"^a{2}$").unwrap().find(b"aa") == Some((0, 2)));
+}
+
+#[test]
+#[partial]
+fn refused_places() {
+    for pattern in [
+        b"^a|b".as_slice(),
+        b"a|b$",
+        b"^a|b$",
+        b"(^a)",
+        b"(a$)",
+        b"a|^b",
+        b"a^",
+        b"$a",
+        b"^^a",
+        b"a$$",
+        b"^*",
+    ] {
+        assert!(Regex::new(pattern).is_none());
+    }
+}
+
+#[test]
+#[partial]
+fn the_limit_of_counts() {
+    assert!(Regex::new(b"a{1000}").is_some() && Regex::new(b"a{1001}").is_none());
+    assert!(Regex::new(b"a{999,}").is_some() && Regex::new(b"a{1000,}").is_none());
+    assert!(Regex::new(b"(ab){500}").is_some() && Regex::new(b"(ab){501}").is_none());
+    assert!(Regex::new(b"(a{40}){25}").is_some() && Regex::new(b"(a{40}){26}").is_none());
+    assert!(Regex::new(b"((a{1000}){1000}){1000}").is_none());
+    assert!(Regex::new(b"a{99999999999999999999999999}").is_none());
 }

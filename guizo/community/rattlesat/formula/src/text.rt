@@ -1,0 +1,30 @@
+//! Words and numbers.
+
+ghost { from Rattle.formula.specs.Text use is_space as is_a_space, natural as natural_of };
+
+#[inline]
+#[total]
+pub fn is_space(byte: u8) -> bool
+    ensures { result ≡ is_a_space byte }
+{
+    byte == b' ' || byte == b'\t' || byte == b'\n' || byte == b'\r'
+}
+
+/// `None` if it isn't a number, or doesn't fit.
+#[total]
+pub fn natural(word: &[u8]) -> Option<u32>
+    ensures { (n : ℕ) → result ≡ Some n → natural_of word.now ≡ Some n }
+    ensures large { result ≡ None → (n : ℕ) → natural_of word.now ≡ Some n → 2 ^ 32 ≤ n }
+{
+    if word.len() == 0 {
+        return None;
+    }
+    let mut value = 0u32;
+    for &byte in word {
+        if byte < b'0' || byte > b'9' {
+            return None;
+        }
+        value = value.checked_mul(10)?.checked_add((byte - b'0') as u32)?;
+    }
+    Some(value)
+}

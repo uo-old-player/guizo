@@ -1,0 +1,14 @@
+plain spawn started
+plain output started
+plain status started
+missing NotFound
+piped started
+nul in program InvalidInput
+nul in argument InvalidInput
+nul in a later argument InvalidInput
+nul in name InvalidInput
+nul in value InvalidInput
+nul in directory InvalidInput
+a removed name with a nul started
+a cleared nul started
+a replaced nul started

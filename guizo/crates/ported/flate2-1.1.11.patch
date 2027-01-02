@@ -1,0 +1,14 @@
+flate2 1.1.11, MIT OR Apache-2.0, https://github.com/rust-lang/flate2-rs
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/ffi/mod.rs
++++ b/src/ffi/mod.rs
+@@ -8,7 +8,7 @@
+     // SAFETY: Here we zero-initialize the output and cast it to [u8]
+     unsafe {
+         output.as_mut_ptr().write_bytes(0, output.len());
+-        &mut *(output as *mut [MaybeUninit<u8>] as *mut [u8])
++        core::slice::from_raw_parts_mut(output.as_mut_ptr() as *mut u8, output.len())
+     }
+ }
+ 

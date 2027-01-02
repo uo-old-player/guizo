@@ -67,6 +67,12 @@ def scan_file(name: str, data: bytes, allowed_email_domains: Iterable[str]) -> l
     return scan_text(name, data.decode("utf-8", "replace"), allowed_email_domains)
 
 
+def without_lines_of(data: bytes, base: bytes) -> bytes:
+    """The bytes of a file with every line that its base has made empty, so that each other line keeps its number."""
+    known = {line.rstrip(b"\r") for line in base.split(b"\n")}
+    return b"\n".join(b"" if line.rstrip(b"\r") in known else line for line in data.split(b"\n"))
+
+
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 COMMIT_MARK = "\x00commit "
 

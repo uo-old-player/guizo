@@ -1,0 +1,1950 @@
+libc 0.2.191, MIT OR Apache-2.0, https://github.com/rust-lang/libc
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -231,7 +231,52 @@
+ 
+ pub use core::ffi::c_void;
+ 
++/// What a function that takes any number of arguments gets of one of them: a word. `from-cargo` writes the calls.
++pub trait Word {
++    fn word(self) -> c_long;
++}
++
++macro_rules! word {
++    ($($t:ty)*) => { $(impl Word for $t {
++        fn word(self) -> c_long {
++            self as c_long
++        }
++    })* };
++}
++
++word! { i8 i16 i32 i64 isize u8 u16 u32 u64 usize }
++
++impl<T> Word for *const T {
++    fn word(self) -> c_long {
++        self as usize as c_long
++    }
++}
++
++impl<T> Word for *mut T {
++    fn word(self) -> c_long {
++        self as usize as c_long
++    }
++}
++
++impl<T> Word for &T {
++    fn word(self) -> c_long {
++        self as *const T as usize as c_long
++    }
++}
++
++impl<T> Word for &mut T {
++    fn word(self) -> c_long {
++        self as *mut T as usize as c_long
++    }
++}
++
++pub fn word<T: Word>(argument: T) -> c_long {
++    argument.word()
++}
++
+ #[allow(unused_imports)] // needed while the module is empty on some platforms
++mod types;
++
+ pub use new::*;
+ 
+ cfg_if! {
+--- a/src/macros.rs
++++ b/src/macros.rs
+@@ -63,8 +63,6 @@
+ /// Create an internal crate prelude with `core` reexports and common types.
+ macro_rules! prelude {
+     () => {
+-        mod types;
+-
+         /// Frequently-used types that are available on all platforms
+         ///
+         /// We need to reexport the core types so this works with `rust-dep-of-std`.
+@@ -94,8 +92,6 @@
+                 Some,
+             };
+             #[allow(unused_imports)]
+-            pub(crate) use core::prelude::v1::derive;
+-            #[allow(unused_imports)]
+             pub(crate) use core::{
+                 assert,
+                 cfg,
+@@ -182,14 +178,14 @@
+ 
+     (it: $(#[$attr:meta])* $pub:vis struct $i:ident { $($field:tt)* }) => (
+         #[repr(C)]
+-        #[::core::prelude::v1::derive(
++        #[derive(
+             ::core::clone::Clone,
+             ::core::marker::Copy,
+             ::core::fmt::Debug,
+         )]
+         #[cfg_attr(
+             feature = "extra_traits",
+-            ::core::prelude::v1::derive(
++            derive(
+                 ::core::cmp::PartialEq,
+                 ::core::cmp::Eq,
+                 ::core::hash::Hash,
+@@ -211,14 +207,14 @@
+         $(#[$attr:meta])*
+         $pub:vis struct $i:ident ( $($field:tt)* );
+     )*) => ($(
+-        #[::core::prelude::v1::derive(
++        #[derive(
+             ::core::clone::Clone,
+             ::core::marker::Copy,
+             ::core::fmt::Debug,
+         )]
+         #[cfg_attr(
+             feature = "extra_traits",
+-            ::core::prelude::v1::derive(
++            derive(
+                 ::core::cmp::PartialEq,
+                 ::core::cmp::Eq,
+                 ::core::hash::Hash,
+@@ -251,7 +247,7 @@
+ 
+     (it: $(#$attr:tt)* $pub:vis struct $i:ident { $($field:tt)* }) => (
+         #[repr(C)]
+-        #[::core::prelude::v1::derive(
++        #[derive(
+             ::core::clone::Clone,
+             ::core::marker::Copy,
+             ::core::fmt::Debug,
+@@ -297,14 +293,14 @@
+         custom_struct! {
+             attrs: {
+                 #[repr(C)]
+-                #[::core::prelude::v1::derive(
++                #[derive(
+                     ::core::clone::Clone,
+                     ::core::marker::Copy,
+                     ::core::fmt::Debug,
+                 )]
+                 #[cfg_attr(
+                     feature = "extra_traits",
+-                    ::core::prelude::v1::derive(
++                    derive(
+                         ::core::cmp::PartialEq,
+                         ::core::cmp::Eq,
+                         ::core::hash::Hash,
+@@ -353,7 +349,7 @@
+         custom_struct! {
+             attrs: {
+                 #[repr(C)]
+-                #[::core::prelude::v1::derive(
++                #[derive(
+                     ::core::clone::Clone,
+                     ::core::marker::Copy,
+                     ::core::fmt::Debug,
+@@ -476,7 +472,7 @@
+         body: { $($body:tt)* },
+     ) => {
+         #[repr(C)]
+-        #[::core::prelude::v1::derive(
++        #[derive(
+             ::core::clone::Clone,
+             ::core::marker::Copy,
+         )]
+@@ -839,7 +835,7 @@
+         // <https://doc.rust-lang.org/nomicon/ffi.html#representing-opaque-structs>.
+         //
+         // FIXME(1.0): These traits are unreachable and should be removed.
+-        #[::core::prelude::v1::derive(
++        #[derive(
+             ::core::clone::Clone,
+             ::core::marker::Copy,
+             ::core::fmt::Debug,
+@@ -862,9 +858,9 @@
+     )*) => ($(
+         #[cfg_attr(
+             feature = "extra_traits",
+-            ::core::prelude::v1::derive(Eq, Hash, PartialEq)
++            derive(Eq, Hash, PartialEq)
+         )]
+-        #[::core::prelude::v1::derive(
++        #[derive(
+             ::core::clone::Clone,
+             ::core::marker::Copy,
+             ::core::fmt::Debug,
+--- a/src/new/common/linux_like/pthread.rs
++++ b/src/new/common/linux_like/pthread.rs
+@@ -13,8 +13,6 @@
+     #[cfg(target_os = "linux")]
+     pub fn pthread_getname_np(thread: crate::pthread_t, name: *mut c_char, len: size_t) -> c_int;
+ 
+-    #[cfg(any(target_os = "android", all(target_os = "linux", target_env = "gnu")))]
+-    pub fn pthread_gettid_np(thread: crate::pthread_t) -> crate::pid_t;
+ 
+     #[cfg(any(target_os = "linux", target_os = "l4re"))]
+     pub fn pthread_setaffinity_np(
+--- a/src/new/freebsd/netinet6/in6_var.rs
++++ b/src/new/freebsd/netinet6/in6_var.rs
+@@ -74,25 +74,6 @@
+     }
+ }
+ 
+-s_no_extra_traits! {
+-    pub struct in6_ifreq {
+-        pub ifr_name: [c_char; crate::IFNAMSIZ],
+-        pub ifr_ifru: __c_anonymous_ifr_ifru6,
+-    }
+-
+-    pub union __c_anonymous_ifr_ifru6 {
+-        pub ifru_addr: crate::sockaddr_in6,
+-        pub ifru_dstaddr: crate::sockaddr_in6,
+-        pub ifru_flags: c_int,
+-        pub ifru_flags6: c_int,
+-        pub ifru_metric: c_int,
+-        pub ifru_data: crate::caddr_t,
+-        pub ifru_lifetime: in6_addrlifetime,
+-        pub ifru_stat: in6_ifstat,
+-        pub ifru_icmp6stat: icmp6_ifstat,
+-        pub ifru_scope_id: [u32; 16],
+-    }
+-}
+ 
+ pub const IN6_IFF_ANYCAST: c_int = 0x01;
+ pub const IN6_IFF_TENTATIVE: c_int = 0x02;
+@@ -104,4 +85,3 @@
+ pub const IN6_IFF_TEMPORARY: c_int = 0x80;
+ pub const IN6_IFF_PREFER_SOURCE: c_int = 0x0100;
+ 
+-pub const SIOCGIFAFLAG_IN6: c_ulong = _IOWR::<crate::in6_ifreq>('i' as c_ulong, 73);
+--- a/src/new/glibc/sysdeps/nptl/pthread.rs
++++ b/src/new/glibc/sysdeps/nptl/pthread.rs
+@@ -28,7 +28,6 @@
+     pthread_getaffinity_np,
+     pthread_getattr_np,
+     pthread_getname_np,
+-    pthread_gettid_np,
+     pthread_setaffinity_np,
+     pthread_setname_np,
+ };
+--- a/src/new/glibc/sysdeps/unix/linux/bits/sigaction.rs
++++ b/src/new/glibc/sysdeps/unix/linux/bits/sigaction.rs
+@@ -2,20 +2,15 @@
+ 
+ use crate::prelude::*;
+ 
+-s! {
+-    // FIXME(1.0): This should not implement `PartialEq`
+-    #[allow(unpredictable_function_pointer_comparisons)]
+-    pub struct sigaction {
+-        pub sa_sigaction: crate::sighandler_t,
+-        pub sa_mask: crate::sigset_t,
+-        pub sa_flags: c_int,
+-        // This function should be unsafe everywhere but is currently only done on
+-        // newer arches.
+-        #[cfg(any(target_arch = "riscv32", target_arch = "riscv64"))]
+-        pub sa_restorer: Option<unsafe extern "C" fn()>,
+-        #[cfg(not(any(target_arch = "riscv32", target_arch = "riscv64")))]
+-        pub sa_restorer: Option<extern "C" fn()>,
+-    }
++#[repr(C)]
++#[derive(Clone, Copy)]
++pub struct sigaction {
++    pub sa_sigaction: crate::sighandler_t,
++    pub sa_mask: crate::sigset_t,
++    pub sa_flags: c_int,
++    // This function should be unsafe everywhere but is currently only done on
++    // newer arches.
++    pub sa_restorer: Option<extern "C" fn()>,
+ }
+ 
+ pub const SA_NOCLDSTOP: c_int = 0x00000001;
+--- a/src/new/glibc/sysdeps/unix/linux/bits/types/siginfo_t.rs
++++ b/src/new/glibc/sysdeps/unix/linux/bits/types/siginfo_t.rs
+@@ -66,182 +66,7 @@
+ 
+         #[cfg(target_pointer_width = "64")]
+         __pad0: Padding<c_int>,
+-        _sifields: __c_anonymous_siginfo_t__si_fields,
+-    }
+-
+-    union __c_anonymous_siginfo_t__si_fields {
+-        _pad: [c_int; __SI_PAD_SIZE],
+-        _kill: __c_anonymous__si_fields__kill,
+-        _timer: __c_anonymous__si_fields__timer,
+-        _rt: __c_anonymous__si_fields__rt,
+-        _sigchld: __c_anonymous__si_fields__sigchld,
+-        _sigfault: __c_anonymous__si_fields__sigfault,
+-        _sigpoll: __c_anonymous__si_fields__sigpoll,
+-        _sigsys: __c_anonymous__si_fields__sigsys,
+-    }
+-
+-    struct __c_anonymous__si_fields__kill {
+-        si_pid: crate::pid_t,
+-        si_uid: crate::uid_t,
+-    }
+-
+-    struct __c_anonymous__si_fields__timer {
+-        si_tid: c_int,
+-        si_overrun: c_int,
+-        si_sigval: crate::sigval,
+-    }
+-
+-    struct __c_anonymous__si_fields__rt {
+-        si_pid: crate::pid_t,
+-        si_uid: crate::uid_t,
+-        si_sigval: crate::sigval,
+-    }
+-
+-    struct __c_anonymous__si_fields__sigchld {
+-        si_pid: crate::pid_t,
+-        si_uid: crate::uid_t,
+-        si_status: c_int,
+-        si_utime: __SI_CLOCK_T,
+-        si_stime: __SI_CLOCK_T,
+-    }
+-
+-    struct __c_anonymous__si_fields__sigfault {
+-        si_addr: *mut c_void,
+-        #[cfg(any(target_arch = "sparc", target_arch = "sparc64"))]
+-        _si_trapno: c_int,
+-        si_addr_lsb: c_short,
+-        _bounds: __c_anonymous__sigfault__bounds,
+-    }
+-
+-    struct __c_anonymous__si_fields__sigpoll {
+-        si_band: __SI_BAND_TYPE,
+-        si_fd: c_int,
+-    }
+-
+-    struct __c_anonymous__si_fields__sigsys {
+-        _call_addr: *mut c_void,
+-        _syscall: c_int,
+-        _arch: c_uint,
+-    }
+-
+-    union __c_anonymous__sigfault__bounds {
+-        _addr_bnd: __c_anonymous__bounds__addr_bnd,
+-        _pkey: u32,
+-    }
+-
+-    struct __c_anonymous__bounds__addr_bnd {
+-        _lower: *mut c_void,
+-        _upper: *mut c_void,
+-    }
+-}
+-
+-impl siginfo_t {
+-    #[inline]
+-    pub const unsafe fn si_pid(&self) -> crate::pid_t {
+-        unsafe { self._sifields._kill.si_pid }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_uid(&self) -> crate::uid_t {
+-        unsafe { self._sifields._kill.si_uid }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_timerid(&self) -> c_int {
+-        unsafe { self._sifields._timer.si_tid }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_overrun(&self) -> c_int {
+-        unsafe { self._sifields._timer.si_overrun }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_status(&self) -> c_int {
+-        unsafe { self._sifields._sigchld.si_status }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_utime(&self) -> crate::clock_t {
+-        unsafe { self._sifields._sigchld.si_utime.0 }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_stime(&self) -> crate::clock_t {
+-        unsafe { self._sifields._sigchld.si_stime.0 }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_value(&self) -> crate::sigval {
+-        unsafe { self._sifields._rt.si_sigval }
+-    }
+-
+-    #[inline]
+-    pub unsafe fn si_int(&self) -> c_int {
+-        // DIFF(main): sigval is a union on `main`, struct on `libc-0.2`. The cast means
+-        // this can't be const at the MSRV.
+-        unsafe { self._sifields._rt.si_sigval.sival_ptr as usize as c_int }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_ptr(&self) -> *mut c_void {
+-        unsafe { self._sifields._rt.si_sigval.sival_ptr }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_addr(&self) -> *mut c_void {
+-        unsafe { self._sifields._sigfault.si_addr }
+-    }
+-
+-    #[cfg(any(target_arch = "sparc", target_arch = "sparc64"))]
+-    #[inline]
+-    pub const unsafe fn si_trapno(&self) -> c_int {
+-        unsafe { self._sifields._sigfault._si_trapno }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_addr_lsb(&self) -> c_short {
+-        unsafe { self._sifields._sigfault.si_addr_lsb }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_lower(&self) -> *mut c_void {
+-        unsafe { self._sifields._sigfault._bounds._addr_bnd._lower }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_upper(&self) -> *mut c_void {
+-        unsafe { self._sifields._sigfault._bounds._addr_bnd._upper }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_pkey(&self) -> u32 {
+-        unsafe { self._sifields._sigfault._bounds._pkey }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_band(&self) -> __SI_BAND_TYPE {
+-        unsafe { self._sifields._sigpoll.si_band }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_fd(&self) -> c_int {
+-        unsafe { self._sifields._sigpoll.si_fd }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_call_addr(&self) -> *mut c_void {
+-        unsafe { self._sifields._sigsys._call_addr }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_syscall(&self) -> c_int {
+-        unsafe { self._sifields._sigsys._syscall }
+-    }
+-
+-    #[inline]
+-    pub const unsafe fn si_arch(&self) -> c_uint {
+-        unsafe { self._sifields._sigsys._arch }
++        _sifields: [u64; 14],
+     }
+ }
+ 
+--- a/src/new/helenos/inet/addr.rs
++++ b/src/new/helenos/inet/addr.rs
+@@ -13,14 +13,3 @@
+         pub ip_v6,
+     }
+ }
+-s_no_extra_traits! {
+-    pub union __inet_addr_t_addr_union {
+-        pub addr: addr32_t,
+-        pub addr6: addr128_t,
+-    }
+-
+-    pub struct inet_addr_t {
+-        pub version: ip_ver_t,
+-        pub addr: __inet_addr_t_addr_union,
+-    }
+-}
+--- a/src/new/helenos/inet/dnsr.rs
++++ b/src/new/helenos/inet/dnsr.rs
+@@ -6,18 +6,6 @@
+ pub use crate::inet::addr::*;
+ use crate::prelude::*;
+ 
+-s_no_extra_traits! {
+-    pub struct dnsr_hostinfo_t {
+-        pub cname: *mut c_char,
+-        pub addr: inet_addr_t,
+-    }
+-}
+ 
+ extern "C" {
+-    pub fn dnsr_name2host(
+-        name: *const c_char,
+-        info: *mut *mut dnsr_hostinfo_t,
+-        ipver: ip_ver_t,
+-    ) -> errno_t;
+-    pub fn dnsr_hostinfo_destroy(info: *mut dnsr_hostinfo_t);
+ }
+--- a/src/new/helenos/inet/endpoint.rs
++++ b/src/new/helenos/inet/endpoint.rs
+@@ -5,19 +5,5 @@
+ pub use crate::inet::addr::*;
+ pub use crate::loc::*;
+ 
+-s_no_extra_traits! {
+-    pub struct inet_ep2_t {
+-        pub local_link: service_id_t,
+-        pub local: inet_ep_t,
+-        pub remote: inet_ep_t,
+-    }
+-
+-    pub struct inet_ep_t {
+-        pub addr: inet_addr_t,
+-        pub port: u16,
+-    }
+-}
+ extern "C" {
+-    pub fn inet_ep_init(ep: *mut inet_ep_t);
+-    pub fn inet_ep2_init(epp: *mut inet_ep2_t);
+ }
+--- a/src/new/helenos/inet/tcp.rs
++++ b/src/new/helenos/inet/tcp.rs
+@@ -30,24 +30,8 @@
+     pub fn tcp_create(tcp: *mut *mut tcp_t) -> errno_t;
+     pub fn tcp_destroy(tcp: *mut tcp_t);
+ 
+-    pub fn tcp_conn_create(
+-        tcp: *mut tcp_t,
+-        epp: *mut inet_ep2_t,
+-        callbacks: *mut tcp_cb_t,
+-        arg: *mut c_void,
+-        conn: *mut *mut tcp_conn_t,
+-    ) -> errno_t;
+     pub fn tcp_conn_destroy(conn: *mut tcp_conn_t);
+ 
+-    pub fn tcp_listener_create(
+-        tcp: *mut tcp_t,
+-        ep: *mut inet_ep_t,
+-        listen_callbacks: *mut tcp_listen_cb_t,
+-        listen_arg: *mut c_void,
+-        conn_callbacks: *mut tcp_cb_t,
+-        conn_arg: *mut c_void,
+-        listener: *mut *mut tcp_listener_t,
+-    ) -> errno_t;
+     pub fn tcp_listener_destroy(listener: *mut tcp_listener_t);
+ 
+     pub fn tcp_conn_userptr(conn: *mut tcp_conn_t) -> *mut c_void;
+--- a/src/new/linux_uapi/linux/can.rs
++++ b/src/new/linux_uapi/linux/can.rs
+@@ -104,20 +104,6 @@
+ 
+ pub const SOL_CAN_BASE: c_int = 100;
+ 
+-s_no_extra_traits2! {
+-    #[exhaustive]
+-    pub struct sockaddr_can {
+-        pub can_family: crate::sa_family_t,
+-        pub can_ifindex: c_int,
+-        #[custom_default(unsafe { mem::zeroed::<__c_anonymous_sockaddr_can_can_addr>() })]
+-        pub can_addr: __c_anonymous_sockaddr_can_can_addr,
+-    }
+-
+-    pub union __c_anonymous_sockaddr_can_can_addr {
+-        pub tp: __c_anonymous_sockaddr_can_tp,
+-        pub j1939: __c_anonymous_sockaddr_can_j1939,
+-    }
+-}
+ 
+ s2! {
+     #[exhaustive]
+--- a/src/new/linux_uapi/linux/if_packet.rs
++++ b/src/new/linux_uapi/linux/if_packet.rs
+@@ -181,17 +181,6 @@
+     }
+ }
+ 
+-s_no_extra_traits! {
+-    pub union tpacket_bd_header_u {
+-        pub bh1: tpacket_hdr_v1,
+-    }
+-
+-    pub struct tpacket_block_desc {
+-        pub version: u32,
+-        pub offset_to_priv: u32,
+-        pub hdr: tpacket_bd_header_u,
+-    }
+-}
+ 
+ pub const TPACKET2_HDRLEN: usize = ((size_of::<tpacket2_hdr>() + TPACKET_ALIGNMENT - 1)
+     & !(TPACKET_ALIGNMENT - 1))
+@@ -228,12 +217,6 @@
+     }
+ }
+ 
+-s_no_extra_traits! {
+-    pub union tpacket_req_u {
+-        pub req: tpacket_req,
+-        pub req3: tpacket_req3,
+-    }
+-}
+ 
+ s! {
+     pub struct packet_mreq {
+--- a/src/new/mod.rs
++++ b/src/new/mod.rs
+@@ -145,10 +145,10 @@
+ 
+ // Multi-platform libc
+ cfg_if! {
+-    // FIXME(vxworks): vxworks sets `target_env = "gnu"` but maybe shouldn't.
++    // FIXME(vxworks): vxworks sets `any(target_env = "gnu", target_os = "linux")` but maybe shouldn't.
+     if #[cfg(all(
+         target_family = "unix",
+-        target_env = "gnu",
++        any(target_env = "gnu", target_os = "linux"),
+         not(target_os = "vxworks")
+     ))] {
+         mod glibc;
+@@ -199,7 +199,7 @@
+         pub use linux::tls::*;
+         pub use linux::types::*;
+ 
+-        #[cfg(target_env = "gnu")]
++        #[cfg(any(target_env = "gnu", target_os = "linux"))]
+         pub use self::{
+             net::route::*,
+             signal::*,
+--- a/src/new/netbsd/net/if_.rs
++++ b/src/new/netbsd/net/if_.rs
+@@ -63,39 +63,12 @@
+ }
+ 
+ s_no_extra_traits! {
+-    pub struct ifreq {
+-        pub ifr_name: [c_char; IFNAMSIZ],
+-        pub ifr_ifru: __c_anonymous_ifr_ifru,
+-    }
+ 
+-    pub union __c_anonymous_ifr_ifru {
+-        pub ifru_addr: crate::sockaddr,
+-        pub ifru_dstaddr: crate::sockaddr,
+-        pub ifru_broadaddr: crate::sockaddr,
+-        pub space: crate::sockaddr_storage,
+-        pub ifru_flags: c_short,
+-        pub ifru_addrflags: c_int,
+-        pub ifru_metrics: c_int,
+-        pub ifru_mtu: c_int,
+-        pub ifru_dlt: c_int,
+-        pub ifru_value: c_uint,
+-        pub ifru_data: *mut c_void,
+-        // buf and buflen are deprecated but they contribute to union size
+-        ifru_b: __c_anonymous_ifr_ifru_ifru_b,
+-    }
+ 
+     struct __c_anonymous_ifr_ifru_ifru_b {
+         b_buflen: u32,
+         b_buf: *mut c_void,
+     }
+ 
+-    pub struct ifconf {
+-        pub ifc_len: c_int,
+-        pub ifc_ifcu: __c_anonymous_ifc_ifcu,
+-    }
+ 
+-    pub union __c_anonymous_ifc_ifcu {
+-        pub ifcu_buf: *mut c_void,
+-        pub ifcu_req: *mut ifreq,
+-    }
+ }
+--- a/src/new/netbsd/sys/socket.rs
++++ b/src/new/netbsd/sys/socket.rs
+@@ -5,40 +5,6 @@
+ 
+ use crate::prelude::*;
+ 
+-s_no_extra_traits! {
+-    pub union __c_anonymous_pcb_sockaddr_src {
+-        pub _kis_src: crate::sockaddr,
+-        _kis_pad: Padding<[c_char; 256 + 8]>,
+-    }
+-
+-    pub union __c_anonymous_pcb_sockaddr_dst {
+-        pub _kid_dst: crate::sockaddr,
+-        _kid_pad: Padding<[c_char; 256 + 8]>,
+-    }
+-
+-    pub struct kinfo_pcb {
+-        pub ki_pcbaddr: u64,
+-        pub ki_ppcbaddr: u64,
+-        pub ki_sockaddr: u64,
+-        pub ki_family: u32,
+-        pub ki_type: u32,
+-        pub ki_protocol: u32,
+-        pub ki_pflags: u32,
+-        pub ki_sostate: u32,
+-        pub ki_prstate: u32,
+-        pub ki_tstate: i32,
+-        pub ki_tflags: u32,
+-        pub ki_rcvq: u64,
+-        pub ki_sndq: u64,
+-        pub ki_s: __c_anonymous_pcb_sockaddr_src,
+-        pub ki_d: __c_anonymous_pcb_sockaddr_dst,
+-        pub ki_inode: u64,
+-        pub ki_vnode: u64,
+-        pub ki_conn: u64,
+-        pub ki_refs: u64,
+-        pub ki_nextref: u64,
+-    }
+-}
+ 
+ pub const PCB_SLOP: c_int = 20;
+ pub const PCB_ALL: c_int = 0;
+--- a/src/types.rs
++++ b/src/types.rs
+@@ -30,7 +30,7 @@
+     }
+ }
+ 
+-impl<T: Copy> fmt::Debug for Padding<T> {
++impl<T: Copy + core::any::Any> fmt::Debug for Padding<T> {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         // Taken from `MaybeUninit`'s debug implementation
+         // NB: there is no `.pad_fmt` so we can't use a simpler `format_args!("Padding<{..}>").
+--- a/src/unix/linux_like/linux/arch/generic/mod.rs
++++ b/src/unix/linux_like/linux/arch/generic/mod.rs
+@@ -125,7 +125,7 @@
+ // RLIMIT Constants
+ 
+ cfg_if! {
+-    if #[cfg(any(target_env = "gnu", target_env = "uclibc"))] {
++    if #[cfg(any(any(target_env = "gnu", target_os = "linux"), target_env = "uclibc"))] {
+         pub const RLIMIT_CPU: crate::__rlimit_resource_t = 0;
+         pub const RLIMIT_FSIZE: crate::__rlimit_resource_t = 1;
+         pub const RLIMIT_DATA: crate::__rlimit_resource_t = 2;
+@@ -171,7 +171,7 @@
+ }
+ 
+ cfg_if! {
+-    if #[cfg(target_env = "gnu")] {
++    if #[cfg(any(target_env = "gnu", target_os = "linux"))] {
+         #[deprecated(since = "0.2.64", note = "Not stable across OS versions")]
+         pub const RLIM_NLIMITS: crate::__rlimit_resource_t = 16;
+     } else if #[cfg(target_env = "uclibc")] {
+--- a/src/unix/linux_like/linux/arch/mips/mod.rs
++++ b/src/unix/linux_like/linux/arch/mips/mod.rs
+@@ -123,7 +123,7 @@
+ // RLIMIT Constants
+ 
+ cfg_if! {
+-    if #[cfg(any(target_env = "gnu", target_env = "uclibc"))] {
++    if #[cfg(any(any(target_env = "gnu", target_os = "linux"), target_env = "uclibc"))] {
+         pub const RLIMIT_CPU: crate::__rlimit_resource_t = 0;
+         pub const RLIMIT_FSIZE: crate::__rlimit_resource_t = 1;
+         pub const RLIMIT_DATA: crate::__rlimit_resource_t = 2;
+@@ -170,7 +170,7 @@
+ }
+ 
+ cfg_if! {
+-    if #[cfg(target_env = "gnu")] {
++    if #[cfg(any(target_env = "gnu", target_os = "linux"))] {
+         #[deprecated(since = "0.2.64", note = "Not stable across OS versions")]
+         pub const RLIM_NLIMITS: crate::__rlimit_resource_t = 16;
+     } else if #[cfg(target_env = "uclibc")] {
+@@ -182,7 +182,7 @@
+ cfg_if! {
+     if #[cfg(
+         any(target_arch = "mips64", target_arch = "mips64r6"),
+-        any(target_env = "gnu", target_env = "uclibc")
++        any(any(target_env = "gnu", target_os = "linux"), target_env = "uclibc")
+     )] {
+         pub const RLIM_INFINITY: crate::rlim_t = !0;
+     }
+@@ -194,7 +194,7 @@
+         any(
+             all(target_env = "uclibc", linux_time_bits64),
+             all(
+-                target_env = "gnu",
++                any(target_env = "gnu", target_os = "linux"),
+                 any(linux_time_bits64, gnu_file_offset_bits64)
+             )
+         )
+@@ -202,7 +202,7 @@
+         pub const RLIM_INFINITY: crate::rlim_t = !0;
+     } else if #[cfg(all(
+         any(target_arch = "mips", target_arch = "mips32r6"),
+-        any(target_env = "uclibc", target_env = "gnu"),
++        any(target_env = "uclibc", any(target_env = "gnu", target_os = "linux")),
+         not(linux_time_bits64)
+     ))] {
+         pub const RLIM_INFINITY: crate::rlim_t = 0x7fffffff;
+--- a/src/unix/linux_like/linux/arch/powerpc/mod.rs
++++ b/src/unix/linux_like/linux/arch/powerpc/mod.rs
+@@ -4,7 +4,7 @@
+ // Ioctl Constants
+ 
+ cfg_if! {
+-    if #[cfg(target_env = "gnu")] {
++    if #[cfg(any(target_env = "gnu", target_os = "linux"))] {
+         pub const TCGETS: Ioctl = 0x403c7413;
+         pub const TCSETS: Ioctl = u32_cast_ioctl(0x803c7414);
+         pub const TCSETSW: Ioctl = u32_cast_ioctl(0x803c7415);
+@@ -107,7 +107,7 @@
+ // RLIMIT Constants
+ 
+ cfg_if! {
+-    if #[cfg(target_env = "gnu")] {
++    if #[cfg(any(target_env = "gnu", target_os = "linux"))] {
+         pub const RLIMIT_CPU: crate::__rlimit_resource_t = 0;
+         pub const RLIMIT_FSIZE: crate::__rlimit_resource_t = 1;
+         pub const RLIMIT_DATA: crate::__rlimit_resource_t = 2;
+--- a/src/unix/linux_like/linux/gnu/b64/x86_64/not_x32.rs
++++ b/src/unix/linux_like/linux/gnu/b64/x86_64/not_x32.rs
+@@ -371,12 +371,4 @@
+ pub const SYS_mseal: c_long = 462;
+ 
+ extern "C" {
+-    pub fn sysctl(
+-        name: *mut c_int,
+-        namelen: c_int,
+-        oldp: *mut c_void,
+-        oldlenp: *mut size_t,
+-        newp: *mut c_void,
+-        newlen: size_t,
+-    ) -> c_int;
+ }
+--- a/src/unix/linux_like/linux/gnu/mod.rs
++++ b/src/unix/linux_like/linux/gnu/mod.rs
+@@ -205,15 +205,6 @@
+         reserved2: Padding<crate::__u32>,
+     }
+ 
+-    pub struct ptrace_syscall_info {
+-        pub op: crate::__u8,
+-        reserved: Padding<crate::__u8>,
+-        pub flags: crate::__u16,
+-        pub arch: crate::__u32,
+-        pub instruction_pointer: crate::__u64,
+-        pub stack_pointer: crate::__u64,
+-        pub u: __c_anonymous_ptrace_syscall_info_data,
+-    }
+ 
+     pub struct ptrace_sud_config {
+         pub mode: crate::__u64,
+@@ -433,45 +424,12 @@
+ s_no_extra_traits! {
+     // linux/if_ether.h
+ 
+-    #[repr(packed)]
+-    pub struct ethhdr {
+-        pub h_dest: [c_uchar; crate::ETH_ALEN as usize],
+-        pub h_source: [c_uchar; crate::ETH_ALEN as usize],
+-        pub h_proto: crate::__be16,
+-    }
+ }
+ 
+-s_no_extra_traits! {
+-    pub union __c_anonymous_ptrace_syscall_info_data {
+-        pub entry: __c_anonymous_ptrace_syscall_info_entry,
+-        pub exit: __c_anonymous_ptrace_syscall_info_exit,
+-        pub seccomp: __c_anonymous_ptrace_syscall_info_seccomp,
+-    }
+-}
+ 
+ cfg_if! {
+     if #[cfg(feature = "extra_traits")] {
+-        impl PartialEq for __c_anonymous_ptrace_syscall_info_data {
+-            fn eq(&self, other: &__c_anonymous_ptrace_syscall_info_data) -> bool {
+-                unsafe {
+-                    self.entry == other.entry
+-                        || self.exit == other.exit
+-                        || self.seccomp == other.seccomp
+-                }
+-            }
+-        }
+-
+-        impl Eq for __c_anonymous_ptrace_syscall_info_data {}
+-
+-        impl hash::Hash for __c_anonymous_ptrace_syscall_info_data {
+-            fn hash<H: hash::Hasher>(&self, state: &mut H) {
+-                unsafe {
+-                    self.entry.hash(state);
+-                    self.exit.hash(state);
+-                    self.seccomp.hash(state);
+-                }
+-            }
+-        }
++
+     }
+ }
+ 
+@@ -771,13 +729,13 @@
+     since = "0.2.188",
+     note = "This constant overflows. In the near future, `libc` will change to a wider type, see #3584."
+ )]
+-pub const CLONE_CLEAR_SIGHAND: c_int = 0x100000000;
++pub const CLONE_CLEAR_SIGHAND: c_int = 0x100000000_u64 as c_int;
+ #[allow(overflowing_literals)]
+ #[deprecated(
+     since = "0.2.188",
+     note = "This constant overflows. In the near future, `libc` will change to a wider type, see #3584."
+ )]
+-pub const CLONE_INTO_CGROUP: c_int = 0x200000000;
++pub const CLONE_INTO_CGROUP: c_int = 0x200000000_u64 as c_int;
+ 
+ pub const M_MXFAST: c_int = 1;
+ pub const M_NLBLKS: c_int = 2;
+@@ -1045,7 +1003,7 @@
+     ) -> c_int;
+     #[cfg_attr(gnu_time_bits64, link_name = "__globfree64_time64")]
+     pub fn globfree64(pglob: *mut glob64_t);
+-    pub fn ptrace(request: c_uint, ...) -> c_long;
++    pub fn ptrace(request: c_uint, pid: c_long, addr: c_long, data: c_long, more: c_long) -> c_long;
+     pub fn pthread_attr_getaffinity_np(
+         attr: *const crate::pthread_attr_t,
+         cpusetsize: size_t,
+@@ -1215,21 +1173,12 @@
+ 
+     pub fn mq_notify(mqdes: crate::mqd_t, sevp: *const crate::sigevent) -> c_int;
+ 
+-    #[cfg_attr(gnu_time_bits64, link_name = "__epoll_pwait2_time64")]
+-    pub fn epoll_pwait2(
+-        epfd: c_int,
+-        events: *mut crate::epoll_event,
+-        maxevents: c_int,
+-        timeout: *const crate::timespec,
+-        sigmask: *const crate::sigset_t,
+-    ) -> c_int;
+ 
+     pub fn mempcpy(dest: *mut c_void, src: *const c_void, n: size_t) -> *mut c_void;
+ 
+     pub fn tgkill(tgid: crate::pid_t, tid: crate::pid_t, sig: c_int) -> c_int;
+ 
+     // glibc provides this in <unistd.h> with _GNU_SOURCE
+-    pub static mut environ: *mut *mut c_char;
+ }
+ 
+ cfg_if! {
+--- a/src/unix/linux_like/linux/mod.rs
++++ b/src/unix/linux_like/linux/mod.rs
+@@ -342,11 +342,6 @@
+         pub newfd_flags: __u32,
+     }
+ 
+-    pub struct in6_ifreq {
+-        pub ifr6_addr: crate::in6_addr,
+-        pub ifr6_prefixlen: u32,
+-        pub ifr6_ifindex: c_int,
+-    }
+ 
+     // linux/openat2.h
+     #[non_exhaustive]
+@@ -1011,7 +1006,7 @@
+ }
+ 
+ cfg_if! {
+-    if #[cfg(not(any(target_env = "gnu", target_env = "uclibc")))] {
++    if #[cfg(not(any(any(target_env = "gnu", target_os = "linux"), target_env = "uclibc")))] {
+         extern_ty! {
+             // FIXME(1.0,deprecate): lfs binding to be removed
+             pub type fpos64_t; // FIXME(linux): fill this out with a struct
+@@ -1056,72 +1051,14 @@
+         pub flags: __u32,
+     }
+ 
+-    // linux/wireless.h
+-    pub union iwreq_data {
+-        pub name: [c_char; crate::IFNAMSIZ],
+-        pub essid: iw_point,
+-        pub nwid: iw_param,
+-        pub freq: iw_freq,
+-        pub sens: iw_param,
+-        pub bitrate: iw_param,
+-        pub txpower: iw_param,
+-        pub rts: iw_param,
+-        pub frag: iw_param,
+-        pub mode: __u32,
+-        pub retry: iw_param,
+-        pub encoding: iw_point,
+-        pub power: iw_param,
+-        pub qual: iw_quality,
+-        pub ap_addr: crate::sockaddr,
+-        pub addr: crate::sockaddr,
+-        pub param: iw_param,
+-        pub data: iw_point,
+-    }
+ 
+-    pub struct iw_event {
+-        pub len: __u16,
+-        pub cmd: __u16,
+-        pub u: iwreq_data,
+-    }
+ 
+-    pub union __c_anonymous_iwreq {
+-        pub ifrn_name: [c_char; crate::IFNAMSIZ],
+-    }
+ 
+-    pub struct iwreq {
+-        pub ifr_ifrn: __c_anonymous_iwreq,
+-        pub u: iwreq_data,
+-    }
+ 
+-    // linux/ptp_clock.h
+-    pub union __c_anonymous_ptp_perout_request_1 {
+-        pub start: ptp_clock_time,
+-        pub phase: ptp_clock_time,
+-    }
+ 
+-    pub union __c_anonymous_ptp_perout_request_2 {
+-        pub on: ptp_clock_time,
+-        pub rsv: [c_uint; 4],
+-    }
+ 
+-    pub struct ptp_perout_request {
+-        pub anonymous_1: __c_anonymous_ptp_perout_request_1,
+-        pub period: ptp_clock_time,
+-        pub index: c_uint,
+-        pub flags: c_uint,
+-        pub anonymous_2: __c_anonymous_ptp_perout_request_2,
+-    }
+ 
+-    // linux/if_xdp.h
+-    pub struct xsk_tx_metadata {
+-        pub flags: crate::__u64,
+-        pub xsk_tx_metadata_union: __c_anonymous_xsk_tx_metadata_union,
+-    }
+ 
+-    pub union __c_anonymous_xsk_tx_metadata_union {
+-        pub request: xsk_tx_metadata_request,
+-        pub completion: xsk_tx_metadata_completion,
+-    }
+ }
+ 
+ pub const POSIX_SPAWN_USEVFORK: c_short = 64;
+@@ -1169,7 +1106,7 @@
+ pub const MPOL_F_RELATIVE_NODES: c_int = 1 << 14;
+ pub const MPOL_F_STATIC_NODES: c_int = 1 << 15;
+ 
+-#[cfg(not(target_env = "gnu"))] // defined in `new/glibc`
++#[cfg(not(any(target_env = "gnu", target_os = "linux")))] // defined in `new/glibc`
+ pub const PTHREAD_MUTEX_INITIALIZER: crate::pthread_mutex_t = crate::pthread_mutex_t {
+     size: [0; crate::__SIZEOF_PTHREAD_MUTEX_T],
+ };
+@@ -2471,7 +2408,6 @@
+ 
+ pub const PTP_CLOCK_GETCAPS: Ioctl = _IOR::<ptp_clock_caps>(PTP_CLK_MAGIC, 1);
+ pub const PTP_EXTTS_REQUEST: Ioctl = _IOW::<ptp_extts_request>(PTP_CLK_MAGIC, 2);
+-pub const PTP_PEROUT_REQUEST: Ioctl = _IOW::<ptp_perout_request>(PTP_CLK_MAGIC, 3);
+ pub const PTP_ENABLE_PPS: Ioctl = _IOW::<c_int>(PTP_CLK_MAGIC, 4);
+ pub const PTP_SYS_OFFSET: Ioctl = _IOW::<ptp_sys_offset>(PTP_CLK_MAGIC, 5);
+ pub const PTP_PIN_GETFUNC: Ioctl = _IOWR::<ptp_pin_desc>(PTP_CLK_MAGIC, 6);
+@@ -2481,7 +2417,6 @@
+ 
+ pub const PTP_CLOCK_GETCAPS2: Ioctl = _IOR::<ptp_clock_caps>(PTP_CLK_MAGIC, 10);
+ pub const PTP_EXTTS_REQUEST2: Ioctl = _IOW::<ptp_extts_request>(PTP_CLK_MAGIC, 11);
+-pub const PTP_PEROUT_REQUEST2: Ioctl = _IOW::<ptp_perout_request>(PTP_CLK_MAGIC, 12);
+ pub const PTP_ENABLE_PPS2: Ioctl = _IOW::<c_int>(PTP_CLK_MAGIC, 13);
+ pub const PTP_SYS_OFFSET2: Ioctl = _IOW::<ptp_sys_offset>(PTP_CLK_MAGIC, 14);
+ pub const PTP_PIN_GETFUNC2: Ioctl = _IOWR::<ptp_pin_desc>(PTP_CLK_MAGIC, 15);
+@@ -3395,7 +3330,7 @@
+         sock_filter { code, jt, jf, k }
+     }
+ 
+-    #[cfg(target_env = "gnu")]
++    #[cfg(any(target_env = "gnu", target_os = "linux"))]
+     pub unsafe fn SUN_LEN(s: crate::sockaddr_un) -> usize {
+         offset_of!(crate::sockaddr_un, sun_path) + crate::strlen(s.sun_path.as_ptr())
+     }
+@@ -3569,13 +3504,6 @@
+         old_value: *mut crate::itimerspec,
+     ) -> c_int;
+     pub fn quotactl(cmd: c_int, special: *const c_char, id: c_int, data: *mut c_char) -> c_int;
+-    pub fn epoll_pwait(
+-        epfd: c_int,
+-        events: *mut crate::epoll_event,
+-        maxevents: c_int,
+-        timeout: c_int,
+-        sigmask: *const crate::sigset_t,
+-    ) -> c_int;
+     pub fn dup3(oldfd: c_int, newfd: c_int, flags: c_int) -> c_int;
+     #[cfg_attr(gnu_time_bits64, link_name = "__sigtimedwait64")]
+     #[cfg_attr(musl_redir_time64, link_name = "__sigtimedwait_time64")]
+@@ -3605,7 +3533,7 @@
+         len: size_t,
+         new_len: size_t,
+         flags: c_int,
+-        ...
++        new_address: c_long,
+     ) -> *mut c_void;
+     pub fn remap_file_pages(
+         addr: *mut c_void,
+@@ -3620,7 +3548,7 @@
+     pub fn vhangup() -> c_int;
+     pub fn sync();
+     pub fn syncfs(fd: c_int) -> c_int;
+-    pub fn syscall(num: c_long, ...) -> c_long;
++    pub fn syscall(num: c_long, a: c_long, b: c_long, c: c_long, d: c_long, e: c_long, f: c_long) -> c_long;
+     pub fn sched_setaffinity(
+         pid: crate::pid_t,
+         cpusetsize: size_t,
+@@ -3628,13 +3556,6 @@
+     ) -> c_int;
+     pub fn epoll_create(size: c_int) -> c_int;
+     pub fn epoll_create1(flags: c_int) -> c_int;
+-    pub fn epoll_wait(
+-        epfd: c_int,
+-        events: *mut crate::epoll_event,
+-        maxevents: c_int,
+-        timeout: c_int,
+-    ) -> c_int;
+-    pub fn epoll_ctl(epfd: c_int, op: c_int, fd: c_int, event: *mut crate::epoll_event) -> c_int;
+     pub fn unshare(flags: c_int) -> c_int;
+     pub fn umount(target: *const c_char) -> c_int;
+     pub fn tee(fd_in: c_int, fd_out: c_int, len: size_t, flags: c_uint) -> ssize_t;
+@@ -3827,7 +3748,7 @@
+     } else if #[cfg(any(target_env = "musl", target_env = "ohos"))] {
+         mod musl;
+         pub use self::musl::*;
+-    } else if #[cfg(target_env = "gnu")] {
++    } else if #[cfg(any(target_env = "gnu", target_os = "linux"))] {
+         mod gnu;
+         pub use self::gnu::*;
+     }
+--- a/src/unix/linux_like/linux_l4re_shared.rs
++++ b/src/unix/linux_like/linux_l4re_shared.rs
+@@ -326,42 +326,6 @@
+     }
+ }
+ 
+-s_no_extra_traits! {
+-    pub union __c_anonymous_ifr_ifru {
+-        pub ifru_addr: crate::sockaddr,
+-        pub ifru_dstaddr: crate::sockaddr,
+-        pub ifru_broadaddr: crate::sockaddr,
+-        pub ifru_netmask: crate::sockaddr,
+-        pub ifru_hwaddr: crate::sockaddr,
+-        pub ifru_flags: c_short,
+-        pub ifru_ifindex: c_int,
+-        pub ifru_metric: c_int,
+-        pub ifru_mtu: c_int,
+-        pub ifru_map: __c_anonymous_ifru_map,
+-        pub ifru_slave: [c_char; crate::IFNAMSIZ],
+-        pub ifru_newname: [c_char; crate::IFNAMSIZ],
+-        pub ifru_data: *mut c_char,
+-    }
+-
+-    pub struct ifreq {
+-        /// interface name, e.g. "en0"
+-        pub ifr_name: [c_char; crate::IFNAMSIZ],
+-        pub ifr_ifru: __c_anonymous_ifr_ifru,
+-    }
+-
+-    pub union __c_anonymous_ifc_ifcu {
+-        pub ifcu_buf: *mut c_char,
+-        pub ifcu_req: *mut crate::ifreq,
+-    }
+-
+-    /// Structure used in SIOCGIFCONF request.  Used to retrieve interface configuration for
+-    /// machine (useful for programs which must know all networks accessible).
+-    pub struct ifconf {
+-        /// Size of buffer
+-        pub ifc_len: c_int,
+-        pub ifc_ifcu: __c_anonymous_ifc_ifcu,
+-    }
+-}
+ 
+ cfg_if! {
+     if #[cfg(not(target_env = "uclibc"))] {
+@@ -429,7 +393,7 @@
+ 
+ cfg_if! {
+     if #[cfg(any(
+-        target_env = "gnu",
++        any(target_env = "gnu", target_os = "linux"),
+         target_env = "musl",
+         target_env = "ohos"
+     ))] {
+@@ -1586,7 +1550,7 @@
+ 
+ cfg_if! {
+     if #[cfg(all(
+-        any(target_env = "gnu", target_env = "musl", target_env = "ohos"),
++        any(any(target_env = "gnu", target_os = "linux"), target_env = "musl", target_env = "ohos"),
+         any(target_arch = "x86_64", target_arch = "x86")
+     ))] {
+         extern "C" {
+@@ -1781,7 +1745,7 @@
+         data: *const c_void,
+     ) -> c_int;
+     #[cfg_attr(gnu_time_bits64, link_name = "__prctl_time64")]
+-    pub fn prctl(option: c_int, ...) -> c_int;
++    pub fn prctl(option: c_int, a: c_long, b: c_long, c: c_long, d: c_long) -> c_int;
+     #[cfg_attr(gnu_time_bits64, link_name = "__ppoll64")]
+     #[cfg_attr(musl_redir_time64, link_name = "__ppoll_time64")]
+     pub fn ppoll(
+--- a/src/unix/linux_like/mod.rs
++++ b/src/unix/linux_like/mod.rs
+@@ -262,7 +262,7 @@
+ }
+ 
+ cfg_if! {
+-    if #[cfg(any(target_env = "gnu", target_os = "android"))] {
++    if #[cfg(any(any(target_env = "gnu", target_os = "linux"), target_os = "android"))] {
+         s! {
+             pub struct statx {
+                 pub stx_mask: crate::__u32,
+@@ -320,14 +320,6 @@
+ }
+ 
+ s_no_extra_traits! {
+-    #[cfg_attr(
+-        any(target_arch = "x86_64", all(target_arch = "x86", target_env = "gnu")),
+-        repr(packed)
+-    )]
+-    pub struct epoll_event {
+-        pub events: u32,
+-        pub u64: u64,
+-    }
+ 
+     pub struct sigevent {
+         pub sigev_value: crate::sigval,
+@@ -345,21 +337,6 @@
+ 
+ cfg_if! {
+     if #[cfg(all(feature = "extra_traits", not(target_os = "l4re")))] {
+-        impl PartialEq for epoll_event {
+-            fn eq(&self, other: &epoll_event) -> bool {
+-                self.events == other.events && self.u64 == other.u64
+-            }
+-        }
+-        impl Eq for epoll_event {}
+-        impl hash::Hash for epoll_event {
+-            fn hash<H: hash::Hasher>(&self, state: &mut H) {
+-                let events = self.events;
+-                let u64 = self.u64;
+-                events.hash(state);
+-                u64.hash(state);
+-            }
+-        }
+-
+         impl PartialEq for sigevent {
+             fn eq(&self, other: &sigevent) -> bool {
+                 self.sigev_value == other.sigev_value
+@@ -475,7 +452,7 @@
+ 
+ cfg_if! {
+     // defined in src/new/glibc
+-    if #[cfg(not(all(target_os = "linux", target_env = "gnu")))] {
++    if #[cfg(not(all(target_os = "linux", any(target_env = "gnu", target_os = "linux"))))] {
+         pub const SIGHUP: c_int = 1;
+         pub const SIGINT: c_int = 2;
+         pub const SIGQUIT: c_int = 3;
+@@ -973,7 +950,7 @@
+ cfg_if! {
+     if #[cfg(all(
+         target_os = "linux",
+-        any(target_env = "gnu", target_env = "musl", target_env = "ohos")
++        any(any(target_env = "gnu", target_os = "linux"), target_env = "musl", target_env = "ohos")
+     ))] {
+         // WARN: deprecated
+         pub const TCP_COOKIE_TRANSACTIONS: c_int = 15;
+@@ -1636,7 +1613,7 @@
+ 
+ cfg_if! {
+     if #[cfg(any(
+-        target_env = "gnu",
++        any(target_env = "gnu", target_os = "linux"),
+         target_env = "musl",
+         target_os = "android",
+         target_os = "l4re"
+@@ -1761,7 +1738,7 @@
+ 
+         extern "C" {
+             #[cfg_attr(gnu_time_bits64, link_name = "__ioctl_time64")]
+-            pub fn ioctl(fd: c_int, request: Ioctl, ...) -> c_int;
++            pub fn ioctl(fd: c_int, request: Ioctl, arg: c_long) -> c_int;
+         }
+     }
+ }
+@@ -2105,10 +2082,10 @@
+             // FIXME(1.0,deprecate): lfs binding to be removed
+             pub fn fstatfs64(fd: c_int, buf: *mut statfs64) -> c_int;
+             // FIXME(1.0,deprecate): lfs binding to be removed
+-            #[cfg(not(all(target_os = "linux", target_env = "gnu")))] // defined in new/glibc
++            #[cfg(not(all(target_os = "linux", any(target_env = "gnu", target_os = "linux"))))] // defined in new/glibc
+             pub fn statvfs64(path: *const c_char, buf: *mut statvfs64) -> c_int;
+             // FIXME(1.0,deprecate): lfs binding to be removed
+-            #[cfg(not(all(target_os = "linux", target_env = "gnu")))] // defined in new/glibc
++            #[cfg(not(all(target_os = "linux", any(target_env = "gnu", target_os = "linux"))))] // defined in new/glibc
+             pub fn fstatvfs64(fd: c_int, buf: *mut statvfs64) -> c_int;
+             // FIXME(1.0,deprecate): lfs binding to be removed
+             pub fn statfs64(path: *const c_char, buf: *mut statfs64) -> c_int;
+@@ -2156,9 +2133,9 @@
+                 offset: off64_t,
+             ) -> *mut c_void;
+             // FIXME(1.0,deprecate): lfs binding to be removed
+-            pub fn open64(path: *const c_char, oflag: c_int, ...) -> c_int;
++            pub fn open64(path: *const c_char, oflag: c_int, mode: c_long) -> c_int;
+             // FIXME(1.0,deprecate): lfs binding to be removed
+-            pub fn openat64(fd: c_int, path: *const c_char, oflag: c_int, ...) -> c_int;
++            pub fn openat64(fd: c_int, path: *const c_char, oflag: c_int, mode: c_long) -> c_int;
+             // FIXME(1.0,deprecate): lfs binding to be removed
+             #[cfg_attr(
+                 all(target_os = "l4re", target_pointer_width = "64"),
+@@ -2260,7 +2237,7 @@
+ // The statx syscall, available on some libcs.
+ cfg_if! {
+     if #[cfg(any(
+-        target_env = "gnu",
++        any(target_env = "gnu", target_os = "linux"),
+         target_env = "musl",
+         target_os = "android",
+     ))] {
+--- a/src/unix/mod.rs
++++ b/src/unix/mod.rs
+@@ -81,7 +81,7 @@
+     // linux x32 compatibility
+     // See https://sourceware.org/bugzilla/show_bug.cgi?id=16437
+     #[exhaustive] // FIXME(exhaustive): review for 1.0
+-    #[cfg(not(target_env = "gnu"))]
++    #[cfg(not(any(target_env = "gnu", target_os = "linux")))]
+     pub struct timespec {
+         pub tv_sec: time_t,
+         #[cfg(all(musl32_time64, target_endian = "big"))]
+@@ -477,8 +477,6 @@
+ }
+ 
+ extern "C" {
+-    pub static in6addr_loopback: in6_addr;
+-    pub static in6addr_any: in6_addr;
+ }
+ 
+ // FIXME(1.0): We want to remove these directives and instead expect that no-std users add their
+@@ -501,7 +499,7 @@
+         any(
+             all(
+                 target_os = "linux",
+-                any(target_env = "gnu", target_env = "uclibc")
++                any(any(target_env = "gnu", target_os = "linux"), target_env = "uclibc")
+             ),
+             target_os = "cygwin"
+         ),
+@@ -667,7 +665,7 @@
+ cfg_if! {
+     if #[cfg(not(any(
+         target_os = "hurd",
+-        all(target_os = "linux", target_env = "gnu")
++        all(target_os = "linux", any(target_env = "gnu", target_os = "linux"))
+     )))] {
+         extern_ty! {
+             pub type fpos_t; // FIXME(unix): fill this out with a struct
+@@ -1018,7 +1016,7 @@
+         link_name = "open$UNIX2003"
+     )]
+     #[cfg_attr(gnu_file_offset_bits64, link_name = "open64")]
+-    pub fn open(path: *const c_char, oflag: c_int, ...) -> c_int;
++    pub fn open(path: *const c_char, oflag: c_int, mode: c_long) -> c_int;
+     #[cfg_attr(
+         all(target_os = "macos", target_arch = "x86"),
+         link_name = "creat$UNIX2003"
+@@ -1034,7 +1032,7 @@
+         all(not(gnu_time_bits64), gnu_file_offset_bits64),
+         link_name = "__fcntl_time64"
+     )]
+-    pub fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
++    pub fn fcntl(fd: c_int, cmd: c_int, arg: c_long) -> c_int;
+ 
+     #[cfg_attr(
+         all(target_os = "macos", target_arch = "x86_64"),
+@@ -1093,7 +1091,7 @@
+         flags: c_int,
+     ) -> c_int;
+     #[cfg_attr(gnu_file_offset_bits64, link_name = "openat64")]
+-    pub fn openat(dirfd: c_int, pathname: *const c_char, flags: c_int, ...) -> c_int;
++    pub fn openat(dirfd: c_int, pathname: *const c_char, flags: c_int, mode: c_long) -> c_int;
+     #[cfg_attr(
+         all(target_os = "macos", any(target_arch = "x86", target_arch = "x86_64")),
+         link_name = "fstatat$INODE64"
+@@ -1669,10 +1667,10 @@
+     pub fn sem_wait(sem: *mut sem_t) -> c_int;
+     pub fn sem_trywait(sem: *mut sem_t) -> c_int;
+     pub fn sem_post(sem: *mut sem_t) -> c_int;
+-    #[cfg(not(all(target_os = "linux", target_env = "gnu")))] // defined in new/glibc
++    #[cfg(not(all(target_os = "linux", any(target_env = "gnu", target_os = "linux"))))] // defined in new/glibc
+     #[cfg_attr(gnu_file_offset_bits64, link_name = "statvfs64")]
+     pub fn statvfs(path: *const c_char, buf: *mut crate::statvfs) -> c_int;
+-    #[cfg(not(all(target_os = "linux", target_env = "gnu")))] // defined in new/glibc
++    #[cfg(not(all(target_os = "linux", any(target_env = "gnu", target_os = "linux"))))] // defined in new/glibc
+     #[cfg_attr(gnu_file_offset_bits64, link_name = "fstatvfs64")]
+     pub fn fstatvfs(fd: c_int, buf: *mut crate::statvfs) -> c_int;
+ 
+@@ -1706,451 +1704,7 @@
+         link_name = "tcdrain$UNIX2003"
+     )]
+     pub fn tcdrain(fd: c_int) -> c_int;
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "arm"),
+-        link_name = "cfgetispeed@GLIBC_2.4"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "csky"),
+-        link_name = "cfgetispeed@GLIBC_2.29"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "m68k"),
+-        link_name = "cfgetispeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            any(target_arch = "mips", target_arch = "mips32r6")
+-        ),
+-        link_name = "cfgetispeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "powerpc"),
+-        link_name = "cfgetispeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "riscv32"),
+-        link_name = "cfgetispeed@GLIBC_2.33"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "sparc"),
+-        link_name = "cfgetispeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "x86"),
+-        link_name = "cfgetispeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "aarch64"),
+-        link_name = "cfgetispeed@GLIBC_2.17"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "loongarch64"),
+-        link_name = "cfgetispeed@GLIBC_2.36"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            any(target_arch = "mips64", target_arch = "mips64r6")
+-        ),
+-        link_name = "cfgetispeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "powerpc64",
+-            target_endian = "big",
+-            not(libc_elfv2)
+-        ),
+-        link_name = "cfgetispeed@GLIBC_2.3"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "powerpc64",
+-            any(target_endian = "little", libc_elfv2)
+-        ),
+-        link_name = "cfgetispeed@GLIBC_2.17"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "riscv64"),
+-        link_name = "cfgetispeed@GLIBC_2.27"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "s390x"),
+-        link_name = "cfgetispeed@GLIBC_2.2"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "sparc64"),
+-        link_name = "cfgetispeed@GLIBC_2.2"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "x86_64",
+-            target_pointer_width = "64"
+-        ),
+-        link_name = "cfgetispeed@GLIBC_2.2.5"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "x86_64",
+-            target_pointer_width = "32"
+-        ),
+-        link_name = "cfgetispeed@GLIBC_2.16"
+-    )]
+-    pub fn cfgetispeed(termios: *const crate::termios) -> crate::speed_t;
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "arm"),
+-        link_name = "cfgetospeed@GLIBC_2.4"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "csky"),
+-        link_name = "cfgetospeed@GLIBC_2.29"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "m68k"),
+-        link_name = "cfgetospeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            any(target_arch = "mips", target_arch = "mips32r6")
+-        ),
+-        link_name = "cfgetospeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "powerpc"),
+-        link_name = "cfgetospeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "riscv32"),
+-        link_name = "cfgetospeed@GLIBC_2.33"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "sparc"),
+-        link_name = "cfgetospeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "x86"),
+-        link_name = "cfgetospeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "aarch64"),
+-        link_name = "cfgetospeed@GLIBC_2.17"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "loongarch64"),
+-        link_name = "cfgetospeed@GLIBC_2.36"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            any(target_arch = "mips64", target_arch = "mips64r6")
+-        ),
+-        link_name = "cfgetospeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "powerpc64",
+-            target_endian = "big",
+-            not(libc_elfv2)
+-        ),
+-        link_name = "cfgetospeed@GLIBC_2.3"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "powerpc64",
+-            any(target_endian = "little", libc_elfv2)
+-        ),
+-        link_name = "cfgetospeed@GLIBC_2.17"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "riscv64"),
+-        link_name = "cfgetospeed@GLIBC_2.27"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "s390x"),
+-        link_name = "cfgetospeed@GLIBC_2.2"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "sparc64"),
+-        link_name = "cfgetospeed@GLIBC_2.2"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "x86_64",
+-            target_pointer_width = "64"
+-        ),
+-        link_name = "cfgetospeed@GLIBC_2.2.5"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "x86_64",
+-            target_pointer_width = "32"
+-        ),
+-        link_name = "cfgetospeed@GLIBC_2.16"
+-    )]
+-    pub fn cfgetospeed(termios: *const crate::termios) -> crate::speed_t;
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "arm"),
+-        link_name = "cfsetispeed@GLIBC_2.4"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "csky"),
+-        link_name = "cfsetispeed@GLIBC_2.29"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "m68k"),
+-        link_name = "cfsetispeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            any(target_arch = "mips", target_arch = "mips32r6")
+-        ),
+-        link_name = "cfsetispeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "powerpc"),
+-        link_name = "cfsetispeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "riscv32"),
+-        link_name = "cfsetispeed@GLIBC_2.33"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "sparc"),
+-        link_name = "cfsetispeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "x86"),
+-        link_name = "cfsetispeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "aarch64"),
+-        link_name = "cfsetispeed@GLIBC_2.17"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "loongarch64"),
+-        link_name = "cfsetispeed@GLIBC_2.36"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            any(target_arch = "mips64", target_arch = "mips64r6")
+-        ),
+-        link_name = "cfsetispeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "powerpc64",
+-            target_endian = "big",
+-            not(libc_elfv2)
+-        ),
+-        link_name = "cfsetispeed@GLIBC_2.3"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "powerpc64",
+-            any(target_endian = "little", libc_elfv2)
+-        ),
+-        link_name = "cfsetispeed@GLIBC_2.17"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "riscv64"),
+-        link_name = "cfsetispeed@GLIBC_2.27"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "s390x"),
+-        link_name = "cfsetispeed@GLIBC_2.2"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "sparc64"),
+-        link_name = "cfsetispeed@GLIBC_2.2"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "x86_64",
+-            target_pointer_width = "64"
+-        ),
+-        link_name = "cfsetispeed@GLIBC_2.2.5"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "x86_64",
+-            target_pointer_width = "32"
+-        ),
+-        link_name = "cfsetispeed@GLIBC_2.16"
+-    )]
+-    pub fn cfsetispeed(termios: *mut crate::termios, speed: crate::speed_t) -> c_int;
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "arm"),
+-        link_name = "cfsetospeed@GLIBC_2.4"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "csky"),
+-        link_name = "cfsetospeed@GLIBC_2.29"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "m68k"),
+-        link_name = "cfsetospeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            any(target_arch = "mips", target_arch = "mips32r6")
+-        ),
+-        link_name = "cfsetospeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "powerpc"),
+-        link_name = "cfsetospeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "riscv32"),
+-        link_name = "cfsetospeed@GLIBC_2.33"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "sparc"),
+-        link_name = "cfsetospeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "x86"),
+-        link_name = "cfsetospeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "aarch64"),
+-        link_name = "cfsetospeed@GLIBC_2.17"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "loongarch64"),
+-        link_name = "cfsetospeed@GLIBC_2.36"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            any(target_arch = "mips64", target_arch = "mips64r6")
+-        ),
+-        link_name = "cfsetospeed@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "powerpc64",
+-            target_endian = "big",
+-            not(libc_elfv2)
+-        ),
+-        link_name = "cfsetospeed@GLIBC_2.3"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "powerpc64",
+-            any(target_endian = "little", libc_elfv2)
+-        ),
+-        link_name = "cfsetospeed@GLIBC_2.17"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "riscv64"),
+-        link_name = "cfsetospeed@GLIBC_2.27"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "s390x"),
+-        link_name = "cfsetospeed@GLIBC_2.2"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "sparc64"),
+-        link_name = "cfsetospeed@GLIBC_2.2"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "x86_64",
+-            target_pointer_width = "64"
+-        ),
+-        link_name = "cfsetospeed@GLIBC_2.2.5"
+-    )]
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            target_arch = "x86_64",
+-            target_pointer_width = "32"
+-        ),
+-        link_name = "cfsetospeed@GLIBC_2.16"
+-    )]
+-    pub fn cfsetospeed(termios: *mut crate::termios, speed: crate::speed_t) -> c_int;
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            any(
+-                target_arch = "mips",
+-                target_arch = "mips32r6",
+-                target_arch = "mips64",
+-                target_arch = "mips64r6",
+-                target_arch = "sparc"
+-            ),
+-        ),
+-        link_name = "tcgetattr@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "sparc64"),
+-        link_name = "tcgetattr@GLIBC_2.2"
+-    )]
+     pub fn tcgetattr(fd: c_int, termios: *mut crate::termios) -> c_int;
+-    #[cfg_attr(
+-        all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            any(
+-                target_arch = "mips",
+-                target_arch = "mips32r6",
+-                target_arch = "mips64",
+-                target_arch = "mips64r6",
+-                target_arch = "sparc"
+-            ),
+-        ),
+-        link_name = "tcsetattr@GLIBC_2.0"
+-    )]
+-    #[cfg_attr(
+-        all(target_os = "linux", target_env = "gnu", target_arch = "sparc64"),
+-        link_name = "tcsetattr@GLIBC_2.2"
+-    )]
+     pub fn tcsetattr(fd: c_int, optional_actions: c_int, termios: *const crate::termios) -> c_int;
+     pub fn tcflow(fd: c_int, action: c_int) -> c_int;
+     pub fn tcflush(fd: c_int, action: c_int) -> c_int;
+@@ -2352,7 +1906,7 @@
+             #[cfg(not(target_os = "l4re"))]
+             pub fn open_memstream(ptr: *mut *mut c_char, sizeloc: *mut size_t) -> *mut FILE;
+             pub fn atexit(cb: extern "C" fn()) -> c_int;
+-            #[cfg(not(all(target_os = "linux", target_env = "gnu")))] // defined in new/glibc
++            #[cfg(not(all(target_os = "linux", any(target_env = "gnu", target_os = "linux"))))] // defined in new/glibc
+             #[cfg_attr(target_os = "netbsd", link_name = "__sigaction14")]
+             pub fn sigaction(signum: c_int, act: *const sigaction, oldact: *mut sigaction)
+                 -> c_int;
+@@ -2403,109 +1957,6 @@
+         target_os = "nto"
+     )))] {
+         extern "C" {
+-            #[cfg(not(target_os = "l4re"))]
+-            #[cfg_attr(
+-                all(target_os = "linux", target_env = "gnu", target_arch = "arm"),
+-                link_name = "cfsetspeed@GLIBC_2.4"
+-            )]
+-            #[cfg_attr(
+-                all(target_os = "linux", target_env = "gnu", target_arch = "csky"),
+-                link_name = "cfsetspeed@GLIBC_2.29"
+-            )]
+-            #[cfg_attr(
+-                all(target_os = "linux", target_env = "gnu", target_arch = "m68k"),
+-                link_name = "cfsetspeed@GLIBC_2.0"
+-            )]
+-            #[cfg_attr(
+-                all(
+-                    target_os = "linux",
+-                    target_env = "gnu",
+-                    any(target_arch = "mips", target_arch = "mips32r6")
+-                ),
+-                link_name = "cfsetspeed@GLIBC_2.0"
+-            )]
+-            #[cfg_attr(
+-                all(target_os = "linux", target_env = "gnu", target_arch = "powerpc"),
+-                link_name = "cfsetspeed@GLIBC_2.0"
+-            )]
+-            #[cfg_attr(
+-                all(target_os = "linux", target_env = "gnu", target_arch = "riscv32"),
+-                link_name = "cfsetspeed@GLIBC_2.33"
+-            )]
+-            #[cfg_attr(
+-                all(target_os = "linux", target_env = "gnu", target_arch = "sparc"),
+-                link_name = "cfsetspeed@GLIBC_2.0"
+-            )]
+-            #[cfg_attr(
+-                all(target_os = "linux", target_env = "gnu", target_arch = "x86"),
+-                link_name = "cfsetspeed@GLIBC_2.0"
+-            )]
+-            #[cfg_attr(
+-                all(target_os = "linux", target_env = "gnu", target_arch = "aarch64"),
+-                link_name = "cfsetspeed@GLIBC_2.17"
+-            )]
+-            #[cfg_attr(
+-                all(target_os = "linux", target_env = "gnu", target_arch = "loongarch64"),
+-                link_name = "cfsetspeed@GLIBC_2.36"
+-            )]
+-            #[cfg_attr(
+-                all(
+-                    target_os = "linux",
+-                    target_env = "gnu",
+-                    any(target_arch = "mips64", target_arch = "mips64r6")
+-                ),
+-                link_name = "cfsetspeed@GLIBC_2.0"
+-            )]
+-            #[cfg_attr(
+-                all(
+-                    target_os = "linux",
+-                    target_env = "gnu",
+-                    target_arch = "powerpc64",
+-                    target_endian = "big",
+-                    not(libc_elfv2)
+-                ),
+-                link_name = "cfsetspeed@GLIBC_2.3"
+-            )]
+-            #[cfg_attr(
+-                all(
+-                    target_os = "linux",
+-                    target_env = "gnu",
+-                    target_arch = "powerpc64",
+-                    any(target_endian = "little", libc_elfv2)
+-                ),
+-                link_name = "cfsetspeed@GLIBC_2.17"
+-            )]
+-            #[cfg_attr(
+-                all(target_os = "linux", target_env = "gnu", target_arch = "riscv64"),
+-                link_name = "cfsetspeed@GLIBC_2.27"
+-            )]
+-            #[cfg_attr(
+-                all(target_os = "linux", target_env = "gnu", target_arch = "s390x"),
+-                link_name = "cfsetspeed@GLIBC_2.2"
+-            )]
+-            #[cfg_attr(
+-                all(target_os = "linux", target_env = "gnu", target_arch = "sparc64"),
+-                link_name = "cfsetspeed@GLIBC_2.2"
+-            )]
+-            #[cfg_attr(
+-                all(
+-                    target_os = "linux",
+-                    target_env = "gnu",
+-                    target_arch = "x86_64",
+-                    target_pointer_width = "64"
+-                ),
+-                link_name = "cfsetspeed@GLIBC_2.2.5"
+-            )]
+-            #[cfg_attr(
+-                all(
+-                    target_os = "linux",
+-                    target_env = "gnu",
+-                    target_arch = "x86_64",
+-                    target_pointer_width = "32"
+-                ),
+-                link_name = "cfsetspeed@GLIBC_2.16"
+-            )]
+-            pub fn cfsetspeed(termios: *mut crate::termios, speed: crate::speed_t) -> c_int;
+         }
+     }
+ }

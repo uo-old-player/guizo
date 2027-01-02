@@ -1,0 +1,176 @@
+// Copyright Steven Allen and the authors of tempfile. From tempfile 3.27.0, src/spooled.rs, https://github.com/Stebalien/tempfile
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Modified by the Guizo project: the comments are gone.
+
+use crate::file::tempfile;
+use crate::tempfile_in;
+use std::fs::File;
+use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+#[derive(Debug)]
+pub enum SpooledData {
+    InMemory(Cursor<Vec<u8>>),
+    OnDisk(File),
+}
+#[derive(Debug)]
+pub struct SpooledTempFile {
+    max_size: usize,
+    dir: Option<PathBuf>,
+    inner: SpooledData,
+}
+#[inline]
+pub fn spooled_tempfile(max_size: usize) -> SpooledTempFile {
+    SpooledTempFile::new(max_size)
+}
+#[inline]
+pub fn spooled_tempfile_in<P: AsRef<Path>>(max_size: usize, dir: P) -> SpooledTempFile {
+    SpooledTempFile::new_in(max_size, dir)
+}
+fn cursor_to_tempfile(cursor: &Cursor<Vec<u8>>, p: &Option<PathBuf>) -> io::Result<File> {
+    let mut file = match p {
+        Some(p) => tempfile_in(p)?,
+        None => tempfile()?,
+    };
+    file.write_all(cursor.get_ref())?;
+    file.seek(SeekFrom::Start(cursor.position()))?;
+    Ok(file)
+}
+
+impl SpooledTempFile {
+    #[must_use]
+    pub fn new(max_size: usize) -> SpooledTempFile {
+        SpooledTempFile {
+            max_size,
+            dir: None,
+            inner: SpooledData::InMemory(Cursor::new(Vec::new())),
+        }
+    }
+    #[must_use]
+    pub fn new_in<P: AsRef<Path>>(max_size: usize, dir: P) -> SpooledTempFile {
+        SpooledTempFile {
+            max_size,
+            dir: Some(dir.as_ref().to_owned()),
+            inner: SpooledData::InMemory(Cursor::new(Vec::new())),
+        }
+    }
+    #[must_use]
+    pub fn is_rolled(&self) -> bool {
+        match self.inner {
+            SpooledData::InMemory(_) => false,
+            SpooledData::OnDisk(_) => true,
+        }
+    }
+    pub fn roll(&mut self) -> io::Result<()> {
+        if let SpooledData::InMemory(cursor) = &mut self.inner {
+            self.inner = SpooledData::OnDisk(cursor_to_tempfile(cursor, &self.dir)?);
+        }
+        Ok(())
+    }
+    pub fn set_len(&mut self, size: u64) -> Result<(), io::Error> {
+        if size > self.max_size as u64 {
+            self.roll()?; // does nothing if already rolled over
+        }
+        match &mut self.inner {
+            SpooledData::InMemory(cursor) => {
+                cursor.get_mut().resize(size as usize, 0);
+                Ok(())
+            }
+            SpooledData::OnDisk(file) => file.set_len(size),
+        }
+    }
+    #[must_use]
+    pub fn into_inner(self) -> SpooledData {
+        self.inner
+    }
+    pub fn into_file(self) -> io::Result<File> {
+        match self.inner {
+            SpooledData::InMemory(cursor) => cursor_to_tempfile(&cursor, &self.dir),
+            SpooledData::OnDisk(file) => Ok(file),
+        }
+    }
+}
+
+impl Read for SpooledTempFile {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match &mut self.inner {
+            SpooledData::InMemory(cursor) => cursor.read(buf),
+            SpooledData::OnDisk(file) => file.read(buf),
+        }
+    }
+
+    fn read_vectored(&mut self, bufs: &mut [io::IoSliceMut<'_>]) -> io::Result<usize> {
+        match &mut self.inner {
+            SpooledData::InMemory(cursor) => cursor.read_vectored(bufs),
+            SpooledData::OnDisk(file) => file.read_vectored(bufs),
+        }
+    }
+
+    fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {
+        match &mut self.inner {
+            SpooledData::InMemory(cursor) => cursor.read_to_end(buf),
+            SpooledData::OnDisk(file) => file.read_to_end(buf),
+        }
+    }
+
+    fn read_to_string(&mut self, buf: &mut String) -> io::Result<usize> {
+        match &mut self.inner {
+            SpooledData::InMemory(cursor) => cursor.read_to_string(buf),
+            SpooledData::OnDisk(file) => file.read_to_string(buf),
+        }
+    }
+
+    fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
+        match &mut self.inner {
+            SpooledData::InMemory(cursor) => cursor.read_exact(buf),
+            SpooledData::OnDisk(file) => file.read_exact(buf),
+        }
+    }
+}
+
+impl Write for SpooledTempFile {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if matches! {
+            &self.inner, SpooledData::InMemory(cursor)
+            if cursor.position().saturating_add(buf.len() as u64) > self.max_size as u64
+        } {
+            self.roll()?;
+        }
+        match &mut self.inner {
+            SpooledData::InMemory(cursor) => cursor.write(buf),
+            SpooledData::OnDisk(file) => file.write(buf),
+        }
+    }
+
+    fn write_vectored(&mut self, bufs: &[io::IoSlice<'_>]) -> io::Result<usize> {
+        if matches! {
+            &self.inner, SpooledData::InMemory(cursor)
+            if bufs
+                .iter()
+                .fold(cursor.position(), |a, b| a.saturating_add(b.len() as u64))
+                > self.max_size as u64
+        } {
+            self.roll()?;
+        }
+        match &mut self.inner {
+            SpooledData::InMemory(cursor) => cursor.write_vectored(bufs),
+            SpooledData::OnDisk(file) => file.write_vectored(bufs),
+        }
+    }
+
+    #[inline]
+    fn flush(&mut self) -> io::Result<()> {
+        match &mut self.inner {
+            SpooledData::InMemory(cursor) => cursor.flush(),
+            SpooledData::OnDisk(file) => file.flush(),
+        }
+    }
+}
+
+impl Seek for SpooledTempFile {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        match &mut self.inner {
+            SpooledData::InMemory(cursor) => cursor.seek(pos),
+            SpooledData::OnDisk(file) => file.seek(pos),
+        }
+    }
+}

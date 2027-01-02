@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/toml/src/lib.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
 // Modified by the Guizo project: this note was added, and nothing else changed.
 
 //! `toml`: a TOML 1.0 reader for configuration files, pure with no I/O.
@@ -10,8 +10,8 @@
 //! text (`datetime.rs`) and the typed getters by dotted path. Never
 //! absorbs: writing TOML.
 //!
-//! Like `json`, these files are Rattle's Rust dialect (`.rs`), so rustc
-//! builds them today; contracts come when a file is renamed to `.rt`.
+//! Like `json`, these files are Rattle's Rust dialect (`.rs`), so Rattle
+//! builds them; contracts come when a file is renamed to `.rt`.
 //!
 //! The properties it keeps, tested in `tests.rs`: `parse` reads tables,
 //! arrays of tables, inline tables, arrays, all four string forms,

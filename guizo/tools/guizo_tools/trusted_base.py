@@ -56,11 +56,8 @@ def count(root: Path, part: dict) -> Counted:
     return Counted(part["name"], part["trusted"], len(found), sum(code_lines(it.read_text(encoding="utf-8"), it.suffix) for it in found))
 
 
-def table(root: Path) -> str:
-    """The parts with their sizes, as a table of Markdown."""
-    parts = [count(root, part) for part in records.load(root / FILE)["part"]]
-    rows = ["| Part | Trusted | Files | Lines of code |", "|---|---|---|---|"]
-    rows += [f"| {it.name} | {'Yes' if it.trusted else 'No'} | {it.files:,} | {it.lines:,} |" for it in parts]
-    trusted = [it for it in parts if it.trusted]
-    rows.append(f"| All that is trusted here | | {sum(it.files for it in trusted):,} | {sum(it.lines for it in trusted):,} |")
-    return "\n".join(rows) + "\n"
+def parts(root: Path) -> tuple[list[Counted], Counted]:
+    """The parts with their sizes, and the sum of those that are trusted."""
+    found = [count(root, part) for part in records.load(root / FILE)["part"]]
+    trusted = [it for it in found if it.trusted]
+    return found, Counted("All that is trusted here", True, sum(it.files for it in trusted), sum(it.lines for it in trusted))

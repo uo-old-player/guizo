@@ -9,21 +9,23 @@ In short: Guizo is an experimental, unofficial fork of Rattle. Nobody has audite
 Go from the top and stop when you have seen enough. Each step shows something narrow.
 
 1. **In a browser, with nothing to install.** [Ask two checkers about a false statement](https://guizo-lang.org/#statement), that of the base and that of the fork, or [paste a proof of your own](https://guizo-lang.org/check/) and tick "Ask the base too". The text stays in your browser. The site is still ours, and the same page says how far to trust its answer.
-2. **Ask who made the file, before you run it.** With [`gh`](https://cli.github.com/), signed in, and a version from [the releases](https://github.com/cfigueiroa/guizo/releases) in place of `VERSION`:
+2. **Ask who made the file, before you run it.** With [`gh`](https://cli.github.com/), signed in, and a version from [the releases](https://github.com/guizo-project/guizo/releases) in place of `VERSION`:
 
    ```sh
-   gh release download VERSION --repo cfigueiroa/guizo --pattern guizo-x86_64-linux.tar.zst
-   gh attestation verify guizo-x86_64-linux.tar.zst --repo cfigueiroa/guizo --signer-workflow cfigueiroa/guizo/.github/workflows/toolchain.yml
+   gh release download VERSION --repo guizo-project/guizo --pattern guizo-x86_64-linux.tar.zst
+   gh attestation verify guizo-x86_64-linux.tar.zst --owner cfigueiroa --signer-workflow cfigueiroa/guizo/.github/workflows/toolchain.yml
    ```
 
+   The versions up to v0.1.0-alpha.7 were signed under the project's first address. For a later one, write `guizo-lang` in place of `cfigueiroa`, both times. If the forge finds no statement, add `--bundle` with [the copy of it](../toolchain/README.md#check-it-before-it-runs).
+
    It shows which public workflow packed the archive, in which run and from which commit. It does not show that the code is right ([how the archive was made](../toolchain/README.md#how-it-was-made)).
-3. **Read the public runs.** A measured number has a record in [guizo/measurements](../measurements), and the record of a run names it. [The status](STATUS.md) links them. `gh run view RUN --repo cfigueiroa/guizo --log` prints a log while the forge keeps it.
+3. **Read the public runs.** A measured number has a record in [guizo/measurements](../measurements), and the record of a run names it. [The status](STATUS.md) links them. `gh run view RUN --repo guizo-project/guizo --log` prints a log while the forge keeps it. Since 2026-12-28 the pages of the runs before that day answer 404 in a browser. The command above and the records still have them.
 4. **Run the checks of the repository** in a clone, with Python 3.11 or later: `python3 guizo/tools/run.py check`. They are our checks, so read what they ask before you count on them ([what runs on every change](TESTING.md#what-runs-on-every-change)).
-5. **See a proof fail on your machine**, on x86-64 Linux with AVX2: [install](../toolchain/README.md#install), then [break the example](../toolchain/README.md#see-a-proof-fail).
+5. **See a proof fail on your machine**, on x86-64 Linux with a processor of the level x86-64-v3: [install](../toolchain/README.md#install), then [break the example](../toolchain/README.md#see-a-proof-fail).
 6. **Build the checker yourself and compare the sums**, on x86-64 Linux with `rustup`:
 
    ```sh
-   git clone https://github.com/cfigueiroa/guizo && cd guizo
+   git clone https://github.com/guizo-project/guizo && cd guizo
    git checkout 1e028c9bea9e9811716014ed56d7f900e045fa7d
    rattle/bootstrap/antt.sh
    ```
@@ -79,7 +81,7 @@ No. Do not deploy it, and do not use it to verify code that you do not trust ([s
 
 - Try to fool [the checker in the browser](https://guizo-lang.org/check/). A false statement that passes goes [in private](../../SECURITY.md#reporting-a-vulnerability) first.
 - Write [an everyday program](../everyday/README.md), 30 to 300 lines of Rust, with nothing to install.
-- Take a [good first issue](https://github.com/cfigueiroa/guizo/labels/good%20first%20issue).
-- Follow one claim of a page to its source. If it does not hold, [say so](https://github.com/cfigueiroa/guizo/issues).
+- Take a [good first issue](https://github.com/guizo-project/guizo/labels/good%20first%20issue).
+- Follow one claim of a page to its source. If it does not hold, [say so](https://github.com/guizo-project/guizo/issues).
 
 A person starts the checks of a pull request from outside, so the answer may take hours.

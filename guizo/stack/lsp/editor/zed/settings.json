@@ -1,0 +1,16 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+// After Blood, https://github.com/anomalyco/blood, commit 63a0c19c18d48c8789183b847d10446208451af2, MIT:
+// the idea of files for this editor. No code of it is here.
+
+// For .zed/settings.json in the folder of your program, with your home folder for HOME_FOLDER. Zed takes a new
+// language only from an extension. So here a file of Rattle is one of Rust, and in this folder the server of Guizo
+// starts in the place of rust-analyzer, for files of Rust too.
+{
+  "file_types": { "Rust": ["rt"] },
+  "lsp": {
+    "rust-analyzer": {
+      "binary": { "path": "HOME_FOLDER/.guizo/bin/guizo", "arguments": ["lsp"] }
+    }
+  }
+}

@@ -167,7 +167,7 @@ What has to be trusted for a verdict to mean what it says is on [TRUSTED_COMPUTI
 
 The page of each run shows the change and the error. Their files stay until 2027-03-22, and the raw data of both stays here. Each workflow runs when it, its script or, for the second, the program changes, and can be started by hand. Both take the compiler from the files of [run 50748933656](https://github.com/cfigueiroa/guizo/actions/runs/50748933656), which kept what the first build had made. The forge deletes those files on 2027-03-21, and after that the workflows need the compiler of a later build.
 
-With a compiler of your own, `cat` is the first example of upstream's manual (`rattle/README.md:34`). In the folder `rattle/`:
+With a compiler of your own (the installer in [the toolchain page](../toolchain/README.md) gives one, and `guizo bazel CHECKOUT` puts it in a checkout), `cat` is the first example of upstream's manual (`rattle/README.md:34`). In the folder `rattle/`:
 
 ```sh
 echo hello | bazel run //tests/programs/cat

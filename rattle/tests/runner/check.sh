@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project: see guizo/registry/policy/exit-status-50.toml.
 
 # Tests the test runner, in the folder that it is given. It runs unproved programs, so it needs a sandbox.
 set -eu
@@ -53,9 +54,9 @@ run_tests headers "$here/headers/src/lib.rt"
 if run_tests endings "$here/endings/src/main.rt"; then exit 1; fi
 diff "$here/endings/report.txt" endings.txt
 
-if run_tests expectations "$here/expectations/src/lib.rs" 2> expectations.stderr; then exit 1; fi
+if run_tests expectations "$here/expectations/src/lib.rt" 2> expectations.stderr; then exit 1; fi
 diff "$here/expectations/report.txt" expectations.txt
-sed -n 's|^panicked at .*/src/||p' expectations.stderr | diff "$here/expectations/locations.txt" -
+sed -n "s|^\(thread '[^']*' \)\{0,1\}panicked at .*/src/||p" expectations.stderr | diff "$here/expectations/locations.txt" -
 
 cp "$here/captures.rt" .
 if test_list captures captures.rt 2> captures.stderr; then exit 1; fi

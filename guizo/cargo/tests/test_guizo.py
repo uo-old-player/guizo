@@ -149,6 +149,11 @@ class NoManifest(Case):
         (self.tmp / "app/Rattle.json").unlink()
         self.assertEqual(self.command.package_root(self.tmp / "app/crates/low/src"), self.tmp / "app/crates/low")
 
+    def test_doctor_takes_a_folder_without_a_manifest(self):
+        self.write("app/src/main.rt", "fn main() {}\n")
+        _, out, err = self.run_in(self.tmp / "app", "doctor")
+        self.assertIn("app, with no Rattle.json", out, err)
+
     def test_clean_leaves_the_target_of_such_a_folder_alone(self):
         self.write("app/src/main.rs")
         kept = self.write("app/target/debug/app")

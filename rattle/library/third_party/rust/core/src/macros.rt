@@ -1,5 +1,5 @@
 // Modified by Anthropic, 2026-12-14
-// Modified by the Guizo project: correction macro-names of guizo/registry/corrections.toml.
+// Modified by the Guizo project: correction macro-names of guizo/registry/corrections.toml, and `asm!`.
 
 //! The macros that every crate has.
 //!
@@ -21,6 +21,31 @@ macro_rules! assert {
     };
 }
 
+// These three take the place of those without the year in a `.rs` file of an edition before 2021. One argument
+// alone is the message itself there, and no template.
+
+#[macro_export]
+macro_rules! panic_2015 {
+    () => { $crate::panic!() };
+    ($message:expr $(,)?) => {{
+        let _ = &$message;
+        $crate::process::abort()
+    }};
+    ($($message:tt)+) => { $crate::panic!($($message)+) };
+}
+
+#[macro_export]
+macro_rules! assert_2015 {
+    ($condition:expr $(, $($message:tt)*)?) => {
+        if $condition {} else { $crate::panic_2015!($($($message)*)?) }
+    };
+}
+
+#[macro_export]
+macro_rules! debug_assert_2015 {
+    ($($input:tt)*) => { $crate::if_debug_assertions!({ $crate::assert_2015!($($input)*) }) };
+}
+
 #[macro_export]
 macro_rules! assert_eq {
     ($left:expr, $right:expr $(, $($message:tt)*)?) => { $crate::assert!($left == $right $(, $($message)*)?) };
@@ -29,6 +54,27 @@ macro_rules! assert_eq {
 #[macro_export]
 macro_rules! assert_ne {
     ($left:expr, $right:expr $(, $($message:tt)*)?) => { $crate::assert!($left != $right $(, $($message)*)?) };
+}
+
+/// Asserts that an expression matches the provided pattern.
+#[macro_export]
+macro_rules! assert_matches {
+    ($left:expr, $pattern:pat $(if $guard:expr)? $(,)?) => {
+        match $left {
+            $pattern $(if $guard)? => {}
+            ref left_val => $crate::panic!(
+                "assertion `left matches right` failed\n left: {:?}\n right: {}",
+                left_val,
+                $crate::stringify!($pattern $(if $guard)?),
+            ),
+        }
+    };
+    ($left:expr, $pattern:pat $(if $guard:expr)?, $($arg:tt)+) => {
+        match $left {
+            $pattern $(if $guard)? => {}
+            ref left_val => $crate::panic!($($arg)+),
+        }
+    };
 }
 
 /// These three are skipped in a `.rs` file of a crate that is built without debug assertions.
@@ -129,6 +175,12 @@ macro_rules! check_format {
     ($template:expr $(, $argument:expr)* $(,)?) => { builtin # check_format };
 }
 
+/// `core::arch::asm!`. It has another name here, since a crate has to import that one.
+#[macro_export]
+macro_rules! inline_asm {
+    ($($token:tt)*) => { builtin # asm $crate::arch::unproved };
+}
+
 /// The text of its tokens, with one space where they are apart.
 #[macro_export]
 macro_rules! stringify {
@@ -185,4 +237,10 @@ macro_rules! option_env {
 #[macro_export]
 macro_rules! include_str {
     ($path:literal $(,)?) => { builtin # include_str };
+}
+
+/// A file's bytes, as a `&'static [u8; N]`. The path is found the same way as for `include_str!`.
+#[macro_export]
+macro_rules! include_bytes {
+    ($path:literal $(,)?) => { builtin # include_bytes };
 }

@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+load("//:processor.bzl", "PROCESSOR")
+
+rattle_library(
+    name = "files",
+    deps = [
+        "//bulk",
+        "//files/layout",
+        "//format",
+        "//plan",
+        "@rattle//library/std",
+    ],
+    processor = PROCESSOR,
+    visibility = ["//cli:__pkg__"],
+)

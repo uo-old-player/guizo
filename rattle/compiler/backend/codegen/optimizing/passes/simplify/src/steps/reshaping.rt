@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: `write_limits` can run again.
 
 //! The steps that copy, part or add blocks round loops and joins.
 
@@ -234,7 +235,7 @@ fn copy_limited(f: &mut Func, spare: &mut Func, s: &mut Scratch, plans: &Plans)
 
 /// Returns whether it wrote a second loop, which its check may refuse. The last hoisting was of
 /// `f`.
-pub fn write_limits(f: &mut Func, spare: &mut Func, s: &mut Scratch) -> bool
+pub fn write_limits(f: &mut Func, spare: &mut Func, s: &mut Scratch, again: bool) -> bool
     requires { Ready_ f.old spare.old s.old × Analyzed s.old.analyses f.old }
     ensures { Stepped f.old f.new spare.new s.new × Analyzed s.new.analyses f.new }
 {
@@ -248,6 +249,7 @@ pub fn write_limits(f: &mut Func, spare: &mut Func, s: &mut Scratch) -> bool
             hoisted: &s.hoist,
         },
         rows: &s.unroll,
+        again,
     };
     let Some(plans) = limits::search(f, &s.analyses, &sight) else {
         return false;

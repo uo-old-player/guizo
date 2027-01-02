@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: no pair is made in a loop for a line after it.
 
 //! Finds words that neighboring lines work on side by side, and gives each two of them the halves
 //! of one vector register. The function is in SSA form. This ends superword vectorization.
@@ -136,6 +137,8 @@ pub struct Tables {
     pub any: bool,
     /// Nothing works on lanes, so only the words that are copied get seats.
     pub copies_only: bool,
+    /// How many loops are round the line that reads the words, or 255 where an edge hands them on.
+    pub read_at: u8,
     pub scans: u32,
     /// Runs of stores of one number.
     pub fills: fills::Fills,
@@ -558,6 +561,12 @@ impl Tables {
         None
     }
 
+    /// Whether the word is written in more loops than are round its reader. A copy to a pair would
+    /// stand beside the write, so each turn would make one, and only the last would be read.
+    fn is_read_later(&self, r: Reg) -> bool {
+        self.read_at < self.word(r).depth
+    }
+
     /// Plans a copy to a new pair of two words that stay in their registers, sit in like halves of
     /// two or the other way round in one, where both are written in one block.
     fn build(&mut self, f: &Func, x: Reg, y: Reg) {
@@ -613,7 +622,7 @@ impl Tables {
             return;
         };
         if x.id == y.id {
-            if self.is_free(f, x) {
+            if self.is_free(f, x) && !self.is_read_later(x) {
                 let low = self.new_pair();
                 self.set_seat(x, Seat::Both { low });
             }
@@ -622,7 +631,9 @@ impl Tables {
         if self.may_move(f, x) && self.may_move(f, y) {
             self.seat_phis(f, x, y);
         }
-        self.build(f, x, y);
+        if !self.is_read_later(x) && !self.is_read_later(y) {
+            self.build(f, x, y);
+        }
     }
 
     /// A line may read the two words of one register.
@@ -766,9 +777,11 @@ pub fn pair(
     for i in 0..a.graph.norder {
         let b = a.graph.order[i].id as usize;
         let (rows, depth) = (f.blocks[b].insts, a.loops.depth[b]);
+        t.read_at = depth;
         t.search_block(f, &a.loops, roles, Place { rows, depth });
         t.seat_crossings(f, &a.loops, roles, Place { rows, depth });
     }
+    t.read_at = u8::MAX;
     // Each round but the last seats two more phis.
     for counter in 0..PHIS {
         if !t.has_new_phis {

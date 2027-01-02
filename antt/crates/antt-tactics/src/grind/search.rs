@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see guizo/registry/policy/grind-numerals.toml.
 
 //! One search: what its work costs, its tries, and the order of its means within a case. The *late* means come in stages, and
 //! only where no split is left.
@@ -643,6 +644,7 @@ impl<'a, 'h> Search<'_, 'a, 'h> {
             || self.keys_up_to(4, goal)?
             || self.keys_up_to(5, goal)?
             || self.at_chosen_numbers(goal)?
+            || self.how.means.exponents && self.monotone_powers()?
         {
             return Ok(Late::More);
         }

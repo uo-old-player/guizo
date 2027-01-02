@@ -1,0 +1,6 @@
+from RattleGenerated.Prelude use Bool, leb, ℕ
+
+-- Minimum valid Apache Arrow IPC file byte size invariant: 8B header + 8B footer/magic >= 16B.
+abbrev pub valid_arrow_ipc_min_size : ℕ → Bool
+valid_arrow_ipc_min_size sz =
+  leb 16 sz

@@ -1,0 +1,15 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/proving/proof-terms/tests/unsupported/BUILD.bazel",
+  "rattle/compiler/proving/proof-terms/tests/unsupported/check.sh",
+]
+kind = "modified"
+reason = "By Rishi Jindal, in rattlelang/rattle (https://github.com/rattlelang/rattle), commit 5b3bd085dc2e7006848ceb827c1046b861ad67df, patch id fa8eca80d581d8d63df56698e048edf379364472 (git patch-id --stable): each unsupported program has to end with status 1."
+
+[[divergence]]
+path = "rattle/compiler/proving/proof-terms/tests/unsupported/check_test.sh"
+kind = "added"
+reason = "By Rishi Jindal, in rattlelang/rattle (https://github.com/rattlelang/rattle), commit 5b3bd085dc2e7006848ceb827c1046b861ad67df, patch id fa8eca80d581d8d63df56698e048edf379364472 (git patch-id --stable): each unsupported program has to end with status 1."

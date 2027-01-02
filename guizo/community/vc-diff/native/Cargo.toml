@@ -1,0 +1,19 @@
+[package]
+name = "rattle-vcdiff-native"
+version = "0.2.0-preview.1"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Native Rust translation of the Rattle VCDIFF 0.2 decoder cores"
+
+[lib]
+path = "src/core.rs"
+
+[dependencies]
+memmap2 = "0.9.12"
+
+[profile.release]
+lto = "thin"
+overflow-checks = true
+codegen-units = 1
+strip = "debuginfo"

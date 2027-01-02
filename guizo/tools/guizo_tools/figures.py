@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 from typing import NamedTuple
 
-from . import corrections, records
+from . import corrections, lists, records
 
 FILE = "guizo/registry/figures.toml"
 SMALL = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
@@ -34,7 +34,7 @@ SHAPES = {
     "{version}": VERSION,
 }
 # What only a program can count or find, by the name that `counts` gives.
-COUNTS = {"open ways": lambda root: len(corrections.open_ways(root)), "last day": records.last_day}
+COUNTS = {"open ways": lambda root: len(corrections.open_ways(root))}
 
 
 class Said(NamedTuple):
@@ -84,7 +84,7 @@ def value(root: Path, figure: dict) -> int | str:
     """The number of a figure, or a day or a version. A list at the place is counted: `where` says which of its entries count, and one
     with a list under the name that `each` gives counts for each item of that list. Of a list of lines, those are counted
     in which `adds` is found, or the numbers are added that it finds there. A table is counted by its keys. With `places`,
-    it is the sum of what each of them has."""
+    it is the sum of what each of them has. A list that goes on in the files of a folder is counted with them."""
     if "places" in figure:
         return sum(int(value(root, it)) for it in figure["places"])
     if "counts" in figure:
@@ -94,7 +94,8 @@ def value(root: Path, figure: dict) -> int | str:
     if "newest" in figure:
         _, source = records.newest(root, figure["newest"], figure.get("has"), figure.get("compiler"))
     else:
-        source = records.load(root / figure["file"])
+        path = root / figure["file"]
+        source = lists.read(path) if path.with_suffix("").is_dir() else records.load(path)
     found = records.at(source, figure["at"])
     if isinstance(found, dict):
         return len(found)

@@ -1,0 +1,6 @@
+from RattleGenerated.Prelude use Bool, leb, ℕ
+
+-- Valid Geohash character precision invariant: 1 <= precision <= 12.
+abbrev pub valid_geohash_precision : ℕ → Bool
+valid_geohash_precision p =
+  if leb 1 p then leb p 12 else Bool.false

@@ -1,0 +1,14 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Gives a list away, which frees it, and reads it after.
+namespace app
+
+priv fn consume(move words: Vec<str>) -> u64 { words.len() }
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let words: Vec<str> = []
+    words.push("a word that is long enough to live on the heap".clone())
+    let count = consume(move words)
+    std.sys.Stdio.write_out("$count ${words[0]}\n")?
+}

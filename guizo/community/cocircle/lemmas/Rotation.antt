@@ -1,0 +1,68 @@
+-- A quarter turn counterclockwise about the origin. Reuse the same fractions and weights.
+
+from Rattle.cocircle.specs use InTriangle, OnSegment, SegmentsMeet, circle, cross, sign
+from Rattle.cocircle.specs.Lemmas.Ring use casts, int-injective
+from Rattle.cocircle.specs.Lemmas.Signs use incircle, turn
+from Rattle.cocircle.types use Point
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleIntegers.Integer use neg_ℤ, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from std.Logic use ◌↔◌
+from std.Path use ap, ◌≡◌
+
+abbrev pub rotated : Point → Point
+rotated p = record { x = neg_ℤ p.y; y = p.x }
+
+pub turn-rotated : (a b c : Point) → turn (rotated a) (rotated b) (rotated c) ≡ turn a b c
+turn-rotated a b c = ap sign (int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt)))
+
+pub incircle-rotated : (a b c d : Point) →
+    incircle (rotated a) (rotated b) (rotated c) (rotated d) ≡ incircle a b c d
+incircle-rotated a b c d = ap sign (int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt)))
+
+negate-both : (x y : ℤ) → (neg_ℤ x ≡ neg_ℤ y) ↔ (x ≡ y)
+negate-both x y = (λ h. omega (integers, h), λ h. ap neg_ℤ h)
+
+neg-diff : (m a b : ℤ) → m *ℤ (neg_ℤ a -ℤ neg_ℤ b) ≡ neg_ℤ (m *ℤ (a -ℤ b))
+neg-diff m a b = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub segment-rotated : (p a b : Point) → OnSegment (rotated p) (rotated a) (rotated b) ↔ OnSegment p a b
+segment-rotated p a b =
+    (λ h. (h.0, h.1, h.2, h.3, h.4, h.6, (y h.0 h.1).0 h.5),
+      λ h. (h.0, h.1, h.2, h.3, h.4, (y h.0 h.1).1 h.6, h.5))
+  where
+    y : (m s : ℤ) → (m *ℤ (neg_ℤ p.y -ℤ neg_ℤ a.y) ≡ s *ℤ (neg_ℤ b.y -ℤ neg_ℤ a.y))
+        ↔ (m *ℤ (p.y -ℤ a.y) ≡ s *ℤ (b.y -ℤ a.y))
+    y m s = rw (neg-diff m p.y a.y, neg-diff s b.y a.y) (negate-both _ _)
+
+neg-along : (m s a b : ℤ) → m *ℤ neg_ℤ a +ℤ s *ℤ (neg_ℤ b -ℤ neg_ℤ a) ≡ neg_ℤ (m *ℤ a +ℤ s *ℤ (b -ℤ a))
+neg-along m s a b = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub meet-rotated : (a b c d : Point) →
+    SegmentsMeet (rotated a) (rotated b) (rotated c) (rotated d) ↔ SegmentsMeet a b c d
+meet-rotated a b c d =
+    (λ h. (h.0, h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.9, (y h.0 h.1 h.2).0 h.8),
+      λ h. (h.0, h.1, h.2, h.3, h.4, h.5, h.6, h.7, (y h.0 h.1 h.2).1 h.9, h.8))
+  where
+    y : (m s t : ℤ) → (m *ℤ neg_ℤ a.y +ℤ s *ℤ (neg_ℤ b.y -ℤ neg_ℤ a.y)
+        ≡ m *ℤ neg_ℤ c.y +ℤ t *ℤ (neg_ℤ d.y -ℤ neg_ℤ c.y))
+        ↔ (m *ℤ a.y +ℤ s *ℤ (b.y -ℤ a.y) ≡ m *ℤ c.y +ℤ t *ℤ (d.y -ℤ c.y))
+    y m s t = rw (neg-along m s a.y b.y, neg-along m t c.y d.y) (negate-both _ _)
+
+pub triangle-rotated : (p a b c : Point) →
+    InTriangle (rotated p) (rotated a) (rotated b) (rotated c) ↔ InTriangle p a b c
+triangle-rotated p a b c =
+    (λ h. (h.0, h.1, h.2, h.3, h.4, h.5, h.6, h.8, (y h.0 h.1 h.2).0 h.7),
+      λ h. (h.0, h.1, h.2, h.3, h.4, h.5, h.6, (y h.0 h.1 h.2).1 h.8, h.7))
+  where
+    y : (u v w : ℤ) →
+        ((u +ℤ v +ℤ w) *ℤ neg_ℤ p.y ≡ u *ℤ neg_ℤ a.y +ℤ v *ℤ neg_ℤ b.y +ℤ w *ℤ neg_ℤ c.y)
+        ↔ ((u +ℤ v +ℤ w) *ℤ p.y ≡ u *ℤ a.y +ℤ v *ℤ b.y +ℤ w *ℤ c.y)
+    y u v w = rw (left (u +ℤ v +ℤ w), right u v w) (negate-both _ _)
+      where
+        left : (m : ℤ) → m *ℤ neg_ℤ p.y ≡ neg_ℤ (m *ℤ p.y)
+        left m = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+        right : (i j k : ℤ) → i *ℤ neg_ℤ a.y +ℤ j *ℤ neg_ℤ b.y +ℤ k *ℤ neg_ℤ c.y
+            ≡ neg_ℤ (i *ℤ a.y +ℤ j *ℤ b.y +ℤ k *ℤ c.y)
+        right i j k = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))

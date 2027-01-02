@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: a `#[link(name = "..")]` on a block of C functions names a library for the linker, and `asm!`.
 
 //! Writes the source that stands between a crate and its `extern "Rust"` imports.
 //!
@@ -22,9 +23,23 @@ pub fn are_shims(file: &[u8]) -> bool {
     file.starts_with(PREAMBLE.as_bytes())
 }
 
-/// The shims of the crate's own items.
-pub fn write_shims(items: &Items) -> String {
+/// The shims of the crate's own items, after a `link` for each of these C libraries and the functions that its `asm!`s
+/// became.
+pub fn write_shims(items: &Items, libraries: &[Name], assemblies: &[(Name, String)]) -> String {
     let mut text = String::from(PREAMBLE);
+    for library in libraries {
+        text.push_str(&format!(
+            "\n#[link(name = \"{}\")]\nunsafe extern \"C\" {{}}\n",
+            library.as_str()
+        ));
+    }
+    for (symbol, definition) in assemblies {
+        text.push_str(&format!(
+            "\n#[unsafe(no_mangle)]\nunsafe extern \"C\" fn {}{}",
+            symbol.as_str(),
+            definition.as_str()
+        ));
+    }
     for item in items.added() {
         if let Some(shim) = Shim::new(items, item) {
             text.push_str(&format!(
@@ -169,12 +184,23 @@ fn lifetime(number: Option<u32>) -> String {
     }
 }
 
-/// A value's parameters in C, and the expression that rebuilds it. A slice takes two, since only one
-/// of its words may fit in a register.
+/// A value's parameters in C, and the expression that rebuilds it. An opaque value is behind a pointer
+/// that came from a Box. A slice takes two, since only one of its words may fit in a register.
 fn from_c(value: &Value, name: &str) -> (String, String) {
-    let (word, unbox) = match &value.base {
-        Base::Primitive(ty) => (ty.clone(), ""),
-        Base::Opaque { path, .. } => (format!("Box<::{}>", path.as_str()), "*"),
+    let word = match &value.base {
+        Base::Primitive(ty) => ty.clone(),
+        Base::Opaque { path, .. } => {
+            let word = format!("*mut ::{}", path.as_str());
+            return match value.holder {
+                Holder::Owned => (format!("{name}: {word}"), format!("*Box::from_raw({name})")),
+                Holder::InPlace => (
+                    format!("{name}: *const {word}"),
+                    format!("*Box::from_raw({name}.read())"),
+                ),
+                Holder::Shared(_) => (format!("{name}: *const {word}"), format!("&**{name}")),
+                Holder::Unique(_) => (format!("{name}: *mut {word}"), format!("&mut **{name}")),
+            };
+        }
         Base::Slice(element) => return slice_from_c(value.holder, *element, name),
         Base::Str => {
             let (parameters, bytes) = slice_from_c(value.holder, "u8", name);
@@ -186,16 +212,10 @@ fn from_c(value: &Value, name: &str) -> (String, String) {
     };
 
     match value.holder {
-        Holder::Owned => (format!("{name}: {word}"), format!("{unbox}{name}")),
-        Holder::InPlace => (
-            format!("{name}: *const {word}"),
-            format!("{unbox}{name}.read()"),
-        ),
-        Holder::Shared(_) => (format!("{name}: *const {word}"), format!("&{unbox}*{name}")),
-        Holder::Unique(_) => (
-            format!("{name}: *mut {word}"),
-            format!("&mut {unbox}*{name}"),
-        ),
+        Holder::Owned => (format!("{name}: {word}"), String::from(name)),
+        Holder::InPlace => (format!("{name}: *const {word}"), format!("{name}.read()")),
+        Holder::Shared(_) => (format!("{name}: *const {word}"), format!("&*{name}")),
+        Holder::Unique(_) => (format!("{name}: *mut {word}"), format!("&mut *{name}")),
     }
 }
 
@@ -216,7 +236,10 @@ fn to_c(value: &Value) -> (String, &'static str) {
     match &value.base {
         Base::Primitive(ty) if matches!(value.holder, Holder::Owned) => (ty.clone(), "result"),
         Base::Primitive(ty) => (format!("*const {ty}"), "result"),
-        Base::Opaque { path, .. } => (format!("Box<::{}>", path.as_str()), "Box::new(result)"),
+        Base::Opaque { path, .. } => (
+            format!("*mut ::{}", path.as_str()),
+            "Box::into_raw(Box::new(result))",
+        ),
         Base::Slice(element) => (
             format!("Slice<{element}>"),
             "Slice(result.as_ptr(), result.len())",

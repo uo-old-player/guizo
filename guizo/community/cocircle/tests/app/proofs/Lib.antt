@@ -1,0 +1,46 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌-◌, ◌^◌
+from Rattle.app.crate.needs use middle_is_covered-returns-goal, three_ways-returns-goal
+from Rattle.cocircle.specs.Lemmas.Boundary use point-meets, triangle-repeat
+from Rattle.cocircle.specs.Lemmas.Symmetry use same-answer
+from RattleIntegers.Integer use pos
+from RattleIntegers.Proofs.Integer use integers
+from std.Logic use inl, inr
+from std.Path use refl, sym
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- The middle is not half-way from corner to corner, since the coordinates go one further down than up.
+pub middle_is_covered-returns {𝓁} : middle_is_covered-returns-goal {𝓁}
+middle_is_covered-returns known =
+    let whole = pos (2 ^ 64 - 1) in
+    let below = pos (2 ^ 63 - 1) in
+    let above = pos (2 ^ 63) in
+    elim known.after-if-on_segment.branch [
+      | inl way ↦ way.value-is
+      | inr way ↦ elim way.not-then-on_segment.branch [
+          | inl off ↦
+              absurd (
+                cc (off.if-on_segment.is, known.on_segment.ensures.value.1
+                  (whole, above, omega integers, omega integers, omega integers, refl, refl)))
+          | inr (inl off) ↦
+              absurd (
+                cc (off.if-segments_meet.is, off.segments_meet.ensures.value.1
+                  (pos 2, pos 1, pos 1, omega integers, omega integers, omega integers,
+                    omega integers, omega integers, refl, refl)))
+          | inr (inr off) ↦
+              absurd (
+                cc (off.if-in_triangle.is, off.in_triangle.ensures.value.1
+                  (below, pos 0, above, omega integers, omega integers, omega integers,
+                    omega integers, refl, refl)))
+        ]
+    ]
+
+pub three_ways-returns {𝓁} : three_ways-returns-goal {𝓁}
+three_ways-returns known =
+    let p = known.args.p in
+    let a = known.args.a in
+    let b = known.args.b in
+    let on = known.on_segment.ensures.value in
+    (sym (same-answer _ _ known.segments_meet.ensures.value on (point-meets p a b)),
+      sym (same-answer _ _ known.in_triangle.ensures.value on (triangle-repeat p a b)))

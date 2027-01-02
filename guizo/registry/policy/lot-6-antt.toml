@@ -1,0 +1,32 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "antt/crates/antt-elab/src/elab/forms/grind/told.rs"
+kind = "modified"
+reason = "Correction report-values of guizo/registry/corrections.toml: the message leaves values out, not the data."
+
+[[divergence]]
+path = "antt/crates/antt-elab/src/elab/shows/told/tactics/grind_cc.rs"
+kind = "modified"
+reason = "Correction report-values of guizo/registry/corrections.toml: the report keeps all the values."
+
+[[divergence]]
+path = "antt/crates/antt/tests/cli_info_fillings.rs"
+kind = "modified"
+reason = "Correction colon-in-folder of guizo/registry/corrections.toml: its test."
+
+[[divergence]]
+path = "antt/crates/antt/tests/cli_fmt_operators.rs"
+kind = "modified"
+reason = "Correction fmt-keeps-owner of guizo/registry/corrections.toml: its test."
+
+[[divergence]]
+path = "antt/third_party/lsp-server/crates/antt-lsp/src/framing.rs"
+kind = "modified"
+reason = "Correction lsp-header-bound of guizo/registry/corrections.toml: a header line has a limit, and a second Content-Length is refused."
+
+[[divergence]]
+path = "antt/tools/sketch-sweep/sweep.py"
+kind = "modified"
+reason = "Correction of a defect of the base, without an entry of corrections.toml, since its test is a case of the tool itself: a rise or a fall of exactly a tenth of the steps counts. Taken from rattlelang/rattle, commit fb5031230a82f5272034724a23a4e810e49dae38."

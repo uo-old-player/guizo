@@ -1,0 +1,210 @@
+sha2 0.11.1, MIT OR Apache-2.0, https://github.com/RustCrypto/hashes
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/block_api.rs
++++ b/src/block_api.rs
+@@ -7,7 +7,6 @@
+         AlgorithmName, Block, BlockSizeUser, Buffer, BufferKindUser, Eager, OutputSizeUser,
+         TruncSide, UpdateCore, VariableOutputCore,
+     },
+-    common::hazmat::{DeserializeStateError, SerializableState, SerializedState},
+     typenum::{U32, U40, U64, U80, U128, Unsigned},
+ };
+ 
+@@ -30,6 +29,7 @@
+ }
+ 
+ impl BufferKindUser for Sha256VarCore {
++    type BufferSize = digest::typenum::U64;
+     type BufferKind = Eager;
+ }
+ 
+@@ -37,7 +37,8 @@
+     #[inline]
+     fn update_blocks(&mut self, blocks: &[Block<Self>]) {
+         self.block_len += blocks.len() as u64;
+-        let blocks = Array::cast_slice_to_core(blocks);
++        // SAFETY: `Array` is a transparent wrapper of `[u8; N]` for this size.
++        let blocks = unsafe { core::slice::from_raw_parts(blocks.as_ptr().cast(), blocks.len()) };
+         compress256(&mut self.state, blocks);
+     }
+ }
+@@ -62,7 +63,7 @@
+ 
+     #[inline]
+     fn finalize_variable_core(&mut self, buffer: &mut Buffer<Self>, out: &mut Output<Self>) {
+-        let bs = Self::BlockSize::U64;
++        let bs = Self::BlockSize::U64();
+         let bit_len = 8 * (buffer.get_pos() as u64 + bs * self.block_len);
+         buffer.len64_padding_be(bit_len, |b| compress256(&mut self.state, &[b.0]));
+ 
+@@ -103,38 +104,6 @@
+ #[cfg(feature = "zeroize")]
+ impl digest::zeroize::ZeroizeOnDrop for Sha256VarCore {}
+ 
+-impl SerializableState for Sha256VarCore {
+-    type SerializedStateSize = U40;
+-
+-    fn serialize(&self) -> SerializedState<Self> {
+-        let mut res = SerializedState::<Self>::default();
+-        let (state_dst, len_dst) = res.split_at_mut(32);
+-
+-        let (chunks, tail) = state_dst.as_chunks_mut();
+-        assert!(tail.is_empty());
+-        for (val, chunk) in self.state.iter().zip(chunks.iter_mut()) {
+-            *chunk = val.to_le_bytes();
+-        }
+-
+-        len_dst.copy_from_slice(&self.block_len.to_le_bytes());
+-
+-        res
+-    }
+-
+-    fn deserialize(
+-        serialized_state: &SerializedState<Self>,
+-    ) -> Result<Self, DeserializeStateError> {
+-        let (serialized_state, serialized_block_len) = serialized_state.split::<U32>();
+-
+-        let (chunks, tail) = serialized_state.as_chunks();
+-        assert!(tail.is_empty());
+-        let state = core::array::from_fn(|i| u32::from_le_bytes(chunks[i]));
+-
+-        let block_len = u64::from_le_bytes(*serialized_block_len.as_ref());
+-
+-        Ok(Self { state, block_len })
+-    }
+-}
+ 
+ /// Core block-level SHA-512 hasher with variable output size.
+ ///
+@@ -153,6 +122,7 @@
+ }
+ 
+ impl BufferKindUser for Sha512VarCore {
++    type BufferSize = digest::typenum::U128;
+     type BufferKind = Eager;
+ }
+ 
+@@ -160,7 +130,8 @@
+     #[inline]
+     fn update_blocks(&mut self, blocks: &[Block<Self>]) {
+         self.block_len += blocks.len() as u128;
+-        let blocks = Array::cast_slice_to_core(blocks);
++        // SAFETY: `Array` is a transparent wrapper of `[u8; N]` for this size.
++        let blocks = unsafe { core::slice::from_raw_parts(blocks.as_ptr().cast(), blocks.len()) };
+         compress512(&mut self.state, blocks);
+     }
+ }
+@@ -187,7 +158,7 @@
+ 
+     #[inline]
+     fn finalize_variable_core(&mut self, buffer: &mut Buffer<Self>, out: &mut Output<Self>) {
+-        let bs = Self::BlockSize::U64 as u128;
++        let bs = Self::BlockSize::U64() as u128;
+         let bit_len = 8 * (buffer.get_pos() as u128 + bs * self.block_len);
+         buffer.len128_padding_be(bit_len, |b| compress512(&mut self.state, &[b.0]));
+ 
+@@ -227,35 +198,3 @@
+ #[cfg(feature = "zeroize")]
+ impl digest::zeroize::ZeroizeOnDrop for Sha512VarCore {}
+ 
+-impl SerializableState for Sha512VarCore {
+-    type SerializedStateSize = U80;
+-
+-    fn serialize(&self) -> SerializedState<Self> {
+-        let mut res = SerializedState::<Self>::default();
+-        let (state_dst, len_dst) = res.split_at_mut(64);
+-
+-        let (chunks, tail) = state_dst.as_chunks_mut();
+-        assert!(tail.is_empty());
+-        for (val, chunk) in self.state.iter().zip(chunks.iter_mut()) {
+-            *chunk = val.to_le_bytes();
+-        }
+-
+-        len_dst.copy_from_slice(&self.block_len.to_le_bytes());
+-
+-        res
+-    }
+-
+-    fn deserialize(
+-        serialized_state: &SerializedState<Self>,
+-    ) -> Result<Self, DeserializeStateError> {
+-        let (serialized_state, serialized_block_len) = serialized_state.split::<U64>();
+-
+-        let (chunks, tail) = serialized_state.as_chunks();
+-        assert!(tail.is_empty());
+-        let state = core::array::from_fn(|i| u64::from_le_bytes(chunks[i]));
+-
+-        let block_len = u128::from_le_bytes(*serialized_block_len.as_ref());
+-
+-        Ok(Self { state, block_len })
+-    }
+-}
+--- a/src/sha256/soft/unroll.rs
++++ b/src/sha256/soft/unroll.rs
+@@ -28,13 +28,7 @@
+     // instead of inlining them, which improves codegen and performance on some platforms.
+     // On x86 targets 32-bit constants can be encoded using immediate argument on the `add`
+     // instruction, so it's more efficient to inline them.
+-    cfg_if::cfg_if! {
+-        if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
+-            use core::ptr::read as r;
+-        } else {
+-            use core::ptr::read_volatile as r;
+-        }
+-    }
++    use core::ptr::read as r;
+ 
+     unsafe {
+         let p = K32.as_ptr().add(i);
+--- a/src/sha256.rs
++++ b/src/sha256.rs
+@@ -45,7 +45,7 @@
+         mod soft;
+ 
+         cfg_if::cfg_if! {
+-            if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
++            if #[cfg(target_arch = "none")] {
+                 mod x86_sha;
+                 cpufeatures::new!(shani_cpuid, "sha", "sse4.1");
+             } else if #[cfg(target_arch = "aarch64")] {
+@@ -56,7 +56,7 @@
+ 
+         fn compress(state: &mut [u32; 8], blocks: &[[u8; 64]]) {
+             cfg_if::cfg_if! {
+-                if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
++                if #[cfg(target_arch = "none")] {
+                     if shani_cpuid::get() {
+                         // SAFETY: we checked that required target features are available
+                         return unsafe { x86_sha::compress(state, blocks) };
+--- a/src/sha512/soft/unroll.rs
++++ b/src/sha512/soft/unroll.rs
+@@ -32,7 +32,7 @@
+     // instead of inlining them, which improves codegen and performance
+     unsafe {
+         let p = K64.as_ptr().add(i);
+-        core::ptr::read_volatile(p)
++        core::ptr::read(p)
+     }
+ }
+ 
+--- a/src/sha512.rs
++++ b/src/sha512.rs
+@@ -42,7 +42,7 @@
+         mod soft;
+ 
+         cfg_if::cfg_if! {
+-            if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
++            if #[cfg(target_arch = "none")] {
+                 mod x86_avx2;
+                 cpufeatures::new!(avx2_cpuid, "avx2");
+             } else if #[cfg(target_arch = "aarch64")] {
+@@ -53,7 +53,7 @@
+ 
+         fn compress(state: &mut [u64; 8], blocks: &[[u8; 128]]) {
+             cfg_if::cfg_if! {
+-                if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
++                if #[cfg(target_arch = "none")] {
+                     if avx2_cpuid::get() {
+                         // SAFETY: we checked that required target features are available
+                         return unsafe { x86_avx2::compress(state, blocks) };

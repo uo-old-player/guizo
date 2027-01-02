@@ -183,11 +183,16 @@ pub struct OwnedRead {
 /// two reads of one name and kind, with hashes or owners apart, must not keep their coming order.
 pub fn encode_reads(reads: &[OwnedRead]) -> Vec<u8> {
     use crate::bytes::{put_str, put_uint};
-    fn key(r: &OwnedRead) -> (&str, u8, [u8; 32], Option<&str>) {
-        let it = &r.read;
-        (&it.name, it.kind.tag(), it.hash.0, r.owner.as_deref())
-    }
     let mut reads: Vec<&OwnedRead> = reads.iter().collect();
+    fn key(r: &OwnedRead) -> (&str, u8, &[u8; 32], Option<&str>) {
+        let read = &r.read;
+        (
+            &read.name,
+            read.kind.tag(),
+            &read.hash.0,
+            r.owner.as_deref(),
+        )
+    }
     reads.sort_by(|a, b| key(a).cmp(&key(b)));
     // (the reads' names are in order by now, and the owners are few)
     let owners: BTreeSet<&str> = reads.iter().filter_map(|r| r.owner.as_deref()).collect();
@@ -409,4 +414,26 @@ pub enum Led {
     /// No name led into the module, but it declares an item that a `use` leaf brings or that a path ends in: another module passes the item on by
     /// `pub use`.
     ByAnItem,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encode_reads_is_a_function_of_the_set() {
+        let read = |byte: u8, owner: &str| OwnedRead {
+            read: Read {
+                kind: ReadKind::Scope,
+                name: "x".into(),
+                hash: Digest([byte; 32]),
+            },
+            owner: Some(owner.into()),
+        };
+        let (one, two) = (read(1, "a"), read(2, "b"));
+        assert_eq!(
+            encode_reads(&[one.clone(), two.clone()]),
+            encode_reads(&[two, one])
+        );
+    }
 }

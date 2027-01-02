@@ -1,0 +1,400 @@
+//! Decode directly into application types without building a Value tree.
+pub mod record;
+use super::Parser;
+use crate::{Error, MAX_DEPTH, number};
+
+/// Parse one document with no retained tree.
+pub fn validate(input: &[u8]) -> Result<(), Error> {
+    let mut p = Parser { input, pos: 0 };
+    p.discard(MAX_DEPTH)?;
+    p.space();
+    if p.pos == input.len() { Ok(()) } else { Err(Error::Syntax(p.pos)) }
+}
+
+pub trait Decode<'a>: Drop {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error>;
+}
+
+/// Visit array elements in source order. Consume one value per call.
+pub trait Elements<'a> {
+    fn element(&mut self, input: Input<'_, 'a>) -> Result<(), Error>;
+}
+
+/// Receive decoded object keys in source order. The schema decides whether
+/// duplicate and unknown fields should be rejected, overwritten or skipped.
+pub trait Fields<'a> {
+    fn field(&mut self, key: &str, input: Input<'_, 'a>) -> Result<(), Error>;
+}
+
+// Each slot holds a previously validated member prefix and the borrowed
+// name it denotes. A nested object may change the slots at any time.
+type Header<'a> = (&'a [u8], &'a str);
+const HEADER_SLOTS: usize = 8;
+const HEADER_HINTS: usize = 16;
+
+#[derive(Drop)]
+struct Headers<'a> {
+    by_position: [Option<Header<'a>>; HEADER_SLOTS],
+    // HEADER_SLOTS is the sentinel for an unused hint.
+    hints: [u8; HEADER_HINTS],
+}
+
+/// A capability for reading exactly one value. Only successful reads mark
+/// completion, so a callback cannot silently omit a malformed field.
+#[derive(Drop)]
+pub struct Input<'p, 'a> {
+    parser: &'p mut Parser<'a>,
+    depth: u8,
+    complete: &'p mut bool,
+    keys: &'p mut Headers<'a>,
+}
+
+#[derive(Drop)]
+pub enum Text<'a> {
+    Borrowed(&'a str),
+    Decoded(String),
+}
+
+impl<'a> Text<'a> {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Text::Borrowed(s) => *s,
+            Text::Decoded(s) => s.as_str(),
+        }
+    }
+}
+
+pub fn from_slice<'a, T: Decode<'a>>(input: &'a [u8]) -> Result<T, Error> {
+    let mut p = Parser { input, pos: 0 };
+    let mut keys = Headers {
+        by_position: [None; HEADER_SLOTS],
+        hints: [HEADER_SLOTS as u8; HEADER_HINTS],
+    };
+    p.space();
+    let value = p.direct_value(MAX_DEPTH, &mut keys)?;
+    p.space();
+    if p.pos != input.len() { return Err(Error::Syntax(p.pos)); }
+    Ok(value)
+}
+
+#[inline(always)]
+#[total]
+fn same_header(bytes: &[u8], header: &[u8]) -> bool
+    ensures { result ≡ true → bytes.now ≡ header.now }
+{
+    bytes == header
+}
+
+/// An exact match advances over precisely the cached bytes, including
+/// the opening and closing quotes, whitespace and terminating colon.
+#[inline(always)]
+#[total]
+fn header_end(input: &[u8], start: usize, bytes: &[u8]) -> Option<usize>
+    ensures {
+        (end : ℕ) → result ≡ Some end →
+        (end ≡ start + length bytes.now) × (end ≤ length input.now)
+        × (drop start (take end input.now) ≡ bytes.now)
+    }
+{
+    if start > input.len() || bytes.len() > input.len() - start { return None; }
+    let end = start + bytes.len();
+    if !same_header(&input[start..end], bytes) { return None; }
+    Some(end)
+}
+
+impl<'a> Parser<'a> {
+    // The root and each separator have already consumed JSON whitespace.
+    #[inline(always)]
+    fn direct_value<T: Decode<'a>>(&mut self, depth: u8, keys: &mut Headers<'a>) -> Result<T, Error> {
+        let mut complete = false;
+        let value = T::decode(Input { parser: self, depth, complete: &mut complete, keys })?;
+        if !complete { return Err(Error::Syntax(self.pos)); }
+        Ok(value)
+    }
+
+    #[inline(always)]
+    fn cached_header(&mut self, slot: Option<Header<'a>>) -> Option<&'a str> {
+        let (bytes, name) = slot?;
+        self.pos = header_end(self.input, self.pos, bytes)?;
+        Some(name)
+    }
+
+    // Keep the general parser out of the repeated-member path. Only the
+    // first slot can close an empty object. After a comma a key is required.
+    #[inline(never)]
+    fn read_header(&mut self, keys: &mut Headers<'a>, index: usize) -> Result<Option<Text<'a>>, Error> {
+        let start = self.pos;
+        // A compact object may list the same keys in a different order.
+        // Treat the tag as a hint only. A hit still needs a full comparison.
+        let tag = if start < self.input.len() && self.input.len() - start >= 3 && self.input[start] == b'"' {
+            let tag = (self.input[start + 1] ^ self.input[start + 2]) as usize % HEADER_HINTS;
+            let other = keys.hints[tag] as usize;
+            if other != index && other < HEADER_SLOTS {
+                if let Some(name) = self.cached_header(keys.by_position[other]) {
+                    return Ok(Some(Text::Borrowed(name)));
+                }
+            }
+            Some(tag)
+        } else { None };
+        self.space();
+        if index == 0 && self.eat(b'}') { return Ok(None); }
+        let key = self.text()?;
+        self.space();
+        if !self.eat(b':') { return Err(Error::Syntax(self.pos)); }
+        if index < HEADER_SLOTS {
+            if let Text::Borrowed(name) = &key {
+                if let Some(bytes) = self.input.get(start..self.pos) {
+                    keys.by_position[index] = Some((bytes, *name));
+                    if let Some(tag) = tag { keys.hints[tag] = index as u8; }
+                }
+            }
+        }
+        Ok(Some(key))
+    }
+
+    #[inline(always)]
+    fn text(&mut self) -> Result<Text<'a>, Error> {
+        if !self.eat(b'"') { return Err(Error::Syntax(self.pos)); }
+        let first = self.string_run().ok_or(Error::Syntax(self.pos))?;
+        if self.eat(b'"') { return Ok(Text::Borrowed(first)); }
+        let s = self.escaped_string(first).ok_or(Error::Syntax(self.pos))?;
+        Ok(Text::Decoded(s))
+    }
+}
+
+impl<'p, 'a> Input<'p, 'a> {
+    #[inline(always)]
+    pub fn read<T: Decode<'a>>(self) -> Result<T, Error> {
+        T::decode(self)
+    }
+
+    /// Decode exactly two binary64 values, scanning for both boundaries
+    /// together when the input has enough lookahead.
+    #[inline(always)]
+    pub fn f64_pair(self) -> Result<[f64; 2], Error> {
+        let p = &mut *self.parser;
+        if self.depth != 0 && p.pos < p.input.len() {
+            if let Some((pair, n)) = number::fixed::pair(&p.input[p.pos..]) {
+                p.pos += n;
+                *self.complete = true;
+                return Ok(pair);
+            }
+        }
+        self.read()
+    }
+
+    pub fn skip(self) -> Result<(), Error> {
+        self.parser.discard(self.depth)?;
+        *self.complete = true;
+        Ok(())
+    }
+
+    /// Decode into an application accumulator without allocating a Vec per array.
+    /// Earlier callbacks may already have modified the accumulator on error.
+    #[inline]
+    pub fn array<E: Elements<'a>>(self, elements: &mut E) -> Result<(), Error> {
+        let p = self.parser;
+        if !p.eat(b'[') { return Err(Error::Type("array")); }
+        if self.depth == 0 { return Err(Error::DepthLimit); }
+        p.space();
+        if !p.eat(b']') {
+            loop {
+                let mut done = false;
+                let child = Input { parser: p, depth: self.depth - 1, complete: &mut done, keys: self.keys };
+                elements.element(child)?;
+                if !done { return Err(Error::Syntax(p.pos)); }
+                if !p.more(b']')? { break; }
+            }
+        }
+        *self.complete = true;
+        Ok(())
+    }
+
+    pub fn object<F: Fields<'a>>(self, fields: &mut F) -> Result<(), Error> {
+        let p = self.parser;
+        if !p.eat(b'{') { return Err(Error::Type("object")); }
+        if self.depth == 0 { return Err(Error::DepthLimit); }
+        let mut index = 0usize;
+        loop {
+            let cached = if index < HEADER_SLOTS {
+                p.cached_header(self.keys.by_position[index])
+            } else { None };
+            let key = if let Some(name) = cached {
+                Text::Borrowed(name)
+            } else {
+                let Some(key) = p.read_header(self.keys, index)? else { break; };
+                key
+            };
+            if index < HEADER_SLOTS { index += 1; }
+            // Whitespace after the colon varies independently of the key.
+            p.space();
+            let mut done = false;
+            let child = Input { parser: p, depth: self.depth - 1, complete: &mut done, keys: self.keys };
+            fields.field(key.as_str(), child)?;
+            if !done { return Err(Error::Syntax(p.pos)); }
+            if p.eat(b',') { continue; }
+            p.space();
+            if p.eat(b'}') { break; }
+            if !p.eat(b',') { return Err(Error::Syntax(p.pos)); }
+        }
+        *self.complete = true;
+        Ok(())
+    }
+}
+
+impl<'a> Decode<'a> for Text<'a> {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        let text = input.parser.text()?;
+        *input.complete = true;
+        Ok(text)
+    }
+}
+
+impl<'a> Decode<'a> for String {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        let text = input.parser.string().ok_or(Error::Syntax(input.parser.pos))?;
+        *input.complete = true;
+        Ok(text)
+    }
+}
+
+impl<'a> Decode<'a> for bool {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        let p = input.parser;
+        let yes = match p.peek() {
+            b't' => { p.literal(b"true")?; true }
+            b'f' => { p.literal(b"false")?; false }
+            _ => return Err(Error::Type("boolean")),
+        };
+        *input.complete = true;
+        Ok(yes)
+    }
+}
+
+impl<'a, T: Decode<'a>> Elements<'a> for Vec<T> {
+    #[inline]
+    fn element(&mut self, input: Input<'_, 'a>) -> Result<(), Error> {
+        self.push(input.read()?);
+        Ok(())
+    }
+}
+
+/// A two-element array can decode both values before publishing either.
+impl<'a, T: Decode<'a>> Decode<'a> for [T; 2] {
+    #[inline(always)]
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        let p = input.parser;
+        if !p.eat(b'[') { return Err(Error::Type("array")); }
+        if input.depth == 0 { return Err(Error::DepthLimit); }
+        let depth = input.depth - 1;
+        p.space();
+        if p.peek() == b']' { return Err(Error::Type("pair")); }
+        let a = p.direct_value::<T>(depth, input.keys)?;
+        if !p.more(b']')? { return Err(Error::Type("pair")); }
+        let b = p.direct_value::<T>(depth, input.keys)?;
+        if p.more(b']')? { return Err(Error::Type("pair")); }
+        *input.complete = true;
+        Ok([a, b])
+    }
+}
+
+impl<'a, T: Decode<'a>> Decode<'a> for Vec<T> {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        let mut items = Vec::new();
+        input.array(&mut items)?;
+        Ok(items)
+    }
+}
+
+impl<'a, T: Decode<'a>> Decode<'a> for Option<T> {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        if input.parser.peek() == b'n' {
+            input.parser.literal(b"null")?;
+            *input.complete = true;
+            return Ok(None);
+        }
+        Ok(Some(T::decode(input)?))
+    }
+}
+
+macro_rules! integer {
+    ($t:ty) => {
+        impl<'a> Decode<'a> for $t {
+            fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+                let p = input.parser;
+                let (text, end) = number::number_at(p.input, p.pos)?;
+                let value = text.parse::<$t>().map_err(|_| Error::Type(stringify!($t)))?;
+                p.pos = end;
+                *input.complete = true;
+                Ok(value)
+            }
+        }
+    };
+}
+
+integer!(u8);
+integer!(u32);
+integer!(i32);
+integer!(i64);
+
+// Avoid validating an integer, converting it to UTF-8, then reparsing it.
+// On failure the full scanner still distinguishes non-integer JSON numbers
+// and out-of-range integers from a malformed token.
+impl<'a> Decode<'a> for u64 {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        let p = input.parser;
+        if p.pos >= p.input.len() { return Err(Error::Syntax(p.pos)); }
+        let rest = &p.input[p.pos..];
+        let Some((value, n)) = number::unsigned(rest) else {
+            number::scan(rest).ok_or(Error::Syntax(p.pos))?;
+            return Err(Error::Type("u64"));
+        };
+        p.pos += n;
+        *input.complete = true;
+        Ok(value)
+    }
+}
+
+impl<'a> Decode<'a> for f64 {
+    #[inline(always)]
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        let p = input.parser;
+        if p.pos < p.input.len() {
+            if let Some((x, n)) = number::fixed::prefix(&p.input[p.pos..]) {
+                p.pos += n;
+                *input.complete = true;
+                return Ok(x);
+            }
+        }
+        let (text, end) = number::number_at(p.input, p.pos)?;
+        let value = number::finite(text).ok_or(Error::Type("f64"))?;
+        p.pos = end;
+        *input.complete = true;
+        Ok(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Error, Headers, Input, Parser, HEADER_SLOTS, HEADER_HINTS};
+
+    #[test]
+    fn paired_lookahead_cannot_bypass_depth_or_mark_a_failed_input_complete() {
+        let bytes = b"[1.25,-2.5]                                                              ";
+        for depth in 0..2u8 {
+            let mut parser = Parser { input: bytes, pos: 0 };
+            let mut keys = Headers {
+                by_position: [None; HEADER_SLOTS],
+                hints: [HEADER_SLOTS as u8; HEADER_HINTS],
+            };
+            let mut done = false;
+            let input = Input { parser: &mut parser, depth, complete: &mut done, keys: &mut keys };
+            let result = input.f64_pair();
+            if depth == 0 {
+                assert!(matches!(result, Err(Error::DepthLimit)) && !done);
+            } else {
+                assert!(result.is_ok() && done && parser.pos == 11);
+            }
+        }
+    }
+}

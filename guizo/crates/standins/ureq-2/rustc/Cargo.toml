@@ -1,0 +1,18 @@
+[package]
+name = "ureq_rustc"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# `front` names what the front itself needs of the dependencies of the real crate. They are there when the features of
+# the project turn them on.
+[package.metadata.guizo]
+built-by = "rustc"
+front = ["serde", "serde_json"]
+send = ["Agent", "Response", "Reader"]
+sync = ["Agent", "Response", "Reader"]
+
+[dependencies]
+ureq = "2"
+url = "2"

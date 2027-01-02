@@ -1,0 +1,61 @@
+thiserror-impl 2.0.27, MIT OR Apache-2.0, https://github.com/dtolnay/thiserror
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/expand.rs
++++ b/src/expand.rs
+@@ -65,7 +65,7 @@
+     let source_method = source_body.map(|body| {
+         quote! {
+             fn source(&self) -> ::core::option::Option<&(dyn ::thiserror::#private::Error + 'static)> {
+-                use ::thiserror::#private::AsDynError as _;
++                use ::thiserror::#private::{AsDynError as _, AsDynErrorBox as _};
+                 #body
+             }
+         }
+@@ -265,7 +265,7 @@
+         });
+         Some(quote! {
+             fn source(&self) -> ::core::option::Option<&(dyn ::thiserror::#private::Error + 'static)> {
+-                use ::thiserror::#private::AsDynError as _;
++                use ::thiserror::#private::{AsDynError as _, AsDynErrorBox as _};
+                 #[allow(deprecated)]
+                 match self {
+                     #(#arms)*
+--- a/src/prop.rs
++++ b/src/prop.rs
+@@ -102,7 +102,7 @@
+     }
+     for field in fields {
+         match &field.member {
+-            MemberUnraw::Named(ident) if ident == "source" => return Some(field),
++            MemberUnraw::Named(ident) if *ident == "source" => return Some(field),
+             _ => {}
+         }
+     }
+--- a/src/unraw.rs
++++ b/src/unraw.rs
+@@ -48,8 +48,8 @@
+     }
+ }
+ 
+-impl PartialEq<str> for IdentUnraw {
+-    fn eq(&self, other: &str) -> bool {
++impl PartialEq<&str> for IdentUnraw {
++    fn eq(&self, other: &&str) -> bool {
+         self.0 == other
+     }
+ }
+@@ -114,10 +114,10 @@
+     }
+ }
+ 
+-impl PartialEq<str> for MemberUnraw {
+-    fn eq(&self, other: &str) -> bool {
++impl PartialEq<&str> for MemberUnraw {
++    fn eq(&self, other: &&str) -> bool {
+         match self {
+-            MemberUnraw::Named(this) => this == other,
++            MemberUnraw::Named(this) => *this == *other,
+             MemberUnraw::Unnamed(_) => false,
+         }
+     }

@@ -1,6 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project: see guizo/registry/policy/last-line-of-tests.toml.
+# Modified by the Guizo project: see guizo/registry/policy/exit-status-50.toml.
 
 # run_tests.sh HARNESS IO_HARNESS LIST [SECONDS]: runs each test in a process of its own.
 set -eu
@@ -9,6 +11,7 @@ io_harness=$(realpath -e "$2")
 [ -s "$3" ] || { echo "there are no tests"; exit 1; }
 
 # A harness exits with 50 after a test returns, with 51 if its result is a failure, or with 52 if it lacks the test.
+# A test with no `io` clause may call `exit`, so $harness also creates a file once it returns.
 # A panic raises SIGILL, and running out of stack or memory raises SIGTRAP.
 reason_for() {
   case $1 in
@@ -25,36 +28,41 @@ reason_for() {
 hexadecimal() { od -An -v -tx1 | tr -d '\n'; }
 
 # Whether the panic's message has this hexadecimal text. It follows the last "panicked: " or
-# "panicked at LOCATION:" that starts a line, or else the first one.
+# "panicked at LOCATION:" that starts a line, or else the first one. A line may begin with
+# "thread 'NAME' " first, as the default panic hook's does.
 has_message() {
-  local all start message
+  local all thread start message
   all=" 0a$(hexadecimal < "$errors")"
-  start="$(printf panicked | hexadecimal)( 3a 20|$(printf ' at ' | hexadecimal)( 0[^a]| [^0].)* 3a 0a)"
+  thread="$(printf "thread '" | hexadecimal)( 0[^a]| [^0].)*$(printf "' " | hexadecimal)"
+  start="($thread)?$(printf panicked | hexadecimal)( 3a 20|$(printf ' at ' | hexadecimal)( 0[^a]| [^0].)* 3a 0a)"
   message=$(sed -nE "s/.* 0a$start//p; t; s/$start/:/; s/.*://p" <<< "${all% 0a}")
   [[ $message == *"$(sed 's/../ &/g' <<< "$1")"* ]]
 }
 
 errors=$(mktemp)
-trap 'rm "$errors"' EXIT
+returned=$errors.returned
+trap 'rm -f "$errors" "$returned"' EXIT
 
 passed=0 failed=0
-while read -r id name expected text; do
+# read fails on a last line with no newline, though it fills the names: that test still runs.
+while read -r id name expected text || [ -n "$id" ]; do
   if [ "$expected" = ignored ]; then
     echo "ignored $name"
     continue
   fi
 
+  rm -f "$returned"
   for executable in "$harness" "$io_harness"; do
     # The outer redirection hides only the shell's own report of a signal.
     status=0
-    { timeout "${4:-60}" "$executable" "$id" < /dev/null 2> "$errors"; } 2> /dev/null || status=$?
+    { timeout "${4:-60}" "$executable" "$id" "$returned" < /dev/null 2> "$errors"; } 2> /dev/null || status=$?
     cat "$errors" >&2
     [ $status = 52 ] || break
   done
 
   reason=
   case $expected:$status in
-    :50) ;;
+    :50) [ $executable = "$io_harness" ] || [ -e "$returned" ] || reason="status 50" ;;
     panics:132) has_message "$text" || reason="panicked without the expected message" ;;
     *) reason=$(reason_for $status) ;;
   esac

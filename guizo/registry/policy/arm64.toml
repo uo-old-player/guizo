@@ -1,0 +1,97 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/compiler/backend/arm64/BUILD.bazel"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. It turns x86-64 code into that of ARM64."
+
+[[divergence]]
+path = "rattle/compiler/backend/arm64/asm/build.sh"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. The system calls of Linux, with the numbers of x86-64, on ARM64. Here it knows every call that runtime/src/calls.rt allows, and turns the flags of `openat2` and `pipe2` too."
+
+[[divergence]]
+path = "rattle/compiler/backend/arm64/asm/emu.c"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. The system calls of Linux, with the numbers of x86-64, on ARM64. Here it knows every call that runtime/src/calls.rt allows, and turns the flags of `openat2` and `pipe2` too."
+
+[[divergence]]
+path = "rattle/compiler/backend/arm64/asm/entry.S"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. The system calls of Linux, with the numbers of x86-64, on ARM64."
+
+[[divergence]]
+path = "rattle/compiler/backend/arm64/src/blob.rt"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. It turns x86-64 code into that of ARM64."
+
+[[divergence]]
+path = "rattle/compiler/backend/arm64/src/decode.rt"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. It turns x86-64 code into that of ARM64. Here it translates a system call of x86-64 too."
+
+[[divergence]]
+path = "rattle/compiler/backend/arm64/src/emit.rt"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. It turns x86-64 code into that of ARM64. Here it translates a system call of x86-64 too. The code of the baseline generator has barriers only at its atomic operations and at the readiness of a function's table."
+
+[[divergence]]
+path = "rattle/compiler/backend/arm64/src/lib.rt"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. It turns x86-64 code into that of ARM64. Here it translates a system call of x86-64 too. The code of the baseline generator has barriers only at its atomic operations and at the readiness of a function's table."
+
+[[divergence]]
+path = "rattle/compiler/backend/arm64/src/vectors.rt"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. It turns x86-64 code into that of ARM64. Here it translates a system call of x86-64 too."
+
+[[divergence]]
+path = "rattle/compiler/backend/linux_arm64/BUILD.bazel"
+kind = "added"
+reason = "What turns the objects of a program for x86-64 Linux into a program for ARM64. It follows compiler/backend/windows, and stands on the translator of that name."
+
+[[divergence]]
+path = "rattle/compiler/backend/linux_arm64/src/elf.rt"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. It writes the file of a program for Linux on ARM64."
+
+[[divergence]]
+path = "rattle/compiler/backend/linux_arm64/src/lib.rt"
+kind = "added"
+reason = "What turns the objects of a program for x86-64 Linux into a program for ARM64. It follows compiler/backend/windows, and stands on the translator of that name."
+
+[[divergence]]
+path = "rattle/compiler/cli/link_arm64/BUILD.bazel"
+kind = "added"
+reason = "The program that links for ARM64. It follows compiler/cli/link_windows."
+
+[[divergence]]
+path = "rattle/compiler/cli/link_arm64/src/main.rt"
+kind = "added"
+reason = "The program that links for ARM64. It follows compiler/cli/link_windows."
+
+[[divergence]]
+path = "rattle/tests/arm64/differences.py"
+kind = "added"
+reason = "A test of the programs for ARM64."
+
+[[divergence]]
+path = "rattle/tests/arm64/run.py"
+kind = "added"
+reason = "A test of the programs for ARM64."
+
+[[divergence]]
+path = "rattle/tests/programs/linux/other_layouts/BUILD.bazel"
+kind = "added"
+reason = "A test of the system calls that a program for ARM64 has to make in another way."
+
+[[divergence]]
+path = "rattle/tests/programs/linux/other_layouts/src/main.rt"
+kind = "added"
+reason = "A test of the system calls that a program for ARM64 has to make in another way."
+
+[[divergence]]
+path = "rattle/tests/windows/programs/build.py"
+kind = "modified"
+reason = "With --arm64, it builds the same programs for Linux on ARM64."

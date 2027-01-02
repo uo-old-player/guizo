@@ -1,0 +1,13 @@
+//! Tables as text, in CSV. `specs/` says what each function gives.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod read;
+mod write;
+
+pub use read::{fault, read};
+pub use write::write;
+
+#[cfg(test)]
+mod tests;

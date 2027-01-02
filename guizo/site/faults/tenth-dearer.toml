@@ -1,0 +1,6 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "The tool that compares the steps of the proofs counts a rise or a fall of exactly a tenth. By Dev Pratap Singh, of [rattlelang](https://github.com/rattlelang/rattle/commit/fb5031230a82f5272034724a23a4e810e49dae38)."
+files = ["antt/tools/sketch-sweep/sweep.py"]

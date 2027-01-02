@@ -1,0 +1,113 @@
+//! Copy complete blocks from the already written prefix of the target.
+#![targets("x86_64-linux")]
+#![total]
+
+ghost { use Rattle.format.specs.Instructions as twin };
+
+/// The source and destination are disjoint, including during period doubling.
+#[inline]
+fn block(out: &mut [u8], pos: usize, distance: usize, size: usize)
+    requires room { pos + size ≤ length out.old }
+    requires earlier { size ≤ distance × distance ≤ pos }
+    ensures bytes {
+        take (pos + size) out.new ≡ take pos out.old ++ take size (drop (pos - distance) (take pos out.old))
+    }
+    ensures tail { drop (pos + size) out.new ≡ drop (pos + size) out.old }
+{
+    let (prior, tail) = out.split_at_mut(pos);
+    let from = prior.split_at(pos - distance).1.split_at(size).0;
+    let to = tail.split_at_mut(size).0;
+    if size == 64 {
+        wide::copy64(to, from);
+    } else if size == 32 {
+        wide::copy32(to, from);
+    } else {
+        to.copy_from_slice(from);
+    }
+}
+
+fn expand(out: &mut [u8], end: usize, count: usize, distance: usize, width: usize) -> usize
+    requires room { end + count ≤ length out.old }
+    requires earlier { 1 ≤ distance × distance ≤ end }
+    requires positive { 1 ≤ width }
+    ensures end { result ≡ end + count }
+    ensures bytes { take result out.new ≡ twin.copy_back count distance (take end out.old) }
+    ensures tail { drop result out.new ≡ drop result out.old }
+{
+    let stop = end + count;
+    let mut step = distance;
+    let mut next = end;
+    while width <= stop - next {
+        if step < width {
+            // Two adjacent identical periods can now act as one longer period.
+            block(out, next, step, step);
+            next += step;
+            step += step;
+        } else {
+            block(out, next, step, width);
+            next += width;
+        }
+    }
+    instructions::copy_back(out, next, stop - next, step)
+}
+
+/// Double a complete period, then finish with one disjoint partial copy.
+/// This also handles a wholly non-overlapping copy with one block.
+pub fn extend(out: &mut [u8], end: usize, count: usize, distance: usize) -> usize
+    requires room { end + count ≤ length out.old }
+    requires earlier { 1 ≤ distance × distance ≤ end }
+    ensures end { result ≡ end + count }
+    ensures bytes { take result out.new ≡ twin.copy_back count distance (take end out.old) }
+    ensures tail { drop result out.new ≡ drop result out.old }
+{
+    let stop = end + count;
+    let mut next = end;
+    let mut step = distance;
+    while step <= stop - next {
+        block(out, next, step, step);
+        next += step;
+        step += step;
+    }
+    block(out, next, step, stop - next);
+    stop
+}
+
+/// Zero selects portable doubling. Otherwise use the given target block size.
+pub fn copy(
+    out: &mut [u8],
+    end: usize,
+    source: &[u8],
+    address: usize,
+    count: usize,
+    width: usize,
+) -> Result<usize, format::DecodeError>
+    requires room { end + count ≤ length out.old }
+    requires earlier { address < length source.now + end }
+    ensures end { (n : ℕ) → result ≡ Ok n → n ≡ end + count }
+    ensures bytes {
+        (elim result [ Ok n ↦ Ok (take n out.new) | Err e ↦ Err e ])
+            ≡ twin.copy source.now (take end out.old) address count
+    }
+    ensures tail { drop (end + count) out.new ≡ drop (end + count) out.old }
+{
+    if address < source.len() || count < 16 {
+        return instructions::copy(out, end, source, address, count);
+    }
+    let distance = end - (address - source.len());
+    if distance == 1 {
+        let byte = out[end - 1];
+        return Ok(instructions::run(out, end, count, byte));
+    }
+    if width == 0 {
+        return Ok(extend(out, end, count, distance));
+    }
+    Ok(expand(out, end, count, distance, width))
+}
+
+#[test]
+fn repeated_period() -> u8 {
+    let mut out = [33u8; 196];
+    instructions::add(&mut out, 0, b"ab");
+    let Ok(195) = copy(&mut out, 2, b"", 0, 193, 64) else { return 1 };
+    if out[193] == 98 && out[194] == 97 && out[195] == 33 { 0 } else { 2 }
+}

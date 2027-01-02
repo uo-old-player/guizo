@@ -1,0 +1,16 @@
+A mistake: one ticket is used twice, in place of two tickets.
+Refused with: this value may have been moved
+
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -81,7 +81,8 @@
+     if key.next >= u64::MAX - 1 {
+         return None;
+     }
+-    let first = key.next()?.spend();
+-    let second = key.next()?.spend();
++    let ticket = key.next()?;
++    let first = ticket.spend();
++    let second = ticket.spend();
+     Some((first, second))
+ }

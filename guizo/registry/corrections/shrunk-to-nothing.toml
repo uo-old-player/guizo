@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "shrunk-to-nothing"
+fault = "The commit that corrected it in a fork of Rattle (pmarreck/rattle 8ace3174702d1e9c331d98691a756710ad9af321). No item of a tracker is known."
+title = "A block of memory that shrank to nothing"
+anchor = "shrunk-to-nothing"
+part = "The library, where it asks for memory"
+base = "When a block of `Global` shrank to no bytes, the library asked the allocator of the program for a block of no bytes. It never gives such a block back. So with an allocator that gives one, that memory was lost."
+here = "The block is given back at once, and no allocator is asked for an empty one."
+credit = "The correction, its proof and its test are by Rishi Jindal, in the repository rattlelang/rattle."
+author = "Rishi Jindal"
+from = ["https://github.com/pmarreck/rattle/commit/8ace3174702d1e9c331d98691a756710ad9af321"]
+patch_ids = ["1dc061e175ef472a4324b0dc0d4578601f7abbcf"]
+changed = "The rule of its test says `const_eval = True`, which the run in the interpreter needs."
+commit = "d3634e4a428571ba893b2f242be471f7e8f4ff0e"
+asks = "bazel"
+tests = "//library/std/tests/alloc/to_nothing:to_nothing_test"
+fails = ["//library/std/tests/alloc/to_nothing:to_nothing_test exited with 3"]

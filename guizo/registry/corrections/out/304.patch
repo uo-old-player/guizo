@@ -1,0 +1,13 @@
+diff --git a/antt/crates/antt-bytes/src/reads.rs b/antt/crates/antt-bytes/src/reads.rs
+index 40b0edc6c..25dcb67a3 100644
+--- a/antt/crates/antt-bytes/src/reads.rs
++++ b/antt/crates/antt-bytes/src/reads.rs
+@@ -193,7 +193,7 @@ pub fn encode_reads(reads: &[OwnedRead]) -> Vec<u8> {
+             r.owner.as_deref(),
+         )
+     }
+-    reads.sort_by(|a, b| key(a).cmp(&key(b)));
++    reads.sort_by(|a, b| (key(a).0, key(a).1).cmp(&(key(b).0, key(b).1)));
+     // (the reads' names are in order by now, and the owners are few)
+     let owners: BTreeSet<&str> = reads.iter().filter_map(|r| r.owner.as_deref()).collect();
+     let mut table: Vec<&str> = reads.iter().map(|r| &*r.read.name).collect();

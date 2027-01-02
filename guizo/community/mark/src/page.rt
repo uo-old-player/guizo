@@ -1,0 +1,75 @@
+//! The passes, from the source to the page.
+
+#![dialect(Rust)]
+
+use crate::block::Document;
+use crate::block::Kind;
+use crate::inline::Inlines;
+use crate::util::NONE;
+use crate::util::Seg;
+use crate::writer::Fixed;
+use crate::writer::Writer;
+
+/// Parses the text of every block that has some, and gives each block's root of inlines by the block's number.
+fn parse_inlines(doc: &Document, inlines: &mut Inlines) -> Vec<usize> {
+    let mut roots: Vec<usize> = Vec::new();
+    roots.resize(doc.blocks.len(), NONE);
+    let mut n = doc.tree.first(0);
+    // A walk visits each block once, so there are no more steps than blocks.
+    let mut left = doc.tree.len();
+    while n != NONE && left > 0 {
+        left -= 1;
+        let kind = doc.kind(n);
+        if kind == Kind::Paragraph || kind == Kind::TextBlock || kind == Kind::Heading || kind == Kind::TableCell {
+            let parent = doc.tree.parent(n);
+            let checkbox = doc.kind(parent) == Kind::ListItem && doc.tree.first(parent) == n;
+            let lines: &[Seg] = doc.lines(n);
+            let root = crate::inline::parse(inlines, doc.src, &doc.references, lines, checkbox);
+            if let Some(slot) = roots.get_mut(n) {
+                *slot = root;
+            }
+        }
+        n = doc.tree.after(0, n, false);
+    }
+    roots
+}
+
+/// The page for `src`.
+fn page(src: &[u8]) -> Vec<u8>
+    ensures { specs.Safe result }
+{
+    let mut doc = Document::new(src);
+    let mut reader = crate::reader::Reader::new(src);
+    doc.parse(&mut reader);
+    doc.finish();
+    let mut inlines = Inlines::new();
+    let roots = parse_inlines(&doc, &mut inlines);
+    crate::render::Renderer::new(&doc, &inlines, &roots).run().finish()
+}
+
+/// The source as text in a `<pre>`.
+fn shown(src: &[u8]) -> Vec<u8>
+    ensures { specs.Safe result }
+{
+    let mut out = Writer::new();
+    out.fixed(Fixed::Pre);
+    out.text(src);
+    out.fixed(Fixed::PreEnd);
+    out.finish()
+}
+
+/// Renders Markdown as HTML that can go into a page unescaped.
+pub fn render(source: &str) -> String
+    ensures { specs.Safe result }
+{
+    let src = source.as_bytes();
+    if let Ok(html) = String::from_utf8(page(src)) {
+        return html;
+    }
+    // Every cut is made at an ASCII character, so this is not reached; if it were, the source would still be
+    // shown, as text.
+    if let Ok(html) = String::from_utf8(shown(src)) {
+        return html;
+    }
+    String::new()
+}

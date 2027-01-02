@@ -1,0 +1,17 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from Rattle examples/zlib/format/proofs/Adler32.antt.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+use Rattle.checksum.crate.needs {𝓁} as needs
+from Rattle.checksum.specs use adler32
+from std.Path use ap
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub adler32-returns : needs.adler32-returns-goal
+unfolding adler32
+adler32-returns known =
+    let empty = (rw known.in-None.is at known.next.ensures.value.lower).0 in
+    ap (λ (sums : ℕ × ℕ). sums.1 * 65536 + sums.0) (rw empty at known.loop-byte.invariant.2)

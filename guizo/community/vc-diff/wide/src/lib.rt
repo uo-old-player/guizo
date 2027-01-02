@@ -1,0 +1,39 @@
+#![targets("x86_64-linux")]
+#![total]
+
+ghost {
+    from RattleAssembly.Mnemonics use
+        at, machine_code, rdi, rdx, ret, vmovdqu, vmovdqu8, vzeroupper, ymm0, zmm0
+};
+
+/// Copy one 32-byte block. Neither slice needs vector alignment.
+pub asm fn copy32(to: &mut [u8], from: &[u8])
+    requires { (length to.old ≡ 32) × (length from.now ≡ 32) }
+    ensures { to.new ≡ from.now }
+    for "x86-64-v3" {
+        machine_code [
+            vmovdqu ymm0 (at rdx 0),
+            vmovdqu (at rdi 0) ymm0,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    to.copy_from_slice(from);
+}
+
+/// Copy one 64-byte block. Neither slice needs vector alignment.
+pub asm fn copy64(to: &mut [u8], from: &[u8])
+    requires { (length to.old ≡ 64) × (length from.now ≡ 64) }
+    ensures { to.new ≡ from.now }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            vmovdqu8 zmm0 (at rdx 0),
+            vmovdqu8 (at rdi 0) zmm0,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    to.copy_from_slice(from);
+}

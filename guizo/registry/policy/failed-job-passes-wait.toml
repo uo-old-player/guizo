@@ -1,0 +1,12 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/bootstrap/BACKEND.md"
+kind = "modified"
+reason = "By Rishi Jindal, in rattlelang/rattle (https://github.com/rattlelang/rattle), commit 54041d9d8f654cbb431f530be6b6e196e6bf11a7, patch id df2344a6269fe8c27fdbc6e5656bf7693d3ae6d7 (git patch-id --stable): a failed job stops the bootstrap, whatever `wait` reports."
+
+[[divergence]]
+path = "rattle/bootstrap/check-jobs-test.sh"
+kind = "added"
+reason = "By Rishi Jindal, in rattlelang/rattle (https://github.com/rattlelang/rattle), commit 54041d9d8f654cbb431f530be6b6e196e6bf11a7, patch id df2344a6269fe8c27fdbc6e5656bf7693d3ae6d7 (git patch-id --stable): a failed job stops the bootstrap, whatever `wait` reports."

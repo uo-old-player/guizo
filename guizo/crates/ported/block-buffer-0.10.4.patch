@@ -1,0 +1,182 @@
+block-buffer 0.10.4, MIT OR Apache-2.0, https://github.com/RustCrypto/utils
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/Cargo.toml.orig
++++ b/Cargo.toml.orig
+@@ -1,15 +0,0 @@
+-[package]
+-name = "block-buffer"
+-version = "0.10.4"
+-authors = ["RustCrypto Developers"]
+-license = "MIT OR Apache-2.0"
+-description = "Buffer type for block processing of data"
+-documentation = "https://docs.rs/block-buffer"
+-repository = "https://github.com/RustCrypto/utils"
+-keywords = ["block", "buffer"]
+-categories = ["cryptography", "no-std"]
+-edition = "2018"
+-readme = "README.md"
+-
+-[dependencies]
+-generic-array = "0.14"
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -54,8 +54,7 @@
+ #[derive(Debug)]
+ pub struct BlockBuffer<BlockSize, Kind>
+ where
+-    BlockSize: ArrayLength<u8> + IsLess<U256>,
+-    Le<BlockSize, U256>: NonZero,
++    BlockSize: ArrayLength<u8>,
+     Kind: BufferKind,
+ {
+     buffer: Block<BlockSize>,
+@@ -65,13 +64,12 @@
+ 
+ impl<BlockSize, Kind> Default for BlockBuffer<BlockSize, Kind>
+ where
+-    BlockSize: ArrayLength<u8> + IsLess<U256>,
+-    Le<BlockSize, U256>: NonZero,
++    BlockSize: ArrayLength<u8>,
+     Kind: BufferKind,
+ {
+     fn default() -> Self {
+-        if BlockSize::USIZE == 0 {
+-            panic!("Block size can not be equal to zero");
++        if !(1..256).contains(&BlockSize::USIZE()) {
++            panic!("Block size has to be from 1 to 255");
+         }
+         Self {
+             buffer: Default::default(),
+@@ -83,8 +81,7 @@
+ 
+ impl<BlockSize, Kind> Clone for BlockBuffer<BlockSize, Kind>
+ where
+-    BlockSize: ArrayLength<u8> + IsLess<U256>,
+-    Le<BlockSize, U256>: NonZero,
++    BlockSize: ArrayLength<u8>,
+     Kind: BufferKind,
+ {
+     fn clone(&self) -> Self {
+@@ -98,8 +95,7 @@
+ 
+ impl<BlockSize, Kind> BlockBuffer<BlockSize, Kind>
+ where
+-    BlockSize: ArrayLength<u8> + IsLess<U256>,
+-    Le<BlockSize, U256>: NonZero,
++    BlockSize: ArrayLength<u8>,
+     Kind: BufferKind,
+ {
+     /// Create new buffer from slice.
+@@ -116,11 +112,11 @@
+     /// Returns an error if slice length is not valid for used buffer kind.
+     #[inline(always)]
+     pub fn try_new(buf: &[u8]) -> Result<Self, Error> {
+-        if BlockSize::USIZE == 0 {
+-            panic!("Block size can not be equal to zero");
++        if !(1..256).contains(&BlockSize::USIZE()) {
++            panic!("Block size has to be from 1 to 255");
+         }
+         let pos = buf.len();
+-        if !Kind::invariant(pos, BlockSize::USIZE) {
++        if !Kind::invariant(pos, BlockSize::USIZE()) {
+             return Err(Error);
+         }
+         let mut buffer = Block::<BlockSize>::default();
+@@ -194,7 +190,7 @@
+     #[inline(always)]
+     pub fn get_pos(&self) -> usize {
+         let pos = self.pos as usize;
+-        if !Kind::invariant(pos, BlockSize::USIZE) {
++        if !Kind::invariant(pos, BlockSize::USIZE()) {
+             debug_assert!(false);
+             // SAFETY: `pos` never breaks the invariant
+             unsafe {
+@@ -216,7 +212,7 @@
+     /// If `pos` is bigger or equal to block size.
+     #[inline]
+     pub fn set(&mut self, buf: Block<BlockSize>, pos: usize) {
+-        assert!(Kind::invariant(pos, BlockSize::USIZE));
++        assert!(Kind::invariant(pos, BlockSize::USIZE()));
+         self.buffer = buf;
+         self.set_pos_unchecked(pos);
+     }
+@@ -224,7 +220,7 @@
+     /// Return size of the internal buffer in bytes.
+     #[inline(always)]
+     pub fn size(&self) -> usize {
+-        BlockSize::USIZE
++        BlockSize::USIZE()
+     }
+ 
+     /// Return number of remaining bytes in the internal buffer.
+@@ -235,15 +231,14 @@
+ 
+     #[inline(always)]
+     fn set_pos_unchecked(&mut self, pos: usize) {
+-        debug_assert!(Kind::invariant(pos, BlockSize::USIZE));
++        debug_assert!(Kind::invariant(pos, BlockSize::USIZE()));
+         self.pos = pos as u8;
+     }
+ }
+ 
+ impl<BlockSize> BlockBuffer<BlockSize, Eager>
+ where
+-    BlockSize: ArrayLength<u8> + IsLess<U256>,
+-    Le<BlockSize, U256>: NonZero,
++    BlockSize: ArrayLength<u8>,
+ {
+     /// Set `data` to generated blocks.
+     #[inline]
+@@ -293,7 +288,7 @@
+         suffix: &[u8],
+         mut compress: impl FnMut(&Block<BlockSize>),
+     ) {
+-        if suffix.len() > BlockSize::USIZE {
++        if suffix.len() > BlockSize::USIZE() {
+             panic!("suffix is too long");
+         }
+         let pos = self.get_pos();
+@@ -340,8 +335,8 @@
+ /// Split message into mutable slice of parallel blocks, blocks, and leftover bytes.
+ #[inline(always)]
+ fn to_blocks_mut<N: ArrayLength<u8>>(data: &mut [u8]) -> (&mut [Block<N>], &mut [u8]) {
+-    let nb = data.len() / N::USIZE;
+-    let (left, right) = data.split_at_mut(nb * N::USIZE);
++    let nb = data.len() / N::USIZE();
++    let (left, right) = data.split_at_mut(nb * N::USIZE());
+     let p = left.as_mut_ptr() as *mut Block<N>;
+     // SAFETY: we guarantee that `blocks` does not point outside of `data`, and `p` is valid for
+     // mutation
+--- a/src/sealed.rs
++++ b/src/sealed.rs
+@@ -19,8 +19,8 @@
+ 
+     #[inline(always)]
+     fn split_blocks<N: ArrayLength<u8>>(data: &[u8]) -> (&[Block<N>], &[u8]) {
+-        let nb = data.len() / N::USIZE;
+-        let blocks_len = nb * N::USIZE;
++        let nb = data.len() / N::USIZE();
++        let blocks_len = nb * N::USIZE();
+         let tail_len = data.len() - blocks_len;
+         // SAFETY: we guarantee that created slices do not point
+         // outside of `data`
+@@ -46,13 +46,13 @@
+         if data.is_empty() {
+             return (&[], &[]);
+         }
+-        let (nb, tail_len) = if data.len() % N::USIZE == 0 {
+-            (data.len() / N::USIZE - 1, N::USIZE)
++        let (nb, tail_len) = if data.len() % N::USIZE() == 0 {
++            (data.len() / N::USIZE() - 1, N::USIZE())
+         } else {
+-            let nb = data.len() / N::USIZE;
+-            (nb, data.len() - nb * N::USIZE)
++            let nb = data.len() / N::USIZE();
++            (nb, data.len() - nb * N::USIZE())
+         };
+-        let blocks_len = nb * N::USIZE;
++        let blocks_len = nb * N::USIZE();
+         // SAFETY: we guarantee that created slices do not point
+         // outside of `data`
+         unsafe {

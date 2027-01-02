@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by the Guizo project: LEAST_BESIDE.
 
 from Prim.Native.Nat use ℕ
 pub from Rattle.simplify.types use
@@ -71,8 +72,9 @@ pub from Rattle.simplify.types use
     sink-merged-price-ROUNDS, sink-merged-search-NEAR, sink-merged-search-ROUNDS,
     sink-merged-write-MOST, sink-packs-LANES, sink-packs-NONE, sink-packs-PACKS, sink-packs-WINDOW,
     sink-packs-late-MAX_TURN, sink-packs-late-MOST, sink-packs-order-WORDS,
-    sink-packs-search-CARRIED, sink-packs-search-LINES_BESIDE, sink-packs-search-MIN_GAIN,
-    sink-packs-search-SLOW, sink-packs-sums-MOST_STEPS, sink-ranks-MAX_PERIOD, sink-ranks-MAX_ROWS,
+    sink-packs-search-CARRIED, sink-packs-search-LEAST_BESIDE, sink-packs-search-LINES_BESIDE,
+    sink-packs-search-MIN_GAIN, sink-packs-search-SLOW, sink-packs-sums-MOST_STEPS,
+    sink-ranks-MAX_PERIOD, sink-ranks-MAX_ROWS,
     sink-ranks-MAX_TIMES, sink-steps-MAX_DEPTH, sink-steps-MAX_PLACES, ssa-ROWS,
     ssa-check-NUMBER_ROW, ssa-check-PHI, ssa-check-UNWRITTEN, ssa-roles-PHIS, ssa-steady-WORDS,
     stages-carrying-MAX_RUNGS, stages-lookups-LADDER_ROUND, stages-lookups-MAX_TIDYINGS,

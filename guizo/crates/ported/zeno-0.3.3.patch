@@ -1,0 +1,23 @@
+zeno 0.3.3, Apache-2.0 OR MIT, https://github.com/dfrg/zeno
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/traversal.rs
++++ b/src/traversal.rs
+@@ -75,7 +75,7 @@
+         use Segment::*;
+         if self.is_first {
+             self.is_first = false;
+-            match self.segments.next()?.borrow() {
++            match &self.segments.next()? {
+                 End(closed) => {
+                     self.is_first = true;
+                     Some(Vertex::End(self.prev_dir, self.prev_point, *closed))
+@@ -88,7 +88,7 @@
+                 }
+             }
+         } else {
+-            match self.segments.next()?.borrow() {
++            match &self.segments.next()? {
+                 End(closed) => {
+                     self.is_first = true;
+                     Some(Vertex::End(self.prev_dir, self.prev_point, *closed))

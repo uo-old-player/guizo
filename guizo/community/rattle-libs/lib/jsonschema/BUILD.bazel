@@ -1,0 +1,19 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "rattle_jsonschema",
+    proved = False,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//lib/json:rattle_json",
+        "//lib/regex:rattle_regex",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "rattle_jsonschema_test",
+    size = "small",
+    crate = ":rattle_jsonschema",
+    proved = False,
+)

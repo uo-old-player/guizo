@@ -1,0 +1,15 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Copies the word before it gives the list away.
+namespace app
+
+priv fn consume(move words: Vec<str>) -> u64 { words.len() }
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let words: Vec<str> = []
+    words.push("a word that is long enough to live on the heap".clone())
+    let first = words[0].clone()
+    let count = consume(move words)
+    std.sys.Stdio.write_out("$count ${first}\n")?
+}

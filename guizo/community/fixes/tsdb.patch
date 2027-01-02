@@ -1,0 +1,173 @@
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: Apache-2.0
++// Modified by the Guizo project: bounded the point count taken from a chunk, fixed delta-of-delta values that did not fit their bit width, stopped a bucket start from overflowing, kept series with punctuation in their tags apart, and kept a point written out of order in the window of its chunk.
+ 
+ //! `rattle-tsdb`: Columnar Time-Series Engine with Facebook Gorilla (VLDB 2015) delta-of-delta
+ //! timestamp + IEEE-754 XOR floating-point bit-stream compression, inverted tag indexing,
+@@ -202,13 +203,13 @@
+             let dod = delta.wrapping_sub(self.prev_delta);
+             if dod == 0 {
+                 self.bw.write_bit(false);
+-            } else if (-63..=64).contains(&dod) {
++            } else if (-64..=63).contains(&dod) {
+                 self.bw.write_bits(0b10, 2);
+                 self.bw.write_signed(dod, 7);
+-            } else if (-255..=256).contains(&dod) {
++            } else if (-256..=255).contains(&dod) {
+                 self.bw.write_bits(0b110, 3);
+                 self.bw.write_signed(dod, 9);
+-            } else if (-2047..=2048).contains(&dod) {
++            } else if (-2048..=2047).contains(&dod) {
+                 self.bw.write_bits(0b1110, 4);
+                 self.bw.write_signed(dod, 12);
+             } else {
+@@ -270,7 +271,8 @@
+     }
+ 
+     let mut br = BitStreamReader::new(&raw[4..]);
+-    let mut out = Vec::with_capacity(count);
++    // A point takes at least two bits, so a short chunk cannot hold many points.
++    let mut out = Vec::with_capacity(count.min(raw.len() * 4));
+ 
+     let mut prev_ts = br.read_bits(64)? as i64;
+     let mut prev_val_bits = br.read_bits(64)?;
+@@ -382,13 +384,15 @@
+     tags: Vec<(String, String)>,
+     sealed: Vec<SealedChunk>,
+     active: GorillaChunkEncoder,
++    // The least and the greatest timestamp of `active`: points may come in any order.
++    active_span: (i64, i64),
+ }
+ 
+ #[derive(Clone, Debug)]
+ pub struct TsdbEngine {
+     chunk_capacity: u32,
+     next_id: SeriesId,
+-    series_by_key: BTreeMap<String, SeriesId>,
++    series_by_key: BTreeMap<(String, Vec<(String, String)>), SeriesId>,
+     series: BTreeMap<SeriesId, SeriesStore>,
+     by_metric: BTreeMap<String, BTreeSet<SeriesId>>,
+     by_tag: BTreeMap<(String, String), BTreeSet<SeriesId>>,
+@@ -400,18 +404,6 @@
+     }
+ }
+ 
+-fn canonical_series_key(metric: &str, sorted_tags: &[(String, String)]) -> String {
+-    let mut s = String::from(metric);
+-    for (k, v) in sorted_tags {
+-        s.push('{');
+-        s.push_str(k);
+-        s.push('=');
+-        s.push_str(v);
+-        s.push('}');
+-    }
+-    s
+-}
+-
+ impl TsdbEngine {
+     pub fn new(chunk_capacity: u32) -> TsdbEngine {
+         TsdbEngine {
+@@ -436,7 +428,8 @@
+         sorted.sort();
+         sorted.dedup_by(|a, b| a.0 == b.0);
+ 
+-        let key = canonical_series_key(metric, &sorted);
++        // The parts themselves: a text joined from them can be the same for two series.
++        let key = (String::from(metric), sorted.clone());
+         if let Some(&id) = self.series_by_key.get(&key) {
+             return id;
+         }
+@@ -461,6 +454,7 @@
+                 tags: sorted,
+                 sealed: Vec::new(),
+                 active: GorillaChunkEncoder::new(),
++                active_span: (i64::MAX, i64::MIN),
+             },
+         );
+         id
+@@ -471,9 +465,11 @@
+         let cap = self.chunk_capacity;
+         if let Some(store) = self.series.get_mut(&id) {
+             store.active.push(timestamp_ms, value);
++            let (low, high) = store.active_span;
++            store.active_span = (low.min(timestamp_ms), high.max(timestamp_ms));
+             if store.active.count() >= cap {
+-                let min_ts = store.active.first_timestamp_ms().unwrap_or(timestamp_ms);
+-                let max_ts = store.active.last_timestamp_ms().unwrap_or(timestamp_ms);
++                let (min_ts, max_ts) = store.active_span;
++                store.active_span = (i64::MAX, i64::MIN);
+                 let compressed = store.active.to_bytes();
+                 store.sealed.push(SealedChunk {
+                     min_ts,
+@@ -561,7 +557,7 @@
+ 
+         let mut buckets: BTreeMap<i64, RollupBucket> = BTreeMap::new();
+         for pt in all_points {
+-            let b_start = pt.timestamp_ms.div_euclid(bucket_ms) * bucket_ms;
++            let b_start = pt.timestamp_ms.div_euclid(bucket_ms).saturating_mul(bucket_ms);
+             match buckets.get_mut(&b_start) {
+                 Some(b) => {
+                     b.count += 1;
+@@ -688,4 +684,60 @@
+         assert_eq!(rollups[0].max, 49.0);
+         assert!((rollups[0].avg() - 44.5).abs() < 1e-9);
+     }
++
++    #[test]
++    fn a_short_chunk_with_a_huge_count_is_an_error() {
++        assert_eq!(
++            decode_gorilla_chunk(&[0xFF, 0xFF, 0xFF, 0xFF]),
++            Err(TsdbError::CorruptedBitStream)
++        );
++    }
++
++    #[test]
++    fn timestamps_at_the_edge_of_each_bit_width_survive_a_round_trip() {
++        for dod in [64i64, 256, 2048, -64, -256, -2048] {
++            let stamps = [10_000i64, 20_000, 30_000 + dod];
++            let mut enc = GorillaChunkEncoder::new();
++            for &ts in &stamps {
++                enc.push(ts, 1.0);
++            }
++            let decoded = decode_gorilla_chunk(&enc.to_bytes()).unwrap();
++            assert_eq!(decoded[2].timestamp_ms, stamps[2]);
++        }
++    }
++
++    #[test]
++    fn rollup_of_the_smallest_timestamp_does_not_overflow() {
++        let mut db = TsdbEngine::new(16);
++        db.insert("m", &[], i64::MIN, 1.0);
++        let rollups = db.query_rollup("m", &[], i64::MIN, 0, 3).unwrap();
++        assert_eq!(rollups[0].bucket_start_ms, i64::MIN);
++    }
++
++    #[test]
++    fn series_with_braces_in_a_tag_value_stay_apart() {
++        let mut db = TsdbEngine::new(16);
++        let two = db.insert("m", &[("a", "x"), ("b", "y")], 1, 10.0);
++        let one = db.insert("m", &[("a", "x}{b=y")], 2, 20.0);
++        assert!(two != one);
++        assert_eq!(db.series_count(), 2);
++        let rollups = db.query_rollup("m", &[("b", "y")], 0, 9, 10).unwrap();
++        assert_eq!(rollups[0].sum, 10.0);
++        assert_eq!(db.match_series("m", &[("a", "x}{b=y")]).len(), 1);
++    }
++
++    #[test]
++    fn a_point_out_of_order_is_still_found_after_its_chunk_is_sealed() {
++        let mut db = TsdbEngine::new(8);
++        let mut id = 0;
++        for ts in [20i64, 90, 10, 30, 40, 50, 60, 70] {
++            id = db.insert("m", &[], ts, 1.0);
++        }
++        assert_eq!(db.query_series_range(id, 90, 90).unwrap().len(), 1);
++        assert_eq!(db.query_series_range(id, 10, 10).unwrap().len(), 1);
++        for ts in [1i64, 2, 3, 4, 5, 6, 7, 8] {
++            db.insert("m", &[], ts, 1.0);
++        }
++        assert_eq!(db.query_series_range(id, 1, 90).unwrap().len(), 16);
++    }
+ }

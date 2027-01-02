@@ -1,0 +1,10 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "A constructor such as `Some::<u8>` has a new type each time that it is used as a value, so the lookup of a method passes over an `impl` that Rust takes. That is still so. insalata-fresca brought a test that asks for what Rust does, in [pull request 438](https://github.com/guizo-lang/guizo/pull/438)."
+files = [
+  "rattle/tests/dialect/constructor_lookup/BUILD.bazel",
+  "rattle/tests/dialect/constructor_lookup/expected.txt",
+  "rattle/tests/dialect/constructor_lookup/src/main.rt",
+]

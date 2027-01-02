@@ -35,13 +35,6 @@ places = [
     { file = "guizo/site/faults.toml", at = "fault" },
     { file = "guizo/registry/corrections.toml", at = "correction" },
 ]
-said = [
-    { page = "guizo/docs/STATUS.md", words = "{Words} corrections of defects of the base:" },
-    { page = "guizo/docs/STATUS.md", words = "the files of the {words} corrections with their tests" },
-    { page = "guizo/docs/SESSION_HANDOFF.md", words = "and {words} corrections of defects of the base with their tests" },
-    { page = "guizo/docs/SESSION_HANDOFF.md", words = "{Words} corrections of defects of the base are in" },
-    { page = "guizo/docs/ROADMAP.md", words = "{Words} corrections of defects of the base are in" },
-]
 
 [[figure]]
 id = "listed_corrections"
@@ -68,7 +61,6 @@ name = "corrections that were written here"
 file = "guizo/registry/corrections.toml"
 at = "correction"
 where = { from = [[]] }
-said = [{ page = "guizo/docs/STATUS.md", words = "{Words} were written here" }]
 
 [[figure]]
 id = "unsound"
@@ -77,7 +69,6 @@ places = [
     { file = "guizo/site/faults.toml", at = "fault", where = { unsound = [true] } },
     { file = "guizo/registry/corrections.toml", at = "correction", where = { unsound = [true] } },
 ]
-said = [{ page = "guizo/docs/STATUS.md", words = "By upstream's record, {words} of them let a false statement pass" }]
 
 [[figure]]
 id = "open_ways"
@@ -86,30 +77,6 @@ counts = "open ways"
 said = [{ page = "guizo/docs/KNOWN_LIMITATIONS.md", words = "{Words} ways to a false statement that upstream's record lists are open here" }]
 
 # What differs from upstream
-
-[[figure]]
-name = "files of upstream that differ"
-file = "guizo/registry/policy.toml"
-at = "divergence"
-where = { kind = ["added", "modified"] }
-each = "paths"
-said = [{ page = "guizo/docs/STATUS.md", words = "{n} files: " }]
-
-[[figure]]
-name = "files of upstream that are changed"
-file = "guizo/registry/policy.toml"
-at = "divergence"
-where = { kind = ["modified"] }
-each = "paths"
-said = [{ page = "guizo/docs/STATUS.md", words = " files: {n} changed, which are `AGENTS.md`" }]
-
-[[figure]]
-name = "files of upstream that have another name"
-file = "guizo/registry/policy.toml"
-at = "divergence"
-where = { kind = ["deleted"] }
-each = "paths"
-said = [{ page = "guizo/docs/STATUS.md", words = "and {words} files that have another name" }]
 
 [[figure]]
 name = "projects of the registry"
@@ -126,10 +93,10 @@ newest = "original-tests"
 compiler = "parts.facts.compiler_sha256"
 at = "totals.tests.PASSED"
 said = [
-    { page = "guizo/docs/SECURITY_PROPERTIES.md", words = "of {n} tests none failed" },
-    { page = "guizo/docs/GUARANTEES.md", words = "The {n} tests that the tree has for it passed" },
-    { page = "guizo/docs/KNOWN_LIMITATIONS.md", words = "passed all {n} tests that the tree has for it" },
-    { page = "guizo/docs/SESSION_HANDOFF.md", words = "passed all {n} tests that the tree has for it" },
+    { page = "guizo/docs/SECURITY_PROPERTIES.md", words = "and {n} tests passed. One failed" },
+    { page = "guizo/docs/GUARANTEES.md", words = "Of the tests that the tree has for it, {n} passed and one failed" },
+    { page = "guizo/docs/KNOWN_LIMITATIONS.md", words = "passed {n} of the tests that the tree has for it, and one failed" },
+    { page = "guizo/docs/SESSION_HANDOFF.md", words = "passed {n} of the tests that the tree has for it, and one failed" },
 ]
 
 [[figure]]
@@ -137,6 +104,14 @@ name = "ways in which those tests ended"
 newest = "original-tests"
 compiler = "parts.facts.compiler_sha256"
 at = "totals.tests"
+must = 2
+
+# The one test shows a known difference from Rust: guizo/docs/TESTING.md names it.
+[[figure]]
+name = "tests of upstream that failed"
+newest = "original-tests"
+compiler = "parts.facts.compiler_sha256"
+at = "totals.tests.FAILED"
 must = 1
 
 [[figure]]
@@ -298,12 +273,14 @@ newest = "programs"
 at = "mistakes.file"
 adds = '^guizo/programs/(?:print_matching_lines|coilregex)/'
 
-# The rest
-
 [[figure]]
-name = "day of the last run that has a record"
-counts = "last day"
-said = [{ page = "guizo/docs/STATUS.md", words = "Last update: {day}." }]
+id = "versions_mistakes"
+name = "mistakes in the library for version numbers that were refused"
+newest = "programs"
+at = "mistakes.file"
+adds = '^guizo/programs/versions/'
+
+# The rest
 
 [[figure]]
 name = "workflows"

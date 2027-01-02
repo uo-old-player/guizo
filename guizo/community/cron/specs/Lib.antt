@@ -1,0 +1,38 @@
+-- When a cron schedule fires.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.cron.types use Schedule
+
+-- Whether bit `i` of `mask` is set: whether value `i` is in a field.
+abbrev pub has : ℕ → ℕ → Bool
+has mask i = eqb (mask / 2 ^ i % 2) 1
+
+-- Whether `i` is one of `a`, `a + step`, `a + 2 * step`, ... up to `b`: what the term `a-b/step` means.
+abbrev pub in_steps : (a b step i : ℕ) → Bool
+in_steps a b step i = leb a i && leb i b && eqb ((i - a) % step) 0
+
+-- Whether a time is a real one: minute 0-59, hour 0-23, day 1-31, month 1-12, weekday 0-6 (Sunday is 0).
+abbrev pub valid : (minute hour day month weekday : ℕ) → Bool
+valid minute hour day month weekday =
+    ltb minute 60 && ltb hour 24 && leb 1 day && leb day 31 && leb 1 month && leb month 12 && ltb weekday 7
+
+-- cron's rule for the two day fields: if either of them starts with `*`, a day has to be in both;
+-- otherwise it has to be in at least one of them.
+abbrev pub day_rule : (day_star weekday_star in_days in_weekdays : Bool) → Bool
+day_rule day_star weekday_star in_days in_weekdays =
+    cond (day_star || weekday_star) (in_days && in_weekdays) (in_days || in_weekdays)
+
+-- Whether a schedule fires at a time.
+abbrev pub matches : Schedule → (minute hour day month weekday : ℕ) → Bool
+matches s minute hour day month weekday =
+    valid minute hour day month weekday
+    && has s.minutes minute && has s.hours hour && has s.months month
+    && day_rule s.day_star s.weekday_star (has s.days day) (has s.weekdays weekday)
+
+-- The same at minute `t` of a day, counted from midnight.
+abbrev pub fires_at : Schedule → (day month weekday t : ℕ) → Bool
+fires_at s day month weekday t = matches s (t % 60) (t / 60) day month weekday

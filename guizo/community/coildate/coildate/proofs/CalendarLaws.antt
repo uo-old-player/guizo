@@ -1,0 +1,329 @@
+-- Days are counted right: the day after has the next number, and no two days have the same one.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.coildate.specs.Calendar use
+    IsDate, is_leap, month_length, months, next, number, two, write, years
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, nat_cmp
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb
+from native.Nat use le_of_eq
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Years
+
+leap-step : (y : ℕ)
+    → cond (is_leap y) 366 365 + (y + 100) / 100 + (y + 3) / 4 + (y + 399) / 400
+      ≡ 365 + (y + 99) / 100 + (y + 4) / 4 + (y + 400) / 400
+leap-step y = go (eqb (y % 400) 0) refl (eqb (y % 100) 0) refl (eqb (y % 4) 0) refl
+  where
+    go : (a : Bool)
+        → eqb (y % 400) 0 ≡ a
+        → (b : Bool) → eqb (y % 100) 0 ≡ b
+        → (c : Bool) → eqb (y % 4) 0 ≡ c
+        → cond (cond a true (cond b false c)) 366 365
+            + (y + 100) / 100
+            + (y + 3) / 4
+            + (y + 399) / 400
+          ≡ 365 + (y + 99) / 100 + (y + 4) / 4 + (y + 400) / 400
+    go true a b _ c _ = omega only ((eqb-eq-true_iff (y % 400) 0).0 a)
+    go false a true b c _ =
+        omega only ((eqb-eq-false_iff (y % 400) 0).0 a, (eqb-eq-true_iff (y % 100) 0).0 b)
+    go false a false b true c =
+        omega only ((eqb-eq-false_iff (y % 100) 0).0 b, (eqb-eq-true_iff (y % 4) 0).0 c)
+    go false a false b false c = omega only ((eqb-eq-false_iff (y % 4) 0).0 c)
+
+-- The sum over all years in one go, as the code has it.
+pub years-closed : (y : ℕ) → years y + (y + 99) / 100 ≡ y * 365 + (y + 3) / 4 + (y + 399) / 400
+years-closed zero = refl
+years-closed (suc y) = omega only (years-closed y, leap-step y)
+
+years-after : (y : ℕ) → years (y + 1) ≡ years y + cond (is_leap y) 366 365
+years-after y = let same : y + 1 ≡ suc y = omega in ap years same
+
+pub years-more : (a b : ℕ) → a ≤ b → years a ≤ years b
+years-more a b less = omega only (years-closed a, years-closed b, less)
+
+pub years-few : (y : ℕ) → y ≤ 10000 → years y ≤ 3652425
+years-few y small = omega only (years-closed y, small)
+
+-- What the code guesses for the year of a day is right or one too high.
+pub guess : (n : ℕ)
+    → n < 3652425
+    → let year = (n + 1) * 400 / 146097 in
+      (year ≤ 10000)
+      × (n < years (suc year))
+      × (n < years year → (1 ≤ year) × (years (year - 1) ≤ n) × (year - 1 < 10000))
+      × (years year ≤ n → year < 10000)
+guess n small =
+    let year = (n + 1) * 400 / 146097 in
+    (omega only small, omega only (years-closed (suc year)),
+      λ high. (omega only (high, years-closed year),
+        omega only (years-closed year, years-closed (year - 1), high),
+        omega only (small, high, years-closed year)),
+      λ low. omega only (small, low, years-closed year))
+
+-- ---- Months
+
+pub length-some : (y m : ℕ) → 28 ≤ month_length y m
+length-some y m = grind
+
+pub length-few : (y m : ℕ) → month_length y m ≤ 31
+length-few y m = grind
+
+pub months-few : (y count : ℕ) → months y count ≤ count * 31
+months-few y zero = omega
+months-few y (suc count) = omega only (months-few y count, length-few y (suc count))
+
+pub months-more : (y a b : ℕ) → a ≤ b → months y a ≤ months y b
+months-more y a zero less = grind
+months-more y a (suc b) less = go (months-more y a b) (ltb a (suc b)) refl
+  where
+    go :
+        (a ≤ b → months y a ≤ months y b)
+        → (is : Bool) → ltb a (suc b) ≡ is
+        → months y a ≤ months y (suc b)
+    go before true is = omega only (before (grind only is))
+    go before false is =
+        let same : a ≡ suc b = grind only (is, less) in le_of_eq (ap (months y) same)
+
+pub months-all : (y : ℕ) → months y 12 ≡ cond (is_leap y) 366 365
+months-all y = go (is_leap y) refl
+  where
+    go : (leap : Bool) → is_leap y ≡ leap → months y 12 ≡ cond leap 366 365
+    go true is = grind
+    go false is = grind
+
+pub months-last : (y m : ℕ) → 1 ≤ m → months y m ≡ months y (m - 1) + month_length y m
+months-last y zero some = absurd (omega only some)
+months-last y (suc m) some = ap (λ n. months y n + month_length y (suc m)) omega
+
+-- ---- Numbers
+
+-- A day is before the end of its month, and that isn't after the end of its year.
+pub in-month : (y m d : ℕ) → IsDate y m d → number y m d < years y + months y m
+in-month y m d is = omega only (months-last y m is.1, is.3, is.4)
+
+pub in-year : (y m d : ℕ) → IsDate y m d → number y m d < years (suc y)
+in-year y m d is = omega only (in-month y m d is, months-more y m 12 is.2, months-all y)
+
+-- A later month or year has higher numbers.
+pub later-year : (y m d z n e : ℕ) → IsDate y m d → y < z → number y m d < number z n e
+later-year y m d z n e is less = omega only (in-year y m d is, years-more (suc y) z less)
+
+pub later-month : (y m d n e : ℕ) → IsDate y m d → m < n → number y m d < number y n e
+later-month y m d n e is less =
+    omega only (in-month y m d is, months-more y m (n - 1) (omega only less))
+
+-- The day after has the next number, so `number` does count days. And the first day has the number 0.
+pub number-next : (y m d : ℕ)
+    → IsDate y m d
+    → let after = next y m d in number after.0 after.1 after.2 ≡ suc (number y m d)
+number-next y m d is = go (ltb d (month_length y m)) refl (ltb m 12) refl
+  where
+    go : (more : Bool)
+        → ltb d (month_length y m) ≡ more
+        → (later : Bool) → ltb m 12 ≡ later
+        → let after =
+            cond {A = ℕ × ℕ × ℕ} more
+              (y, m, d + 1)
+              (cond {A = ℕ × ℕ × ℕ} later (y, m + 1, 1) (y + 1, 1, 1)) in
+          number after.0 after.1 after.2 ≡ suc (number y m d)
+    go true _ _ _ = omega only is.3
+    go false last true _ =
+        let end : d ≡ month_length y m = grind only (last, is.4) in
+        let same : m + 1 - 1 ≡ m = omega in
+        omega only (end, is.3, months-last y m is.1, ap (months y) same)
+    go false last false over =
+        let end : d ≡ month_length y m = grind only (last, is.4) in
+        let december : m ≡ 12 = grind only (over, is.2) in
+        let turn : number (y + 1) 1 1 ≡ suc (number y m d) =
+          omega only (end, is.3, months-last y m is.1, ap (months y) december, months-all y,
+            years-after y) in
+        turn
+
+pub number-first : number 0 1 1 ≡ 0
+number-first = refl
+
+-- Two dates with the same number are the same.
+pub number-unique : (y m d z n e : ℕ)
+    → IsDate y m d
+    → IsDate z n e
+    → number y m d ≡ number z n e
+    → (y ≡ z) × (m ≡ n) × (d ≡ e)
+number-unique y m d z n e is is-too same =
+    let year : y ≡ z =
+      omega only
+        (later-year-not y m d z n e is same, later-year-not z n e y m d is-too (sym same)) in
+    let moved : number y m d ≡ number y n e = same ∙ ap (λ it. number it n e) (sym year) in
+    let is-there : IsDate y n e = subst (λ it. IsDate it n e) (sym year) is-too in
+    let month : m ≡ n =
+      omega only
+        (later-month-not y m d n e is moved, later-month-not y n e m d is-there (sym moved)) in
+    (year, month, omega only (moved, ap (λ it. months y (it - 1)) month, is.3, is-there.3))
+  where
+    not-less : {a b : ℕ} → (a < b → ⊥) → b ≤ a
+    not-less never = omega only never
+
+    absurd-lt : {a b : ℕ} → a < b → a ≡ b → ⊥
+    absurd-lt less same = omega only (less, same)
+
+    later-year-not : (y m d z n e : ℕ) → IsDate y m d → number y m d ≡ number z n e → z ≤ y
+    later-year-not y m d z n e is same =
+        not-less λ less. absurd-lt (later-year y m d z n e is less) same
+
+    later-month-not : (y m d n e : ℕ) → IsDate y m d → number y m d ≡ number y n e → n ≤ m
+    later-month-not y m d n e is same =
+        not-less λ less. absurd-lt (later-month y m d n e is less) same
+
+-- ---- The order of dates is that of their numbers
+
+is-less : (a b : ℕ) → a < b → Less ≡ nat_cmp a b
+is-less a b less = grind only less
+
+is-greater : (a b : ℕ) → b < a → Greater ≡ nat_cmp a b
+is-greater a b greater = grind only greater
+
+is-equal : (a b : ℕ) → a ≡ b → Equal ≡ nat_cmp a b
+is-equal a b same = grind only same
+
+was-less : (a b : ℕ) → nat_cmp a b ≡ Less → a < b
+was-less a b is = grind only is
+
+was-greater : (a b : ℕ) → nat_cmp a b ≡ Greater → b < a
+was-greater a b is = grind only is
+
+was-equal : (a b : ℕ) → nat_cmp a b ≡ Equal → a ≡ b
+was-equal a b is = grind only is
+
+days-in-order : (y m d e : ℕ)
+    → IsDate y m d
+    → IsDate y m e
+    → nat_cmp d e ≡ nat_cmp (number y m d) (number y m e)
+days-in-order y m d e is is-too =
+    by_ordering (nat_cmp d e)
+      (λ it. it ∙ is-less (number y m d) (number y m e) (omega only (was-less d e it, is.3)))
+      (λ it. it ∙ is-equal (number y m d) (number y m e) (ap (number y m) (was-equal d e it)))
+      λ it.
+        it ∙ is-greater (number y m d) (number y m e) (omega only (was-greater d e it, is-too.3))
+
+months-in-order : (y m d n e : ℕ)
+    → IsDate y m d
+    → IsDate y n e
+    → and_then (nat_cmp m n) (nat_cmp d e) ≡ nat_cmp (number y m d) (number y n e)
+months-in-order y m d n e is is-too =
+    by_ordering (nat_cmp m n)
+      (λ it.
+        first it
+        ∙ is-less (number y m d) (number y n e) (later-month y m d n e is (was-less m n it)))
+      (λ it.
+        let same = was-equal m n it in
+        first it
+        ∙ days-in-order y m d e is (subst (λ it. IsDate y it e) (sym same) is-too)
+        ∙ ap (λ it. nat_cmp (number y m d) (number y it e)) same)
+      λ it.
+        first it
+        ∙ is-greater (number y m d) (number y n e)
+            (later-month y n e m d is-too (was-greater m n it))
+  where
+    first : {it : Ordering}
+        → nat_cmp m n ≡ it
+        → and_then (nat_cmp m n) (nat_cmp d e) ≡ and_then it (nat_cmp d e)
+    first is = ap (λ it. and_then it (nat_cmp d e)) is
+
+pub in-order : (y m d z n e : ℕ)
+    → IsDate y m d
+    → IsDate z n e
+    → and_then (nat_cmp y z) (and_then (nat_cmp m n) (nat_cmp d e))
+      ≡ nat_cmp (number y m d) (number z n e)
+in-order y m d z n e is is-too =
+    by_ordering (nat_cmp y z)
+      (λ it.
+        first it
+        ∙ is-less (number y m d) (number z n e) (later-year y m d z n e is (was-less y z it)))
+      (λ it.
+        let same = was-equal y z it in
+        first it
+        ∙ months-in-order y m d n e is (subst (λ it. IsDate it n e) (sym same) is-too)
+        ∙ ap (λ it. nat_cmp (number y m d) (number it n e)) same)
+      λ it.
+        first it
+        ∙ is-greater (number y m d) (number z n e)
+            (later-year z n e y m d is-too (was-greater y z it))
+  where
+    first : {it : Ordering}
+        → nat_cmp y z ≡ it
+        → and_then (nat_cmp y z) (and_then (nat_cmp m n) (nat_cmp d e))
+          ≡ and_then it (and_then (nat_cmp m n) (nat_cmp d e))
+    first is = ap (λ it. and_then it (and_then (nat_cmp m n) (nat_cmp d e))) is
+
+-- ---- From a number to its date
+
+-- The year `y` has the day with the number `n`.
+abbrev pub Has : (n y : ℕ) → Type 0
+Has n y = (years y ≤ n) × (n < years (suc y)) × (y < 10000)
+
+pub has-lower : (n high y : ℕ)
+    → n < 3652425
+    → high ≡ (n + 1) * 400 / 146097
+    → n < years high
+    → y ≡ high - 1
+    → Has n y
+has-lower n high y small is above lower =
+    let found = (guess n small).2 (subst (λ it. n < years it) is above) in
+    let same : y ≡ (n + 1) * 400 / 146097 - 1 = omega only (lower, is) in
+    let next-is : suc y ≡ high = omega only (same, is, found.0) in
+    (subst (λ it. years it ≤ n) (sym same) found.1, subst (λ it. n < years it) (sym next-is) above,
+      omega only (same, found.2))
+
+pub has-same : (n high y : ℕ)
+    → n < 3652425
+    → high ≡ (n + 1) * 400 / 146097
+    → years high ≤ n
+    → y ≡ high
+    → Has n y
+has-same n high y small is below same-high =
+    let same : y ≡ (n + 1) * 400 / 146097 = same-high ∙ is in
+    let found = guess n small in
+    (subst (λ it. years it ≤ n) (sym same-high) below,
+      subst (λ it. n < years (suc it)) (sym same) found.1,
+      omega only (same, found.3 (subst (λ it. years it ≤ n) is below)))
+
+-- Where the search for the month ends is the date.
+pub landed : (n y m left start : ℕ)
+    → Has n y
+    → start ≡ n - years y
+    → 1 ≤ m
+    → m ≤ 12
+    → months y (m - 1) + left ≡ start
+    → (m < 12 → left < month_length y m)
+    → (left < month_length y m) × (number y m (left + 1) ≡ n)
+landed n y m left start has is some few before fits =
+    let inside : left < month_length y m = go (ltb m 12) refl in
+    (inside, omega only (has.0, is, before))
+  where
+    go : (early : Bool) → ltb m 12 ≡ early → left < month_length y m
+    go true less = fits (grind only less)
+    go false over =
+        let december : m ≡ 12 = grind only (over, few) in
+        omega only (has.0, has.1, is, before, months-last y m some, ap (months y) december,
+          months-all y, years-after y)
+
+-- ---- Text
+
+two-unique :
+    (a b : ℕ) (rest more : List ℕ) → two a ++ rest ≡ two b ++ more → (a ≡ b) × (rest ≡ more)
+two-unique a b rest more same =
+    let tens : a / 10 + 48 ≡ b / 10 + 48 = grind only same in
+    let ones : a % 10 + 48 ≡ b % 10 + 48 = grind only same in
+    (omega only (tens, ones), grind only same)
+
+-- Two dates with the same text are the same.
+pub write-unique : (y m d z n e : ℕ) → write y m d ≡ write z n e → (y ≡ z) × (m ≡ n) × (d ≡ e)
+write-unique y m d z n e same =
+    let century = two-unique (y / 100) (z / 100) _ _ same in
+    let rest = two-unique (y % 100) (z % 100) _ _ century.1 in
+    let month = two-unique m n ([ 45 ] ++ two d) ([ 45 ] ++ two e) (grind only rest.1) in
+    let day = two-unique d e [] [] (grind only month.1) in
+    (omega only (century.0, rest.0), month.0, day.0)

@@ -1,0 +1,11 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "antt/lib/README.md",
+  "antt/lib/native/src/List.antt",
+  "skills/rattle/references/lemmas.md",
+]
+kind = "modified"
+reason = "By 0xgny, in a fork of Rattle, commit ffa8c681d73c4d251339a9aef53475903be20f32 of this history: the sum, the count and the greatest member of a native list, with their laws."

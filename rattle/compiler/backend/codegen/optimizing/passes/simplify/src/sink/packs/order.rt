@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: the slow lines of packs come first.
 
 //! An order of the window's lines in which each pack stands together.
 
 ghost { from Rattle.simplify.specs.Kept use Good };
 
 use crate::sink::packs::check::are_apart;
+use crate::sink::packs::search::is_slow;
 use crate::sink::packs::{LANES, NONE, PACKS, WINDOW};
 use mid::{Func, Inst};
 use mid_func::regs::Regs;
@@ -135,6 +137,19 @@ impl crate::sink::packs::Tables {
         first
     }
 
+    /// The first slow line of a pack that has no place yet, or else the first line from `from` on.
+    /// Slow lines come before all that they don't wait for, since the lines that wait for one would
+    /// fill the machine's queue and keep the next from starting beside it.
+    fn first_wanted(&self, f: &Func, from: usize) -> usize {
+        for at in from..self.len {
+            let is_packed = self.pack_of[at % WINDOW] != NONE;
+            if is_packed && !has(&self.order.done, at) && is_slow(self.line(f, at)) {
+                return at;
+            }
+        }
+        from
+    }
+
     /// Returns whether there is such an order.
     pub fn arrange(&mut self, f: &Func) -> bool
         requires { Good f.now }
@@ -156,7 +171,7 @@ impl crate::sink::packs::Tables {
         let mut from = 0;
         for counter in 0..self.len {
             from = self.order.first_left(from, self.len);
-            if from < self.len && !self.place_next(from) {
+            if from < self.len && !self.place_next(self.first_wanted(f, from)) {
                 return false;
             }
         }

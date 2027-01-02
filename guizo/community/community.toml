@@ -1,0 +1,551 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+# The libraries of other people that this folder has. take.py takes the files, and guizo/ci/projects.py tests them.
+#
+# folder: here. repository, commit: where the files are from. take: the folders of the origin, or "." for all of it.
+# leave: what stays there. by: who holds the copyright, as the licence or the notice says, or else the account.
+# proved: what the authors say that they prove. checked = true if Guizo proved it again.
+
+[[origin]]
+folder = "rattle-libs"
+repository = "https://github.com/johnpyp/rattle-libs"
+commit = "e5e4f1ad5a638eefd3b581063ae24d91573d05be"
+licence = "Apache-2.0 OR MIT"
+by = "johnpyp"
+what = "A family of libraries that share one way to read and write records. Formats: JSON, YAML, TOML, CBOR, Protocol Buffers, FlatBuffers and JSON Schema. Text: regular expressions, Markdown, Unicode, character sets and diffs. Pictures: JPEG, PNG, GIF, WebP, TIFF and BMP. And dates with time zones, Zstandard, gRPC, terminal apps, command lines, Mermaid and LaTeX."
+proved = "Small parts, such as which field of a record comes next, and the core of Base64. The rest is tested, and not proved."
+take = ["lib/bigint", "lib/bitflags", "lib/cbor", "lib/cli", "lib/collation", "lib/compact_str", "lib/compression", "lib/datetime", "lib/diff", "lib/digest", "lib/dotenv", "lib/emoji", "lib/encoding", "lib/eventfd", "lib/flatbuffers", "lib/glob", "lib/grapheme", "lib/grpc", "lib/hpack", "lib/http2", "lib/ignore", "lib/json", "lib/jsonschema", "lib/kasuari", "lib/latex", "lib/markdown", "lib/media", "lib/mermaid", "lib/normalization", "lib/printer", "lib/protobuf", "lib/regex", "lib/search", "lib/serde", "lib/sql", "lib/terminal_text", "lib/text", "lib/toml", "lib/tui", "lib/width", "lib/yaml", "tools/parity"]
+leave = ["lib/latex/image", "lib/cli/examples", "lib/http2/tls", "lib/json/bench", "lib/json/examples", "lib/search/io", "lib/tui/crossterm", "lib/tui/examples"]
+lacks = { "lib/cryptography" = "It is built on assembly for x86-64 that nobody read for this folder, and the tests here compile no foreign code. So `rattle_digest` and `fingerprint` of `lib/digest` do not build. Its xxHash and its older digests do. For SHA-2 and the like, see `guizo/stack/crypto`, which is experimental too." }
+
+[[origin]]
+folder = "coilback"
+repository = "https://github.com/iluebbe/coilback"
+commit = "2199f4301d0bdd03852c429e89eadbca0f92cab1"
+licence = "Apache-2.0"
+by = "the coilback authors"
+what = "Base64, URL-safe Base64 and hex, with strict decoding."
+proved = "Decoding what was encoded gives the original bytes, and Base64 decode accepts only what encode writes."
+take = ["."]
+
+[[origin]]
+folder = "coilbig"
+repository = "https://github.com/iluebbe/coilbig"
+commit = "c2ae22abfa47b87f1933ec2916aee8d4fe0e962a"
+licence = "Apache-2.0"
+by = "the coilbig authors"
+what = "Arbitrary precision unsigned and signed integers."
+proved = "Addition, subtraction, multiplication, division, powers, gcd, modular inverse, square root and radix conversion match their specification."
+take = ["."]
+
+[[origin]]
+folder = "coilcsv"
+repository = "https://github.com/iluebbe/coilcsv"
+commit = "7cdfec506d331dd6ba57ccecc699df730540445b"
+licence = "Apache-2.0"
+by = "the coilcsv authors"
+what = "Reads and writes CSV with a chosen separator."
+proved = "Reading accepts exactly the CSV of the grammar, and what is written reads back, for a valid separator."
+take = ["."]
+
+[[origin]]
+folder = "coildate"
+repository = "https://github.com/iluebbe/coildate"
+commit = "8b7fda01b8ae2db22d994af95a8b46a501a85995"
+licence = "Apache-2.0"
+by = "the coildate authors"
+what = "Gregorian calendar dates: day numbers, weekdays, YYYY-MM-DD."
+proved = "The code matches a calendar specification that counts days, and reading and writing agree."
+take = ["."]
+
+[[origin]]
+folder = "coildiff"
+repository = "https://github.com/iluebbe/coildiff"
+commit = "1a052f1c72b817a86cb57b978f34cf6adeb25760"
+licence = "Apache-2.0"
+by = "the coildiff authors"
+what = "Shortest edit script between two slices (Myers)."
+proved = "The script turns old into new and no script has fewer changes."
+take = ["."]
+
+[[origin]]
+folder = "coilmend"
+repository = "https://github.com/iluebbe/coilmend"
+commit = "359ba97071dc0195124dbdb5684c42af012b323c"
+licence = "Apache-2.0"
+by = "the coilmend authors"
+what = "Reed-Solomon over GF(256): parity, filling gaps and mending errors."
+proved = "Parity gives a codeword, codewords differ in more than count places, and fill and mend are sound and complete for words up to 255 bytes."
+take = ["."]
+
+[[origin]]
+folder = "coilproto"
+repository = "https://github.com/iluebbe/coilproto"
+commit = "d060e380b7cb191b413326cb5909b7e6d1b017b1"
+licence = "Apache-2.0"
+by = "the coilproto authors"
+what = "Protocol Buffers wire format."
+proved = "Bytes have at most one reading and written varints use the fewest bytes."
+take = ["."]
+
+[[origin]]
+folder = "coilregex"
+repository = "https://github.com/iluebbe/coilregex"
+commit = "5699f986b129d503f6bdb610dc2fe2850ac99053"
+licence = "Apache-2.0"
+by = "the coilregex authors"
+what = "Byte regular expressions without backtracking, leftmost-longest."
+proved = "Every pattern of the grammar is read and no other, and find returns the first and longest match."
+take = ["."]
+
+[[origin]]
+folder = "coilroute"
+repository = "https://github.com/iluebbe/coilroute"
+commit = "d724289617b88602583b2311d438628b1287f826"
+licence = "Apache-2.0"
+by = "the coilroute authors"
+what = "Shortest routes in a graph with non-negative costs (Dijkstra)."
+proved = "The route found is a route of the graph and the search keeps its invariant of least cost."
+take = ["."]
+
+[[origin]]
+folder = "coilson"
+repository = "https://github.com/iluebbe/coilson"
+commit = "21ad7073eb4210c91eb3564391a5488dfbb6db36"
+licence = "Apache-2.0"
+by = "the coilson authors"
+what = "Strict JSON reader and writer with a depth limit of 128."
+proved = "read(write x) gives x for valid numbers and nesting up to 128."
+take = ["."]
+
+[[origin]]
+folder = "coiltile"
+repository = "https://github.com/iluebbe/coiltile"
+commit = "ef6040b017b47c091b2403bd5c2125fb5dbed046"
+licence = "Apache-2.0"
+by = "the coiltile authors"
+what = "Writes QR codes."
+proved = "A reader recovers the text from the codewords and from the picture, the code matches the specification and the chosen mask has the least penalty."
+take = ["."]
+
+[[origin]]
+folder = "lz4"
+repository = "https://github.com/safdafang/rattle-lz4"
+commit = "a1ae4d6bf7ed982849d0b1cdf9467bd8c9e59427"
+licence = "Apache-2.0"
+by = "safdafang"
+what = "LZ4 block and frame compression with xxHash32."
+proved = "Every slice index and cast is proved in bounds and compressed size bounds do not overflow."
+take = ["."]
+
+[[origin]]
+folder = "dns"
+repository = "https://github.com/safdafang/rattle-dns"
+commit = "a9a72e0f64651854e1a7357e10a11a995025f038"
+licence = "Apache-2.0"
+by = "safdafang"
+what = "DNS wire format: names, questions and records."
+proved = "Compression pointers cannot loop, names respect RFC 1035 bounds and record data stays inside the packet."
+take = ["."]
+
+[[origin]]
+folder = "msgpack"
+repository = "https://github.com/telotonet/rattle-msgpack"
+commit = "36bc76179b31904cb3291e029721dc4535fee2d5"
+licence = "Apache-2.0"
+by = "telotonet"
+what = "MessagePack tokens without floats or extensions."
+proved = "The encoder computes exactly its specification; round trip of arbitrary bytes is explicitly not claimed."
+take = ["."]
+
+[[origin]]
+folder = "cron"
+repository = "https://github.com/telotonet/rattle-cron"
+commit = "bcb612736e318b6aa3d0695442d59fb3705bf5e4"
+licence = "Apache-2.0"
+by = "telotonet"
+what = "Parses and matches five-field cron expressions."
+proved = "Matching equals the specification and next_in_day returns the first matching minute of the day."
+take = ["."]
+
+[[origin]]
+folder = "random"
+repository = "https://github.com/martinshane/rattle-random"
+commit = "c3115a9246feb9cd5702dda667530abee50fe985"
+licence = "0BSD"
+by = "Shane Martin"
+what = "Unbiased range draws and shuffle from random words you supply."
+proved = "A draw is below the bound and equals the first accepted word."
+take = ["."]
+
+[[origin]]
+folder = "raisedot"
+repository = "https://github.com/BackendCat/raisedot"
+commit = "3432b3b74afec99e7b7a3dda7215956799e62b77"
+licence = "MIT"
+by = "BackendCat"
+what = "Braille dot drawing in the terminal."
+proved = "Shapes light the right dots and updates show the right frame if it fits."
+take = ["."]
+
+[[origin]]
+folder = "unsatcert"
+repository = "https://github.com/BackendCat/unsatcert"
+commit = "8556d366aecc25d265293caa61d1c29296428a31"
+licence = "MIT"
+by = "BackendCat"
+what = "Checks certificates that a CNF formula is unsatisfiable."
+proved = "Ok from verify means no assignment satisfies the formula in the given DIMACS bytes."
+take = ["."]
+
+[[origin]]
+folder = "cocircle"
+repository = "https://github.com/BackendCat/cocircle"
+commit = "2a398304d1c0a6739041922c1e95a326c7ac2bc2"
+licence = "MIT"
+by = "BackendCat"
+what = "Exact geometric in-circle test."
+proved = "The sign of in_circle is exact."
+take = ["."]
+
+[[origin]]
+folder = "rattlesat"
+repository = "https://github.com/mmsbrggr/rattlesat"
+commit = "7de1f4b45d964c310cb6c13786dcdaaba3195ca6"
+licence = "MIT"
+by = "Marcel Moosbrugger"
+what = "A SAT solver."
+proved = "The printed answer is correct, down to the executable, assuming the machine model."
+take = ["."]
+
+[[origin]]
+folder = "vc-diff"
+repository = "https://github.com/Muhammad-B-Sayed/rattle-vc-diff"
+commit = "0a92df1c254386c96a9f59f24ca152508981f527"
+licence = "Apache-2.0"
+by = "Rattle VCDIFF contributors"
+what = "VCDIFF (RFC 3284) delta decoder."
+proved = "The three x86-64 decoder cores match the reference."
+take = ["."]
+
+[[origin]]
+folder = "fin"
+repository = "https://github.com/apenugon/rattle-fin"
+commit = "89314aea9925cab0fe1e0a95a630f1c0d7139344"
+licence = "Apache-2.0"
+by = "apenugon"
+what = "Money, allocation, ledger, lots and settlement primitives."
+proved = "Operations are total, with no axioms and no unproved modules."
+take = ["."]
+
+[[origin]]
+folder = "centproof"
+repository = "https://github.com/MdRaf1/centproof"
+commit = "0fdfd98f38f517be661821662e0038458fe7e58a"
+licence = "Apache-2.0"
+by = "the centproof authors"
+what = "Three proved functions on money in cents."
+proved = "The three functions are total and match the money specification."
+take = ["."]
+
+[[origin]]
+folder = "strict-der"
+repository = "https://github.com/borovikovd/rattle-strict-der"
+commit = "cb76077ffc0a92b5efdfa2eaddbdd229b6e79f1d"
+licence = "MIT"
+by = "strict_der contributors"
+what = "Strict canonical DER parser and encoder."
+proved = "Only canonical lengths, booleans, bit strings and OIDs parse."
+take = ["."]
+
+[[origin]]
+folder = "clasp"
+repository = "https://github.com/clasp-rt/clasp"
+commit = "12a5faa4e1bc29a7aa1ae7b41b2761f63b335648"
+licence = "Apache-2.0"
+by = "clasp authors"
+what = "Command line argument parser with help, colors, typo suggestions, shell completion and a runtime builder, in the style of clap."
+proved = "core, fmt, suggest and complete are #![total] (the checker accepts no panic and termination); no axioms found; the only stated contract seen is byte equality (core/src/parse.rt bytes_eq)."
+take = ["core", "std", "dyn", "fmt", "suggest", "complete"]
+
+[[origin]]
+folder = "testing"
+repository = "https://github.com/jrusso1020/rattle-pack"
+commit = "b708903a6f95c33ba8c34f71e400555bb16425e5"
+licence = "MIT"
+by = "James Russo and Rattle Pack contributors"
+what = "Deterministic property testing for bytes, integers and text, with shrinking and replay. In-memory readers and writers that inject short transfers and I/O errors from a script."
+proved = "Contracts in verified.rt prove the shrink step keeps the value in range, respects the attempt budget and keeps a failing input, and first_failure returns the first failing case."
+take = ["crates/check", "crates/iotest"]
+
+[[origin]]
+folder = "rason"
+repository = "https://github.com/relationalproof/rason"
+commit = "5ac73b353ad22e74385e06df3d09c555919461e4"
+licence = "Apache-2.0"
+by = "Rason authors (relationalproof; LICENSE has no filled copyright line)"
+what = "Strict JSON parser and serializer with typed decoding and borrowed strings."
+proved = "Contracts prove that accepted numbers match the RFC 8259 number automaton, that the unchecked UTF-8 conversions are valid, and that float conversion returns a value only when finite; no postulate or axiom found."
+take = ["."]
+
+[[origin]]
+folder = "html5-parser"
+repository = "https://github.com/olivetty/html5-parser"
+commit = "95132d547c65e15f054602df9ff3bff5fd49ba8d"
+licence = "MIT (WHATWG data BSD-3-Clause)"
+by = "olivetty; tables from the HTML Standard © WHATWG (Apple, Google, Mozilla, Microsoft)"
+what = "HTML5 tokenizer and tree builder that follows the WHATWG standard, with no dependencies."
+proved = "The proved .rt tokenizer and tree builder never abort and always terminate on any input; correctness of the tree is tested, not proved."
+take = ["."]
+
+[[origin]]
+folder = "mark"
+repository = "https://github.com/benelog/rattle-mark"
+commit = "47aa455f9baa2bea239d0c042e2a77e57a2ac9b6"
+licence = "MIT (ports MIT and BSD-3-Clause code)"
+by = "Sanghyuk Jung; goldmark © Yusuke Inuzuka; bluemonday © David Kitchen; The Go Authors"
+what = "Markdown (CommonMark plus GFM) to HTML that is safe to put in a page, with raw HTML removed."
+proved = "For every input the output is made only of fixed tags, escaped text and listed attributes with escaped values and relative/http/https/mailto URLs, and render never panics and always ends; matching CommonMark is tested, not proved."
+take = ["."]
+leave = ["tools/oracle"]
+
+[[origin]]
+folder = "semver"
+repository = "https://github.com/Zdgsd/rattle-semver"
+commit = "1901da7c5f47f44952765cd701fe6bec2f268a64"
+licence = "Apache-2.0"
+by = "Zdgsd"
+what = "Parses and compares semantic versions and checks exact, caret and tilde ranges."
+proved = "The build proves the parser never reads out of bounds or overflows; version ordering is tested, not proved."
+take = ["."]
+changes = "A version before a release stays out of a caret or a tilde range that does not name one of the same numbers."
+
+[[origin]]
+folder = "args"
+repository = "https://github.com/by77er/rattle-args"
+commit = "e6c300c65dacdf55098e88579f211e8d3c1d35d7"
+licence = "Apache-2.0"
+by = "by77er"
+what = "Reads command line arguments into a derived struct, with subcommands, help text and error messages."
+proved = "Reading arguments never panics and always ends, and accepts exactly the command lines of the grammar in specs/Grammar.antt, giving the values the grammar says."
+take = ["args"]
+
+[[origin]]
+folder = "hangul"
+repository = "https://github.com/kmsk99/rattle-hangul"
+commit = "24dbc054dd801e9e4db41586dd2112556be24c23"
+licence = "MIT"
+by = "kmsk99; es-hangul © 2024 Viva Republica, Inc"
+what = "Korean Hangul utilities: take syllables apart and put them together, keyboard layout conversion, pronunciation and number reading."
+proved = "Syllable composition and decomposition are inverses and match the Unicode formula, and number reading is injective below 10^20; agreement with official pronunciation rules is partial and documented."
+take = ["hangul"]
+
+[[origin]]
+folder = "opus"
+repository = "https://github.com/discordRT/opus"
+commit = "57c84f07e655ccbb665e1c76bdef93a97d37c99c"
+licence = "MIT"
+by = "VYRRON"
+what = "Reads Ogg Opus files into Opus packets (no audio decoding), checks page CRCs and paces playback."
+take = ["."]
+
+[[origin]]
+folder = "text-search"
+repository = "https://github.com/papaonlegs/rattle-search"
+commit = "fe1a976803b1c177a479c99b2dc3b8dd81302709"
+licence = "MIT"
+by = "Farouk Umar"
+what = "Small in-memory full-text index with weighted fields and BM25 ranking."
+proved = "The library is total, and search returns the best k matching documents in order with the scores computed from the index tables; that the tables and the formula are right BM25 is only tested."
+take = ["."]
+
+[[origin]]
+folder = "html-builder"
+repository = "https://github.com/jtrefry/rattle-framework-html"
+commit = "0a7abb942362dc4156ded7d18abbb14ce225019e"
+licence = "MIT"
+by = "James Trefry"
+what = "HTML builder that escapes all text and attribute values, blocks event handlers and srcdoc, and filters URL schemes."
+proved = "Contracts prove that text() and attribute escaping append exactly the escaped text and append() concatenates the other markup."
+take = ["."]
+
+[[origin]]
+folder = "bytes"
+repository = "https://github.com/MacHatter1/rattle-bytes"
+commit = "98c07161c89a4215feb3e79b1b2eec03939fade2"
+licence = "MIT"
+by = "Rattle Bytes contributors"
+what = "Bounds-checked reading of bytes and integers with a cursor that does not move on failure."
+proved = "Each read is total and, when enough bytes remain, returns exactly those bytes and advances the cursor; otherwise returns None or false and leaves it unchanged."
+take = ["."]
+
+[[origin]]
+folder = "arrow"
+repository = "https://github.com/PraxisGrove/rattle-arrow"
+commit = "587b47617b623c8671cd92c390795b290ee7250d"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "Columnar arrays and record batches with a small Arrow-like file format."
+take = ["."]
+changes = "A count in a damaged file no longer asks for more memory than the file could fill."
+
+[[origin]]
+folder = "geo"
+repository = "https://github.com/PraxisGrove/rattle-geo"
+commit = "692781730f6c98dbc05aac29facf2c9f43e1c76d"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "Geohash, haversine distance, point-in-polygon and line simplification."
+take = ["."]
+
+[[origin]]
+folder = "ini"
+repository = "https://github.com/PraxisGrove/rattle-ini"
+commit = "d5180583a6cd924fce562900acdfa57e2a183bd9"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "INI and gitconfig style parser and writer."
+take = ["."]
+
+[[origin]]
+folder = "mqtt"
+repository = "https://github.com/PraxisGrove/rattle-mqtt"
+commit = "94db210496fdae5fa422c93d44cc75434a61e164"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "MQTT 3.1.1 and 5 packet codec with a stream framer."
+take = ["."]
+
+[[origin]]
+folder = "multipart"
+repository = "https://github.com/PraxisGrove/rattle-multipart"
+commit = "462cbf466ec6a42abae90e9864f2cfadde1d9a42"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "multipart/form-data parser and writer."
+take = ["."]
+
+[[origin]]
+folder = "nats"
+repository = "https://github.com/PraxisGrove/rattle-nats"
+commit = "8e3c849c68784867314ebbd29538b163d5db973c"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "NATS client protocol codec."
+take = ["."]
+changes = "A line that starts with a space is read whole."
+
+[[origin]]
+folder = "protobuf"
+repository = "https://github.com/PraxisGrove/rattle-protobuf"
+commit = "c4504980dc01f41742b0492f64ddbf087da9b5eb"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "Protocol Buffers wire format reader and writer with gRPC message framing."
+take = ["."]
+
+[[origin]]
+folder = "raft"
+repository = "https://github.com/PraxisGrove/rattle-raft"
+commit = "e9d3f17a24355cee772c0168453068aeffed73f4"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "Deterministic Raft consensus state machine."
+take = ["."]
+changes = "A follower commits no entry that the leader did not confirm, and term and index numbers from a peer can no longer overflow. A late refusal no longer stops a follower from catching up."
+
+[[origin]]
+folder = "roaring"
+repository = "https://github.com/PraxisGrove/rattle-roaring"
+commit = "33fc7fa6302247d45fa3124ddd5c7360683f11a3"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "Roaring compressed bitmaps with serialization."
+take = ["."]
+changes = "A damaged bitmap is refused."
+
+[[origin]]
+folder = "sbe"
+repository = "https://github.com/PraxisGrove/rattle-sbe"
+commit = "5bf40ebc2df8438214a0f2da6dacfdfe59d03d30"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "Simple Binary Encoding messages and framing."
+take = ["."]
+
+[[origin]]
+folder = "search"
+repository = "https://github.com/PraxisGrove/rattle-search"
+commit = "ec637cae44c3b85e68c1a5ff0736cc8ec83f5f59"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "In-memory BM25 full text search with fuzzy matching."
+take = ["."]
+
+[[origin]]
+folder = "sql"
+repository = "https://github.com/PraxisGrove/rattle-sql"
+commit = "8f58d6ee4c24911d7b412d5f490b9b002627b2d0"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "SQL query builder with bound parameters for Postgres, MySQL and SQLite."
+take = ["."]
+
+[[origin]]
+folder = "sqlite"
+repository = "https://github.com/PraxisGrove/rattle-sqlite"
+commit = "68986ea2205b27156f23424ca49c116668d9d2ed"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "Reads and writes SQLite database files without the C library."
+take = ["."]
+changes = "A damaged file gives an error, and not a panic or a search without end."
+
+[[origin]]
+folder = "stats"
+repository = "https://github.com/PraxisGrove/rattle-stats"
+commit = "a0aac80b0994ce82a175215e35a5cc595dc7e27a"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "Online moments, t-digest quantiles, divergences and sequential tests."
+take = ["."]
+
+[[origin]]
+folder = "sync"
+repository = "https://github.com/PraxisGrove/rattle-sync"
+commit = "fc51bc3e643cf1c392271af8b96470e256fb11e5"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "Lock-free bounded queue, semaphore, cancellation token and circuit breaker."
+take = ["."]
+changes = "Two writers at once no longer mix their pairs in `AtomicSeqCell`. That cell is not lock-free: a writer that stops in the middle of a write holds up the others and the readers."
+
+[[origin]]
+folder = "template"
+repository = "https://github.com/PraxisGrove/rattle-template"
+commit = "5218c906a442b2ae3929f2128d464b3adb12618f"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "Mustache style templates with HTML escaping."
+take = ["."]
+
+[[origin]]
+folder = "tsdb"
+repository = "https://github.com/PraxisGrove/rattle-tsdb"
+commit = "df0769f84c1fad3cd16fe759f7a4461b62dd577a"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "Gorilla time series compression and a small in-memory series engine."
+take = ["."]
+changes = "A count in a damaged block no longer asks for more memory than the block could fill. A change of 64, 256 or 2048 in the interval between two points was read back wrong, and no longer is; a block with such a change, or with -64, -256 or -2048, is written otherwise than by the origin. The start of a bucket at the smallest timestamps stops at the smallest number, where it overflowed. Series with braces in their tags are no longer mixed, and a point written out of order is still found."
+
+[[origin]]
+folder = "url"
+repository = "https://github.com/PraxisGrove/rattle-url"
+commit = "54a6a598751fba9d0be427bddb2cab27f9fd3793"
+licence = "Apache-2.0"
+by = "PraxisGrove"
+what = "URL parser, percent encoding and query strings."
+take = ["."]
+changes = "A line break or another control character is refused."

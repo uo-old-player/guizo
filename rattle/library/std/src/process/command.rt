@@ -1,5 +1,6 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: it starts programs (guizo/registry/policy.toml).
 
 //! A program to run, built up as Rust's `Command` is. Nothing here makes a system call: `spawn.rt` is the one file
 //! that starts a process. `launch.rt` has the three functions of `Command` that start one.
@@ -7,15 +8,19 @@
 //! Every function is partial: no contract says what it does yet.
 
 use crate::ffi::{AsOsStr, RefOsStr};
-use crate::fs::AsPath;
+use crate::fmt::{self, Debug, Formatter};
+use crate::fs::{AsPath, File};
 use crate::io::{self, Error, message};
 use crate::path::RefPath;
 use crate::process::status::ExitStatus;
 use crate::slice::ToVec;
 use crate::vec::Vec;
 
-/// What a child's standard stream is joined to.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// What a child's standard stream is joined to. A drop closes a `File`, whose contract does not say that it ends, so
+/// the drops of the three types that can hold one do not say it either.
+#[derive(Drop)]
+#[partial]
+#[never_panics]
 pub(crate) enum Joined {
     /// The parent's own stream.
     Inherit,
@@ -23,10 +28,15 @@ pub(crate) enum Joined {
     Null,
     /// A pipe, of which the parent keeps the other end.
     Piped,
+    /// A descriptor that the caller handed over. It is a `File` here, also when it is an end of a pipe, because a
+    /// drop of a `File` needs no `#[unconfined]`, and so a drop of a `Command` still needs none.
+    Handed(File),
 }
 
 /// How to set up one of a child's standard streams.
 #[derive(Drop)]
+#[partial]
+#[never_panics]
 pub struct Stdio(pub(crate) Joined);
 
 impl Stdio {
@@ -46,12 +56,45 @@ impl Stdio {
     }
 }
 
+/// The child uses the file, from the position that the file is at. The `Command` keeps it open, so each start of
+/// the same `Command` uses it again, and it closes when the `Command` is dropped, or the `Stdio` that no `Command`
+/// took.
+impl From<File> for Stdio {
+    fn from(file: File) -> Stdio {
+        Stdio(Joined::Handed(file))
+    }
+}
+
 /// What a finished program wrote, and how it ended.
 #[derive(Clone, PartialEq, Eq, Drop)]
 pub struct Output {
     pub status: ExitStatus,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+}
+
+impl Debug for Output {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let (stdout, stderr) = (Stream(&self.stdout), Stream(&self.stderr));
+        f.debug_struct("Output")
+            .field("status", &self.status)
+            .field("stdout", &stdout)
+            .field("stderr", &stderr)
+            .finish()
+    }
+}
+
+/// As in Rust, a stream that is UTF-8 is shown as text, and any other as its bytes.
+#[derive(Drop)]
+struct Stream<'a>(&'a Vec<u8>);
+
+impl Debug for Stream<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match str::from_utf8(self.0) {
+            Ok(text) => Debug::fmt(&text, f),
+            Err(_) => Debug::fmt(self.0, f),
+        }
+    }
 }
 
 /// A change to the environment that the child gets, in the order of the names.
@@ -62,7 +105,19 @@ pub(crate) struct Change {
     pub(crate) value: Option<Vec<u8>>,
 }
 
+/// What only Unix has of a `Command`. Another system leaves it as it is made.
 #[derive(Drop)]
+pub(crate) struct UnixPart {
+    /// The first argument, if it is not the program's name.
+    pub(crate) name: Option<Vec<u8>>,
+    pub(crate) process_group: Option<i32>,
+    pub(crate) user: Option<u32>,
+    pub(crate) group: Option<u32>,
+}
+
+#[derive(Drop)]
+#[partial]
+#[never_panics]
 pub struct Command {
     pub(crate) program: Vec<u8>,
     pub(crate) arguments: Vec<Vec<u8>>,
@@ -73,6 +128,7 @@ pub struct Command {
     pub(crate) input: Option<Joined>,
     pub(crate) output: Option<Joined>,
     pub(crate) errors: Option<Joined>,
+    pub(crate) unix: UnixPart,
 }
 
 /// Whether `a` comes before `b`, as bytes do in a dictionary.
@@ -112,6 +168,7 @@ impl Command {
             input: None,
             output: None,
             errors: None,
+            unix: UnixPart { name: None, process_group: None, user: None, group: None },
         }
     }
 
@@ -192,20 +249,26 @@ impl Command {
     }
 
     #[partial]
-    pub fn stdin(&mut self, stream: Stdio) -> &mut Command {
-        self.input = Some(stream.0);
+    pub fn stdin<T: Into<Stdio>>(&mut self, stream: T) -> &mut Command {
+        let stream: Stdio = stream.into();
+        let Stdio(joined) = stream;
+        self.input = Some(joined);
         self
     }
 
     #[partial]
-    pub fn stdout(&mut self, stream: Stdio) -> &mut Command {
-        self.output = Some(stream.0);
+    pub fn stdout<T: Into<Stdio>>(&mut self, stream: T) -> &mut Command {
+        let stream: Stdio = stream.into();
+        let Stdio(joined) = stream;
+        self.output = Some(joined);
         self
     }
 
     #[partial]
-    pub fn stderr(&mut self, stream: Stdio) -> &mut Command {
-        self.errors = Some(stream.0);
+    pub fn stderr<T: Into<Stdio>>(&mut self, stream: T) -> &mut Command {
+        let stream: Stdio = stream.into();
+        let Stdio(joined) = stream;
+        self.errors = Some(joined);
         self
     }
 
@@ -239,6 +302,9 @@ impl Command {
     #[partial]
     pub(crate) fn check(&self) -> io::Result<()> {
         let mut bad = has_nul(self.program.as_slice());
+        if let Some(name) = &self.unix.name {
+            bad = bad || has_nul(name.as_slice());
+        }
         let mut at = 0;
         while at < self.arguments.len() {
             bad = bad || has_nul(self.arguments[at].as_slice());
@@ -247,9 +313,9 @@ impl Command {
         at = 0;
         while at < self.changes.len() {
             let change = &self.changes[at];
-            bad = bad || has_nul(change.name.as_slice());
+            // A name that is only taken away reaches no program, and Rust lets it pass.
             if let Some(value) = &change.value {
-                bad = bad || has_nul(value.as_slice());
+                bad = bad || has_nul(change.name.as_slice()) || has_nul(value.as_slice());
             }
             at += 1;
         }

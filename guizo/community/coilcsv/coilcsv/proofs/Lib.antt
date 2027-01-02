@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod FaultGoals
+pub mod Goals
+mod FaultLaws
+mod ReadLaws
+mod StepLaws
+mod WriteLaws
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = (auto)

@@ -59,8 +59,9 @@ class Parts(unittest.TestCase):
         (self.root / trusted_base.FILE).write_text(
             '[[part]]\nname = "One"\nfiles = ["a/src/*.rs"]\ntrusted = true\n[[part]]\nname = "Two"\nfiles = ["b/src/*.rs"]\ntrusted = false\n',
             encoding="utf-8")
-        self.assertEqual(trusted_base.table(self.root).splitlines()[2:], [
-            "| One | Yes | 1 | 2 |", "| Two | No | 1 | 1 |", "| All that is trusted here | | 1 | 2 |"])
+        found, together = trusted_base.parts(self.root)
+        self.assertEqual(found, [("One", True, 1, 2), ("Two", False, 1, 1)])
+        self.assertEqual((together.files, together.lines), (1, 2))
 
 
 class TheList(unittest.TestCase):

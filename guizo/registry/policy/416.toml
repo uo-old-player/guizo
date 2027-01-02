@@ -1,0 +1,10 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/examples/zlib/benchmark/report.js",
+  "x86-model/x86-run/README.md",
+]
+kind = "modified"
+reason = "Pull request 416 of this repository, by bhavaygrg, who first proposed it upstream as pull request 1699: the report of the zlib benchmark prints no NaN for a single download, and the page of x86-run names the two options of its check."

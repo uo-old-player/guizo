@@ -1,0 +1,120 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Adapted from Rattle third_party/adler2/checksum/proofs/Lib.antt for the local checksum contract.
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+mod Lanes
+pub mod Avx2
+pub mod Block
+pub mod Sums
+from Rattle.fast.crate.needs {𝓁} use
+    batched-loop-rest-preserved-goal, batched-returns-goal, block32-loop-i-preserved-goal,
+    rows-at-returns-clause-first, rows-loop-i-init-goal, rows-loop-i-preserved-goal,
+    rows-returns-clause-first-goal, rows-returns-clause-second-goal, rows-returns-clause-small-goal
+use Rattle.fast.crate.assembly as assembly
+from Rattle.fast.crate.proofs.Block {𝓁} use answer, computes, small
+from Rattle.fast.crate.proofs.Sums use ahead, eight_rows, next_column, no_column, sums
+from Rattle.fast.specs use byte, first, second
+from Rattle.checksum.specs use adler32
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use get_or, length
+from native.Nat use mul-le-mul
+from native.Numerals use add-one
+from std.List use List
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from native.List use get_elem?, get_elem?-eq-get_or, get_or-eq_default
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, is_nil
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+read : (xs : List ℕ) (i x : ℕ) → get_elem? xs i ≡ some x → (i < length xs) × (get_or xs i 0 ≡ x)
+read xs i x found =
+    let inside = at_bound xs i found in
+    (inside, cc (get_elem?-eq-get_or xs 0 inside))
+
+pub block32-asm-by_hand : assembly.block32 {𝓁}
+block32-asm-by_hand _ bytes count valid requires =
+    let each : (i : ℕ) → byte bytes.now i < 256 =
+      λ i. grind_qf (valid.0.1 i, get_or-eq_default bytes.now 0 {n = i}) in
+    let bound = small _ each count omega in
+    record {
+      result = answer bytes.now count each omega;
+      left = tt;
+      is_valid = omega;
+      is_allowed = omega;
+      is_only = λ _ _ _ allowed. (omega, refl);
+      computes = Avx2.computes {𝓁} bytes.now count each omega;
+    }
+
+pub block-asm-by_hand : assembly.block {𝓁}
+block-asm-by_hand _ bytes count valid requires =
+    let each : (i : ℕ) → byte bytes.now i < 256 =
+      λ i. grind_qf (valid.0.1 i, get_or-eq_default bytes.now 0 {n = i}) in
+    let bound = small _ each count omega in
+    record {
+      result = answer bytes.now count each omega;
+      left = tt;
+      is_valid = omega;
+      is_allowed = omega;
+      is_only = λ _ _ _ allowed. (omega, refl);
+      computes = computes bytes.now count each omega;
+    }
+
+pub rows-loop-i-init : rows-loop-i-init-goal
+rows-loop-i-init known = (omega, omega, omega, omega, no_column _ _)
+
+pub rows-loop-i-preserved : rows-loop-i-preserved-goal
+rows-loop-i-preserved known =
+    let m = known.args.bytes.now in
+    let w = known.args.width in
+    let i = known.loop-i.i in
+    let moved : (j k : ℕ) → j ≡ k → get_or m j 0 ≡ get_or m k 0 = λ j k. ap λ at. get_or m at 0 in
+    let x0 = moved (0 * w + i) i omega ∙ (read m i _ known.element-bytes.is).1 in
+    let x1 = moved (1 * w + i) (w + i) omega ∙ (read m (w + i) _ known.element-bytes-2.is).1 in
+    let x2 = (read m (2 * w + i) _ known.element-bytes-3.is).1 in
+    let x3 = (read m (3 * w + i) _ known.element-bytes-4.is).1 in
+    let x4 = (read m (4 * w + i) _ known.element-bytes-5.is).1 in
+    let x5 = (read m (5 * w + i) _ known.element-bytes-6.is).1 in
+    let x6 = (read m (6 * w + i) _ known.element-bytes-7.is).1 in
+    let x7 = (read m (7 * w + i) _ known.element-bytes-8.is).1 in
+    let weighed : known.s7.result * (w - i) ≤ 8 * 255 * 512 =
+      mul-le-mul {n₂ = 8 * 255} {m₂ = 512} omega omega in
+    (omega, omega, omega, omega,
+      rw (known.i.is, add-one i, known.all.is, known.above.is, known.left.is)
+        (next_column (byte m) w i _ _ _ _ _ known.loop-i-test.is omega omega
+          known.loop-i.invariant.4))
+
+done : (known : rows-at-returns-clause-first)
+    → let x = byte known.args.bytes.now in
+      let w = known.args.width in
+      (known.loop-i.all ≡ first x (8 * w))
+      × (w * known.loop-i.above + known.loop-i.left ≡ second x (8 * w))
+done known =
+    let end : known.loop-i.i ≡ known.args.width = omega in
+    eight_rows _ _ _ _ _ (rw end at known.loop-i.invariant.4)
+
+pub rows-returns-clause-first : rows-returns-clause-first-goal
+rows-returns-clause-first known = (done known).0
+
+pub rows-returns-clause-second : rows-returns-clause-second-goal
+rows-returns-clause-second known = (done known).1
+
+pub rows-returns-clause-small : rows-returns-clause-small-goal
+rows-returns-clause-small known = omega (mul-le-mul known.requires.0 known.loop-i.invariant.2)
+
+pub block32-loop-i-preserved : block32-loop-i-preserved-goal
+unfolding first second
+block32-loop-i-preserved known = rw (known.i.is, add-one) (omega read)
+
+pub batched-loop-rest-preserved : batched-loop-rest-preserved-goal
+batched-loop-rest-preserved _ known = (omega, omega,
+    rw (known.a.is, known.b.is, known.selected-sums.ensures.first, known.selected-sums.ensures.second,
+        known.index-rest.ensures.value)
+      (ahead _ _ _ _ omega omega ∙ known.loop-rest.invariant.2))
+
+pub batched-returns : batched-returns-goal
+unfolding adler32 sums
+batched-returns _ known =
+    ap (λ (it : ℕ × ℕ). it.1 * 65536 + it.0)
+      (rw (is_nil known.loop-rest.rest.now grind_qf) at known.loop-rest.invariant.2)

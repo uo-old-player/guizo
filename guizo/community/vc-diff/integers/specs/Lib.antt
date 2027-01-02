@@ -1,0 +1,11 @@
+pub mod Allows
+pub mod Digits
+pub mod Lemmas
+pub from Digits use *
+from Rattle.integers.types use VarintError, VarintResult
+from RattleGenerated.Prelude use Err, Ok, Result
+
+abbrev pub outcome : Result VarintResult VarintError → Reading
+outcome (Ok r) = number r.value r.next_offset
+outcome (Err VarintError.Truncated) = truncated
+outcome (Err VarintError.Overflow) = overflow

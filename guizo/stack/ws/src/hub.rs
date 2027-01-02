@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/ws/src/hub.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and nothing else changed.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
+// Modified by the Guizo project: this note was added, and its maps of keys that others may choose have a seed drawn at random.
 
 //! A broadcast hub with named rooms, for many WebSocket connections.
 //!
@@ -34,6 +34,7 @@
 //! No I/O: the caller takes messages from a subscriber and writes them to
 //! its socket.
 
+use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -89,7 +90,7 @@ struct Inner {
     /// Room name to the queues of its subscribers, in join order. A
     /// subscriber in several rooms appears in each of them with the same
     /// queue: one queue serves every room the subscriber is in.
-    rooms: HashMap<String, Vec<Arc<Mutex<Queue>>>>,
+    rooms: HashMap<String, Vec<Arc<Mutex<Queue>>>, RandomState>,
 }
 
 #[derive(Debug)]
@@ -141,7 +142,7 @@ impl Drop for LeavesOnDrop {
 impl Hub {
     pub fn new(limits: Limits) -> Hub {
         Hub {
-            inner: Arc::new(Mutex::new(Inner { limits, rooms: HashMap::new() })),
+            inner: Arc::new(Mutex::new(Inner { limits, rooms: HashMap::with_hasher(RandomState::new()) })),
         }
     }
 

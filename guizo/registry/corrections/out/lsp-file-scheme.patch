@@ -1,0 +1,13 @@
+diff --git a/antt/crates/antt-lsp/src/server.rs b/antt/crates/antt-lsp/src/server.rs
+index b92dc9850..f2466601a 100644
+--- a/antt/crates/antt-lsp/src/server.rs
++++ b/antt/crates/antt-lsp/src/server.rs
+@@ -830,7 +830,7 @@ pub fn uri_to_path(uri: &str) -> String {
+     let Some((scheme, rest)) = uri.split_once(':') else {
+         return uri.to_owned();
+     };
+-    if !scheme.eq_ignore_ascii_case("file") || !rest.starts_with('/') {
++    if scheme != "file" || !rest.starts_with('/') {
+         return uri.to_owned();
+     }
+     let rest = if let Some(authority) = rest.strip_prefix("//") {

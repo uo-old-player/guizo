@@ -1,0 +1,240 @@
+from RattleGenerated.Prelude use ThisTarget, ◌⊎◌
+mod Fixed {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.rason.crate.contracts {𝓁} as contracts
+use Rattle.rason.crate.needs {𝓁} as needs
+from Prim.Native.Nat use ◌%◌, log2, suc, zero, ℕ, ◌*◌, ◌<◌, ◌-◌, ◌+◌, ◌/◌, ◌^◌, ◌≤◌
+from native.List use get_elem?
+from native.Bits use bit_and-two-pow-sub-one, log2_self-le, lt-log2_self, two-pow-pos
+from native.Bool use eqb, leb, ltb
+from native.Nat use mul-pos, pow-add, pow-le-pow_right, mul-le-mul_right, mul-lt-mul_of_pos_right, mul-lt-mul_of_pos_left
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌, refl
+from RattleFloats.Proofs.Whole use of_int_exact
+from RattleIeee.Convert use of_int
+from RattleIeee.Bits use to_bits
+from RattleIeee.Float use binary64, Float, fin, inf, nan, up, down
+from RattleIeee.Arithmetic use div
+from RattleIeee.Round use round
+from RattleFloats.Support.Scale use round_same
+from RattleSep.Proofs.Ieee.Exact use HasValue, round_whole
+from RattleSep.Proofs.Ieee.Fits use down_pos, up_pos
+from RattleIntegers.Integer use pos
+from RattleSep.Proofs.Ieee.Class use is_zero, is_finite, finite_no_nan
+from RattleSep.Proofs.Ieee.Nan use div_finite_nonzero
+
+-- Check the finite table by reduction, then project an arbitrary row.
+abbrev checked : {A : Type 0} → (ℕ → A → Bool) → ℕ → List A → Bool
+checked _ _ [] = true
+checked p i (x ∷ xs) = p i x && checked p (suc i) xs
+
+at_index : {A : Type 0} (xs : List A) (p : ℕ → A → Bool) (i n : ℕ) (x : A) →
+    checked p i xs ≡ true → get_elem? xs n ≡ some x → p (i + n) x ≡ true
+at_index [] _ _ _ _ _ missing = absurd (cc only missing)
+at_index (_ ∷ _) _ _ zero _ rows found = grind_qf only (rows, found)
+at_index (_ ∷ xs) p i (suc n) x rows found =
+    let next : suc i + n ≡ i + suc n = omega only in
+    rw next at (at_index xs p (suc i) n x (grind_qf only rows) found)
+
+pub number-fixed-reciprocal-returns : needs.number-fixed-reciprocal-returns-goal
+number-fixed-reciprocal-returns it =
+    let ok = at_index contracts.number-fixed-RECIPROCALS-value.now
+        (λ i row. leb 960 row.1 && leb row.1 1024 && leb (2 ^ 63) row.0
+            && eqb row.0 (2 ^ (1087 - row.1) / 10 ^ i)
+            && (eqb i 0 || ltb (row.0 * 10 ^ i) (2 ^ (1087 - row.1)))
+            && ltb (2 ^ (1087 - row.1)) ((row.0 + 1) * 10 ^ i)
+            && (eqb i 0 || leb row.1 1023)
+            && leb row.0 (2 ^ 64 - 1024))
+        0 it.args.places _ refl it.element-value.is in
+    grind_qf only ok
+
+pub number-fixed-denominator-returns : needs.number-fixed-denominator-returns-goal
+number-fixed-denominator-returns it =
+    let ok = at_index contracts.number-fixed-DENOMINATORS-value.now
+        (λ i x. eqb x (10 ^ i)) 0 it.args.places _ refl it.element-value.is in
+    grind_qf only ok
+
+pub number-fixed-resolve-returns-clause-nearest : needs.number-fixed-resolve-returns-clause-nearest-goal
+number-fixed-resolve-returns-clause-nearest it =
+    let z = 1023 - it.args.bias in
+    let two : 0 < 2 = omega in
+    let bound : z ≤ 63 = omega only it.requires.scale in
+    let factor : it.factor.result ≡ 2 ^ z =
+        omega only (it.factor.is, pow-le-pow_right two bound) in
+    grind_qf only (factor, it.exact.is, it.mid.is, it.denominator.ensures.value,
+        it.lower.is, it.up.is, bit_and-two-pow-sub-one 1 it.lower.result)
+
+pub number-fixed-rounded-returns-then-low-mask-2-clause-midpoint : needs.number-fixed-rounded-returns-then-low-mask-2-clause-midpoint-goal
+number-fixed-rounded-returns-then-low-mask-2-clause-midpoint it narrow ok =
+    let cases : (it.args.top ≡ 0) ⊎ (it.args.top ≡ 1) = omega only it.requires in
+    grind_qf only (cases, narrow, ok, it.half.is, it.mask.is, it.biased.is, it.low.is, it.if-low-mask-else-wide.is,
+        bit_and-two-pow-sub-one 10 it.biased.result, bit_and-two-pow-sub-one 11 it.biased.result)
+
+pub number-fixed-rounded-returns-clause-interval : needs.number-fixed-rounded-returns-clause-interval-goal
+number-fixed-rounded-returns-clause-interval it m ok =
+    let cases : (it.args.top ≡ 0) ⊎ (it.args.top ≡ 1) = omega only it.requires in
+    grind_qf only (cases, ok, it.half.is, it.mask.is, it.biased.is, it.low.is, it.if-wide.branch,
+        bit_and-two-pow-sub-one 10 it.biased.result, bit_and-two-pow-sub-one 11 it.biased.result)
+
+pub number-fixed-rounded-returns-clause-span : needs.number-fixed-rounded-returns-clause-span-goal
+number-fixed-rounded-returns-clause-span it m ok wide =
+    let cases : (it.args.top ≡ 0) ⊎ (it.args.top ≡ 1) = omega only it.requires in
+    grind_qf only (cases, ok, wide, it.half.is, it.mask.is, it.biased.is, it.low.is, it.if-wide.branch,
+        bit_and-two-pow-sub-one 10 it.biased.result, bit_and-two-pow-sub-one 11 it.biased.result)
+
+-- Normalizing the coefficient brings its highest bit to bit 63 without
+-- discarding any digit in the shift.
+normalized_top : (n z : ℕ) → 0 < n → log2 n + 1 + z ≡ 64 →
+    (2 ^ 63 ≤ (n * 2 ^ z) % (2 ^ 64)) × ((n * 2 ^ z) % (2 ^ 64) ≡ n * 2 ^ z)
+normalized_top n z positive size =
+    let lo : log2 n + z ≡ 63 = omega only size in
+    let hi : suc (log2 n) + z ≡ 64 = omega only size in
+    let a = rw lo at (pow-add 2 (log2 n) z) in
+    let b = rw hi at (pow-add 2 (suc (log2 n)) z) in
+    let lower = mul-le-mul_right (2 ^ z) (log2_self-le n positive) in
+    let upper = mul-lt-mul_of_pos_right (lt-log2_self n) (two-pow-pos z) in
+    (omega only (a, b, lower, upper), omega only (b, upper))
+
+pub number-fixed-scaled-prove : needs.number-fixed-scaled-prove-goal
+number-fixed-scaled-prove it =
+    let zeros = it.leading_zeros-zeros in
+    let exact = normalized_top it.args.value zeros.result it.requires.0
+        (zeros.ensures.value.above_one it.requires.0) in
+    (omega only (it.normalized.is, exact.1),
+     λ wide.
+        let bound : zeros.result ≤ 4 = grind_qf only (wide, it.not-then-wide.branch) in
+        let two : 0 < 2 = omega in
+        omega only (it.normalized.is, exact.1, pow-le-pow_right two bound))
+
+pub number-fixed-scaled-product-high-requires-clause-full :
+    needs.number-fixed-scaled-product-high-requires-clause-full-goal
+number-fixed-scaled-product-high-requires-clause-full it =
+    let zeros = it.leading_zeros-zeros in
+    grind_qf only (it.normalized.is, normalized_top it.args.value zeros.result it.requires.0
+        (zeros.ensures.value.above_one it.requires.0))
+
+pub number-fixed-large_integer-rounded_integer-significand-requires-clause-full :
+    needs.number-fixed-large_integer-rounded_integer-significand-requires-clause-full-goal
+number-fixed-large_integer-rounded_integer-significand-requires-clause-full it =
+    let positive : 0 < it.args.value = omega only it.requires in
+    let zeros = it.leading_zeros-zeros in
+    (normalized_top it.args.value zeros.result positive (zeros.ensures.value.above_one positive)).0
+
+-- The high word is strictly less than the table factor.
+pub number-fixed-product-returns-clause-room : needs.number-fixed-product-returns-clause-room-goal
+number-fixed-product-returns-clause-room it =
+    let row = it.reciprocal-factor.ensures.value in
+    let pos : 0 < it.reciprocal-factor.result.0 = omega only row.2 in
+    omega only (it.high.is, row.7, mul-lt-mul_of_pos_right it.ranges.normalized pos)
+
+-- Truncating the reciprocal and then the product costs strictly less
+-- than two units of the high word. Nonzero decimal scales make the
+-- reciprocal inexact, so the lower endpoint is also excluded.
+pub number-fixed-product-returns-clause-interval : needs.number-fixed-product-returns-clause-interval-goal
+number-fixed-product-returns-clause-interval it =
+    let n = it.args.normalized in
+    let f = it.reciprocal-factor.result.0 in
+    let row = it.reciprocal-factor.ensures.value in
+    let d = 10 ^ it.args.places in
+    let h = it.high.result in
+    let positive : 0 < n = omega only it.requires.full in
+    let lo : h * 2 ^ 64 ≤ n * f = omega only it.high.is in
+    let hi : n * (f + 1) ≤ (h + 2) * 2 ^ 64 = omega only (it.high.is, it.ranges.normalized) in
+    (omega only (mul-le-mul_right d lo, mul-lt-mul_of_pos_left (row.4 it.requires.scale.0) positive),
+     omega only (mul-le-mul_right d hi, mul-lt-mul_of_pos_left row.5 positive))
+
+-- Bound the upper endpoint in ℕ so that the extra 16 units may
+-- cross a normalization boundary without wrapping the coefficient.
+pub number-fixed-product-returns-clause-span : needs.number-fixed-product-returns-clause-span-goal
+number-fixed-product-returns-clause-span it =
+    let n = it.args.normalized in
+    let f = it.reciprocal-factor.result.0 in
+    let row = it.reciprocal-factor.ensures.value in
+    let d = 10 ^ it.args.places in
+    let h = it.high.result in
+    let positive : 0 < n + 16 = omega in
+    let hi : (n + 16) * (f + 1) ≤ (h + 18) * 2 ^ 64 =
+        omega only (it.high.is, it.ranges.normalized, it.reciprocal-factor.range-field-0) in
+    omega only (mul-le-mul_right d hi, mul-lt-mul_of_pos_left row.5 positive)
+
+-- Validate the rational value of the actual floating-point table entry.
+abbrev power : ℕ → Float → Bool
+power _ (nan _ _ _) = false
+power _ (inf _) = false
+power _ (fin true _ _) = false
+power i (fin false n d) = ltb 0 n && eqb (n * up d) (10 ^ i * down d)
+
+-- Cancel both binary scales before rounding. The numerator is allowed
+-- to be zero, but the denominator must be strictly positive.
+divide_power : (v i : ℕ) (x y : Float) → HasValue x false v 1 → power i y ≡ true →
+    div binary64 x y ≡ round binary64 false v (10 ^ i)
+divide_power _ _ (inf _) _ bad _ = absurd bad
+divide_power _ _ (nan _ _ _) _ bad _ = absurd bad
+divide_power _ _ (fin true _ _) _ bad _ = absurd (cc only bad.0)
+divide_power _ _ (fin false _ _) (inf _) _ bad = absurd (cc only bad)
+divide_power _ _ (fin false _ _) (nan _ _ _) _ bad = absurd (cc only bad)
+divide_power _ _ (fin false _ _) (fin true _ _) _ bad = absurd (cc only bad)
+divide_power v i (fin false m e) (fin false n d) exact checked_row =
+    let a : m * up e ≡ v * down e = omega only exact.1 in
+    let b : n * up d ≡ 10 ^ i * down d = grind_qf only checked_row in
+    let pos : 0 < n = grind_qf only checked_row in
+    let nz : eqb n 0 ≡ false = grind_qf only pos in
+    let den = mul-pos (mul-pos pos (up_pos d)) (down_pos e) in
+    let ten : 0 < 10 ^ i = omega only (b, mul-pos pos (up_pos d)) in
+    rw nz (round_same binary64 false _ _ v (10 ^ i) den ten (rw (a, b) (omega only)))
+
+pub number-fixed-magnitude-prove : needs.number-fixed-magnitude-prove-goal
+number-fixed-magnitude-prove it =
+    let checked_row = at_index contracts.number-fixed-DIVISORS-value.now
+        (λ i row. power i row.0 && leb row.1 (2 ^ 53))
+        0 it.args.places _ refl it.element-value.is in
+    let small : it.args.value ≤ 2 ^ 53 = grind_qf (checked_row) in
+    let numerator = round_whole binary64 false it.args.value small in
+    let same = divide_power it.args.value it.args.places _ it.element-value.value.0
+        numerator (grind_qf only checked_row) in
+    grind_qf (same)
+
+-- Each divisor is the exact power of ten for its fractional width.
+pub number-fixed-magnitude-not_nan_div-quotient : needs.number-fixed-magnitude-not_nan_div-quotient-goal
+unfolding is_zero is_finite
+number-fixed-magnitude-not_nan_div-quotient it =
+    let row = it.element-value.value in
+    let d = row.0 in
+    let ok = at_index contracts.number-fixed-DIVISORS-value.now
+        (λ i x. eqb (to_bits binary64 x.0) (to_bits binary64 (of_int binary64 (pos (10 ^ i))))
+            && leb (10 ^ i) (2 ^ 53) && leb x.1 (2 ^ 53)
+            && is_finite x.0 && not (is_zero x.0))
+        0 it.args.places row refl it.element-value.is in
+    let exact : it.args.value ≤ 2 ^ 53 = grind_qf (ok) in
+    let a = of_int_exact (pos it.args.value) (omega only exact) in
+    div_finite_nonzero binary64 (of_int binary64 (pos it.args.value)) d
+        (finite_no_nan (of_int binary64 (pos it.args.value)) a.0.0)
+        (grind_qf only ok) (grind_qf only ok)
+
+pub number-fixed-rounded_integer-returns-clause-nearest :
+    needs.number-fixed-rounded_integer-returns-clause-nearest-goal
+number-fixed-rounded_integer-returns-clause-nearest it =
+    grind_qf only (it.kept.is, it.rest.is, it.up.is, bit_and-two-pow-sub-one 11 it.args.normalized)
+
+pub number-fixed-rounded_integer-returns-clause-even :
+    needs.number-fixed-rounded_integer-returns-clause-even-goal
+number-fixed-rounded_integer-returns-clause-even it halfway =
+    grind_qf only (it.kept.is, it.rest.is, it.up.is, halfway,
+        bit_and-two-pow-sub-one 11 it.args.normalized, bit_and-two-pow-sub-one 1 it.kept.result)
+
+-- The low six bits suffice to exclude every possible midpoint.
+pub number-fixed-representative-returns-then-value-ne0-clause-tie :
+    needs.number-fixed-representative-returns-then-value-ne0-clause-tie-goal
+number-fixed-representative-returns-then-value-ne0-clause-tie it m =
+    grind_qf only (it.if-value-ne0.is, bit_and-two-pow-sub-one 6 it.args.value)
+
+pub number-fixed-representative-returns-clause-below :
+    needs.number-fixed-representative-returns-clause-below-goal
+number-fixed-representative-returns-clause-below it m =
+    grind_qf only (it.if-value-ne0.is, bit_and-two-pow-sub-one 6 it.args.value)
+
+pub number-fixed-representative-returns-clause-tie :
+    needs.number-fixed-representative-returns-clause-tie-goal
+number-fixed-representative-returns-clause-tie it m =
+    grind_qf only (it.if-value-ne0.is, bit_and-two-pow-sub-one 6 it.args.value, it.nonzero_tail.ensures.value)

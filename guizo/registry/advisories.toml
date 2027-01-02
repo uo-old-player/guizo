@@ -7,23 +7,5 @@
 
 schema = 1
 
-[[known]]
-id = "RUSTSEC-2026-0649"
-package = "serde_json"
-version = "1.0.151"
-looked_at = "2026-12-23"
-reason = "It takes the type `RawValue` of the feature `raw_value`. No Cargo.toml under antt/ asks for that feature and no source names the type. Upstream's item 149 found the same."
-
-[[known]]
-id = "RUSTSEC-2026-0650"
-package = "serde_json"
-version = "1.0.151"
-looked_at = "2026-12-23"
-reason = "It takes the feature `raw_value`, whose private key makes the reader nest without a limit. No Cargo.toml under antt/ asks for that feature. Upstream's item 149 found the same."
-
-[[known]]
-id = "RUSTSEC-2026-0659"
-package = "serde_json"
-version = "1.0.151"
-looked_at = "2026-12-23"
-reason = "It takes a map whose keys are of the type `bool`, read straight from text. No source under antt/ has such a map. Upstream's item 149 found the same."
+# None since serde_json 1.0.157, which came with the core. It corrects RUSTSEC-2026-0649, 0650 and 0659.
+known = []

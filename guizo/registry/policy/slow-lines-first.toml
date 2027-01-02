@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/src/sink/packs/order.rt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/src/sink/packs/search.rt",
+]
+kind = "modified"
+reason = "Written here: four or more divisions or roots that are alike and apart are packed even if they wait for the turn before, and the slow lines of packs come first in the order. Both only choose a plan. The step that checks the plan, and its proof, are as in the base."
+
+[[divergence]]
+paths = [
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Invariants.antt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Invariants/Sink.antt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Invariants/Sink/Packs/Order.antt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/specs/TheConstants.antt",
+]
+kind = "modified"
+reason = "Written here: the names of one new constant and one new function of the search for packs, with the invariant of its loop."

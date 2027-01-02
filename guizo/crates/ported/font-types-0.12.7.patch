@@ -1,0 +1,55 @@
+font-types 0.12.7, MIT OR Apache-2.0, https://github.com/googlefonts/fontations
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/fixed.rs
++++ b/src/fixed.rs
+@@ -6,10 +6,16 @@
+ macro_rules! fixed_impl {
+     ($name:ident, $bits:literal, $fract_bits:literal, $ty:ty) => {
+         #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+-        #[cfg_attr(feature = "bytemuck", derive(bytemuck::AnyBitPattern, bytemuck::NoUninit))]
+         #[repr(transparent)]
+         #[doc = concat!(stringify!($bits), "-bit signed fixed point number with ", stringify!($fract_bits), " bits of fraction." )]
+         pub struct $name($ty);
++        // SAFETY: it is one number, and has no padding.
++        #[cfg(feature = "bytemuck")]
++        unsafe impl bytemuck::Zeroable for $name {}
++        #[cfg(feature = "bytemuck")]
++        unsafe impl bytemuck::AnyBitPattern for $name {}
++        #[cfg(feature = "bytemuck")]
++        unsafe impl bytemuck::NoUninit for $name {}
+         impl $name {
+             /// Minimum value.
+             pub const MIN: Self = Self(<$ty>::MIN);
+--- a/src/offset.rs
++++ b/src/offset.rs
+@@ -65,9 +65,13 @@
+         /// the `None` case.
+         #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+         #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+-        #[cfg_attr(feature = "bytemuck", derive(bytemuck::AnyBitPattern))]
+         #[repr(transparent)]
+         pub struct $name($rawty);
++        // SAFETY: it is one number, for which each value is valid.
++        #[cfg(feature = "bytemuck")]
++        unsafe impl bytemuck::Zeroable for $name {}
++        #[cfg(feature = "bytemuck")]
++        unsafe impl bytemuck::AnyBitPattern for $name {}
+ 
+         impl $name {
+             /// Create a new offset.
+--- a/src/tag.rs
++++ b/src/tag.rs
+@@ -179,12 +179,6 @@
+     }
+ }
+ 
+-impl PartialEq<str> for Tag {
+-    fn eq(&self, other: &str) -> bool {
+-        self.0 == other.as_bytes()
+-    }
+-}
+-
+ impl PartialEq<&str> for Tag {
+     fn eq(&self, other: &&str) -> bool {
+         self == *other

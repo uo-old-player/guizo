@@ -1,0 +1,257 @@
+//! A read-only JSON tree in preorder. The input outlives the document.
+use super::{Parser, Value};
+use crate::{Error, MAX_DEPTH, Number, number};
+use std::collections::BTreeMap;
+
+/// Container indices point just past the last descendant. Keys are string
+/// nodes immediately followed by their value. Duplicate keys stay in order.
+#[derive(Clone, Copy)]
+pub enum Node<'a> {
+    Null,
+    Bool(bool),
+    Number(&'a str),
+    String(&'a str),
+    /// Index in the decoded string pool. Use Document::as_str for either string kind.
+    Escaped(usize),
+    Array(usize),
+    Object(usize),
+}
+
+#[derive(Drop)]
+pub struct Document<'a> {
+    nodes: Vec<Node<'a>>,
+    escaped: Vec<String>,
+}
+
+pub fn from_slice<'a>(input: &'a [u8]) -> Result<Document<'a>, Error> {
+    let mut p = Parser { input, pos: 0 };
+    // Reserve for common records, bounding speculation on long single strings.
+    let mut doc = Document {
+        nodes: Vec::with_capacity((input.len() / 12).min(32768)),
+        escaped: Vec::new(),
+    };
+    p.space();
+    p.index_value(&mut doc, MAX_DEPTH, false)?;
+    p.space();
+    if p.pos != input.len() { return Err(Error::Syntax(p.pos)); }
+    Ok(doc)
+}
+
+impl<'a> Document<'a> {
+    /// Root at index zero. No closing nodes or separate key table.
+    pub fn nodes(&self) -> &[Node<'a>] {
+        self.nodes.as_slice()
+    }
+
+    /// Borrow either a slice of the input or a decoded string from the pool.
+    pub fn as_str(&self, i: usize) -> Option<&str> {
+        match self.nodes.get(i)? {
+            Node::String(s) => Some(*s),
+            Node::Escaped(index) => Some(self.escaped.get(*index)?.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Convert a number node on demand. Missing, nonnumeric and overflowing
+    /// values have no finite binary64 representation.
+    pub fn as_f64(&self, i: usize) -> Option<f64> {
+        let Node::Number(text) = self.nodes.get(i)? else { return None; };
+        number::finite(text)
+    }
+
+    /// First index after a subtree, possibly one past the entire document.
+    pub fn after(&self, i: usize) -> Option<usize> {
+        if i >= self.nodes.len() { return None; }
+        match &self.nodes[i] {
+            Node::Array(end) | Node::Object(end) => Some(*end),
+            _ => Some(i + 1),
+        }
+    }
+
+    /// Return the last matching value, as in the owned parser.
+    pub fn get(&self, object: usize, key: &str) -> Option<usize> {
+        if object >= self.nodes.len() { return None; }
+        let Node::Object(end) = &self.nodes[object] else { return None; };
+        let mut pos = object + 1;
+        let mut found = None;
+        while pos < *end {
+            let name = self.as_str(pos)?;
+            let value = self.after(pos)?;
+            if name == key { found = Some(value); }
+            pos = self.after(value)?;
+        }
+        found
+    }
+
+    /// Copy into the conventional sorted object tree without rereading the input.
+    pub fn to_value(&self) -> Result<Value, Error> {
+        self.materialize(0)
+    }
+
+    fn materialize(&self, i: usize) -> Result<Value, Error> {
+        if i >= self.nodes.len() { return Err(Error::Syntax(i)); }
+        Ok(match &self.nodes[i] {
+            Node::Null => Value::Null,
+            Node::Bool(b) => Value::Bool(*b),
+            Node::Number(n) => Value::Number(Number::from_str(n)?),
+            Node::String(_) | Node::Escaped(_) => {
+                Value::String(String::from(self.as_str(i).ok_or(Error::Syntax(i))?))
+            }
+            Node::Array(end) => {
+                let mut items = Vec::new();
+                let mut pos = i + 1;
+                while pos < *end {
+                    items.push(self.materialize(pos)?);
+                    pos = self.after(pos).ok_or(Error::Syntax(pos))?;
+                }
+                Value::Array(items)
+            }
+            Node::Object(end) => {
+                let mut fields = BTreeMap::new();
+                let mut pos = i + 1;
+                while pos < *end {
+                    let key = self.as_str(pos).ok_or(Error::Syntax(pos))?;
+                    let value = self.after(pos).ok_or(Error::Syntax(pos))?;
+                    fields.insert(String::from(key), self.materialize(value)?);
+                    pos = self.after(value).ok_or(Error::Syntax(value))?;
+                }
+                Value::Object(fields)
+            }
+        })
+    }
+}
+
+// Share the grammar between a retained document and a discarded subtree.
+// The discard implementation stores neither nodes nor decoded strings.
+trait Sink<'a> {
+    fn string(&mut self, p: &mut Parser<'a>) -> Option<Node<'a>>;
+    fn push(&mut self, node: Node<'a>) -> usize;
+    fn close(&mut self, index: usize, object: bool) -> Result<(), Error>;
+}
+
+impl<'a> Sink<'a> for Document<'a> {
+    #[inline(always)]
+    fn string(&mut self, p: &mut Parser<'a>) -> Option<Node<'a>> {
+        if !p.eat(b'"') { return None; }
+        let first = p.string_run()?;
+        if p.eat(b'"') { return Some(Node::String(first)); }
+        let index = self.escaped.len();
+        self.escaped.push(p.escaped_string(first)?);
+        Some(Node::Escaped(index))
+    }
+
+    fn push(&mut self, node: Node<'a>) -> usize {
+        let index = self.nodes.len();
+        self.nodes.push(node);
+        index
+    }
+
+    fn close(&mut self, index: usize, object: bool) -> Result<(), Error> {
+        let end = self.nodes.len();
+        let slot = self.nodes.get_mut(index).ok_or(Error::Syntax(index))?;
+        *slot = if object { Node::Object(end) } else { Node::Array(end) };
+        Ok(())
+    }
+}
+
+#[derive(Drop)]
+struct Discard;
+
+impl<'a> Sink<'a> for Discard {
+    fn string(&mut self, p: &mut Parser<'a>) -> Option<Node<'a>> {
+        if !p.eat(b'"') { return None; }
+        loop {
+            p.string_run()?;
+            if p.eat(b'"') { return Some(Node::Null); }
+            if !p.eat(b'\\') { return None; }
+            p.escape()?;
+        }
+    }
+
+    fn push(&mut self, _node: Node<'a>) -> usize { 0 }
+    fn close(&mut self, _index: usize, _object: bool) -> Result<(), Error> { Ok(()) }
+}
+
+impl<'a> Parser<'a> {
+    pub(super) fn discard(&mut self, depth: u8) -> Result<(), Error> {
+        let mut sink = Discard;
+        self.space();
+        self.index_value(&mut sink, depth, false)
+    }
+
+    // Only a container needs a recursive call. Scalars can be appended
+    // directly in the loop that reads their parent.
+    #[inline(always)]
+    fn index_value<S: Sink<'a>>(&mut self, doc: &mut S, depth: u8, array: bool) -> Result<(), Error> {
+        let node = match self.peek() {
+            b'n' => { self.literal(b"null")?; Node::Null }
+            b't' => { self.literal(b"true")?; Node::Bool(true) }
+            b'f' => { self.literal(b"false")?; Node::Bool(false) }
+            b'"' => doc.string(self).ok_or(Error::Syntax(self.pos))?,
+            b'-' | b'0'..=b'9' => {
+                if array { return self.number_run(doc); }
+                let (token, end) = number::number_at(self.input, self.pos)?;
+                self.pos = end;
+                Node::Number(token)
+            }
+            b'[' => return self.index_array(doc, depth),
+            b'{' => return self.index_object(doc, depth),
+            _ => return Err(Error::Syntax(self.pos)),
+        };
+        doc.push(node);
+        Ok(())
+    }
+
+    // A comma belongs to this run only when another number follows.
+    // Leave every other separator to the ordinary container grammar.
+    #[inline(always)]
+    fn number_run<S: Sink<'a>>(&mut self, doc: &mut S) -> Result<(), Error> {
+        let mut pos = self.pos;
+        loop {
+            let (token, end) = number::number_at(self.input, pos)?;
+            doc.push(Node::Number(token));
+            if end < self.input.len() && self.input[end] == b',' {
+                let next = end + 1;
+                if next < self.input.len() && matches!(self.input[next], b'-' | b'0'..=b'9') {
+                    pos = next;
+                    continue;
+                }
+            }
+            self.pos = end;
+            return Ok(());
+        }
+    }
+
+    // Specialize the shared loop once per kind. An array has no key
+    // handling in its hot path and both loops have a constant closer.
+    #[inline(never)]
+    fn index_array<S: Sink<'a>>(&mut self, doc: &mut S, depth: u8) -> Result<(), Error> {
+        self.index_container(doc, depth, false)
+    }
+
+    #[inline(never)]
+    fn index_object<S: Sink<'a>>(&mut self, doc: &mut S, depth: u8) -> Result<(), Error> {
+        self.index_container(doc, depth, true)
+    }
+
+    #[inline(always)]
+    fn index_container<S: Sink<'a>>(&mut self, doc: &mut S, depth: u8, object: bool) -> Result<(), Error> {
+        if depth == 0 { return Err(Error::DepthLimit); }
+        self.next(); // index_value already matched the opener.
+        let close = if object { b'}' } else { b']' };
+        let index = doc.push(Node::Null);
+        self.space();
+        if self.eat(close) { return doc.close(index, object); }
+        loop {
+            if object {
+                let key = doc.string(self).ok_or(Error::Syntax(self.pos))?;
+                doc.push(key);
+                self.space();
+                if !self.eat(b':') { return Err(Error::Syntax(self.pos)); }
+                self.space();
+            }
+            self.index_value(doc, depth - 1, !object)?;
+            if !self.more(close)? { return doc.close(index, object); }
+        }
+    }
+}

@@ -10,7 +10,9 @@ taken out, where exactly the named ones must fail. So a test that would pass wit
 noticed, and so is a correction that a later change has undone.
 
 A correction is taken out as a merge would do it, file by file, so later changes elsewhere in the same
-file stay. The files under a folder named `tests` stay as they are.
+file stay. The files under a folder named `tests` stay as they are. Where a later change touched the same
+lines, or brought the same protection in words of its own, the entry has `taken_out_by`: a small patch of
+the sources of today that takes out the protection, and nothing else.
 
 That is how the corrections are measured whose tests `cargo` runs. The tests of the others are targets
 of Bazel, for a compiler that was built with the correction: see compiler_corrections.py.
@@ -21,18 +23,23 @@ record of guizo/measurements says of its tests. So the site needs no list of its
 
 from __future__ import annotations
 
+import io
 import json
+import os
 import re
 import shlex
 import subprocess
+import tarfile
 import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import lists
 from .upstream_tests import read_log, unread_ends
 
 SCHEMA = 1
+# With the files of the folder beside it, as lists.py reads them.
 REGISTRY = "guizo/registry/corrections.toml"
 # The corrections of before that registry.
 EARLIER = "guizo/site/faults.toml"
@@ -47,10 +54,22 @@ _KEYS = {"id", "fault", "author", "from", "patch_ids", "commit", "tests", "fails
 # What the site says of it.
 _WORDS = {"title", "part", "base", "here", "credit"}
 _OPTIONAL = {"changed", "asks", "anchor"}
+# The later corrections that changed the same lines, which go out with it.
+_UNDER = "under"
+# The patch that takes it out of the sources of today, where its commit no longer can.
+_OUT = "taken_out_by"
+OUT = "guizo/registry/corrections/out"
 # What is true, or is left out.
 _MARKS = {"home", "unsound"}
 # Who runs the tests of a correction.
 CARGO, BAZEL = "cargo", "bazel"
+# What a measurement looks at beside the registry: the sources, and what runs their tests.
+_LOOKS_AT = {
+    CARGO: ("antt", "guizo/tools/guizo_tools/corrections.py", "guizo/tools/guizo_tools/upstream_tests.py",
+            ".github/workflows/corrections.yml"),
+    BAZEL: ("rattle", "antt", "x86-model", "guizo/ci/compiler-correction.sh", "guizo/ci/bootstrap-resumable.sh", "guizo/ci/older_compiler.py",
+            ".github/workflows/compiler-correction.yml"),
+}
 _NAME = r"(?:[A-Z]?[0-9]+|[a-z0-9]+(?:-[a-z0-9]+)+)"
 _ID = re.compile(_NAME)
 _COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -75,6 +94,8 @@ class Correction:
     tests: tuple[str, ...]
     fails: tuple[str, ...]
     asks: str = CARGO
+    under: tuple[str, ...] = ()
+    taken_out_by: str = ""
 
     @property
     def words(self) -> dict[str, str]:
@@ -91,8 +112,8 @@ def parse(document: object) -> tuple[list[Correction], list[str]]:
     for position, item in enumerate(document.get("correction", []), start=1):
         where = f"correction {item.get('id', position)}" if isinstance(item, dict) else f"correction {position}"
         needs = _KEYS | _WORDS
-        if not isinstance(item, dict) or not needs <= set(item) <= needs | _OPTIONAL | _MARKS:
-            errors.append(f"{where}: needs the keys {', '.join(sorted(needs))}, and may have {', '.join(sorted(_OPTIONAL | _MARKS))}")
+        if not isinstance(item, dict) or not needs <= set(item) <= needs | _OPTIONAL | _MARKS | {_UNDER, _OUT}:
+            errors.append(f"{where}: needs the keys {', '.join(sorted(needs))}, and may have {', '.join(sorted(_OPTIONAL | _MARKS | {_UNDER, _OUT}))}")
             continue
         texts = [item[key] for key in ("id", "fault", "author", "commit", "tests", *sorted(_WORDS))] + [item.get(key, "-") for key in sorted(_OPTIONAL)]
         lists = [item[key] for key in ("from", "patch_ids", "fails")]
@@ -108,6 +129,10 @@ def parse(document: object) -> tuple[list[Correction], list[str]]:
         if not all(isinstance(it, list) and all(isinstance(one, str) and one for one in it) for it in lists) or not item["fails"]:
             errors.append(f"{where}: from, patch_ids and fails are lists of texts that are not empty, and fails has one")
             continue
+        under = item.get(_UNDER, ["-"])
+        if not isinstance(under, list) or not under or not all(isinstance(it, str) for it in under) or len(set(under)) != len(under):
+            errors.append(f"{where}: under names later corrections, each of them once, or is left out")
+            continue
         if not _ID.fullmatch(item["id"]) or item["id"] in {it.id for it in found}:
             errors.append(f"{where}: an id is a letter and a number, a number, or words with hyphens, and no two are alike")
             continue
@@ -120,6 +145,9 @@ def parse(document: object) -> tuple[list[Correction], list[str]]:
         asks, tests = item.get("asks", CARGO), tuple(shlex.split(item["tests"]))
         if asks not in (CARGO, BAZEL):
             errors.append(f"{where}: asks is {CARGO} or {BAZEL}")
+            continue
+        if _OUT in item and (asks != CARGO or item[_OUT] != f"{OUT}/{item['id']}.patch"):
+            errors.append(f"{where}: {_OUT} is {OUT}/{item['id']}.patch, for a correction that {CARGO} asks for, or is left out")
             continue
         if asks == BAZEL:
             failing = [it.partition(" ") for it in item["fails"]]
@@ -135,15 +163,45 @@ def parse(document: object) -> tuple[list[Correction], list[str]]:
         found.append(Correction(
             item["id"], item["fault"], item["author"], tuple(item["from"]), tuple(item["patch_ids"]),
             item.get("changed", ""), item["commit"], tests, tuple(item["fails"]), asks,
+            tuple(item.get(_UNDER, ())), item.get(_OUT, ""),
         ))
+    asked = {it.id: it.asks for it in found}
+    for it in found:
+        errors += [f"correction {it.id}: under names {name}, which is no other correction that {it.asks} asks for"
+                   for name in it.under if name == it.id or asked.get(name) != it.asks]
     return found, errors
 
 
 def load(root: Path) -> list[Correction]:
-    found, errors = parse(tomllib.loads((root / REGISTRY).read_text(encoding="utf-8")))
+    found, errors = parse(lists.read(root / REGISTRY))
     if errors:
         raise Unfit("; ".join(errors))
     return found
+
+
+def news(root: Path, base: str, asks: str) -> list[str]:
+    """What a measurement of HEAD would look at that the commit `base` does not have in the same form. Where there is
+    none, a measurement of `base` says all that one of HEAD would."""
+    def git(*command: str) -> bytes:
+        return subprocess.run(["git", *command], cwd=root, capture_output=True, check=True).stdout
+
+    def objects(commit: str) -> dict[str, str]:
+        lines = git("ls-tree", commit, "--", *_LOOKS_AT[asks]).decode().splitlines()
+        return {path: kept for kept, _, path in (line.partition("\t") for line in lines)}
+
+    def asked(commit: str) -> dict[str, tuple]:
+        """What the registry of a commit asks for. The words that the site says of a correction are not in it."""
+        there = git("ls-tree", "--name-only", commit, "--", REGISTRY, REGISTRY.removesuffix(".toml")).decode().split()
+        packed = git("archive", "--format=tar", commit, "--", *there)
+        with tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=io.BytesIO(packed)) as archive:
+            archive.extractall(folder, filter="data")
+            return {it.id: (it.commit, it.tests, it.fails, it.under, (Path(folder) / it.taken_out_by).read_bytes() if it.taken_out_by else b"")
+                    for it in asked_of(load(Path(folder)), asks)}
+
+    ours, theirs = objects("HEAD"), objects(base)
+    found = [path for path in _LOOKS_AT[asks] if ours.get(path) != theirs.get(path)]
+    entries, before = asked("HEAD"), asked(base)
+    return found + [f"correction {name}" for name in sorted(entries.keys() | before.keys()) if entries.get(name) != before.get(name)]
 
 
 @dataclass(frozen=True)
@@ -212,7 +270,7 @@ def within(root: Path, commit: str) -> list[str]:
 def open_ways(root: Path) -> list[str]:
     """The ways to a false statement that upstream's record lists as open, but for those that a correction shut whole."""
     listed = re.findall(r"^- ([A-Z]\d+), ", (root / RECORD).read_text(encoding="utf-8"), re.M)
-    taken, earlier = (tomllib.loads((root / it).read_text(encoding="utf-8")) for it in (REGISTRY, EARLIER))
+    taken, earlier = (lists.read(root / it) for it in (REGISTRY, EARLIER))
     told = [*(it["fault"] for it in taken["correction"]), *(it["source"] for it in earlier["fault"])]
     shut = {it[1] for line in told if (it := re.match(r"Fault ([A-Z]\d+) of upstream's record", line))}
     return [it for it in listed if it not in shut]
@@ -245,10 +303,68 @@ def is_a_test(path: str) -> bool:
     return "tests" in parts[:-1] or parts[-1] == "tests.rs"
 
 
-def check(root: Path, corrections: list[Correction], reasons: dict[str, str], base: str) -> list[str]:
+def lost_targets(root: Path, taken: list[Correction]) -> list[str]:
+    """The tests that a correction asks cargo for, by the name of a target that its package does not have."""
+    targets: dict[str, set[str]] = {}
+    for name in _git(root, "ls-files", "antt/*Cargo.toml").decode("utf-8").splitlines():
+        folder = (root / name).parent
+        said = tomllib.loads((root / name).read_text(encoding="utf-8"))
+        if "package" not in said:
+            continue
+        written = said.get("test", [])
+        named = {it.get("path", f"tests/{it['name']}.rs") for it in written}
+        found = [*folder.glob("tests/*.rs"), *folder.glob("tests/*/main.rs")] if said["package"].get("autotests", True) else []
+        targets[said["package"]["name"]] = {it["name"] for it in written} | {
+            it.parent.name if it.name == "main.rs" and it.parent.name != "tests" else it.stem
+            for it in found if it.relative_to(folder).as_posix() not in named}
+    lost = []
+    for it in asked_of(taken, CARGO):
+        asked = dict(zip(it.tests, it.tests[1:]))
+        package, target = asked.get("-p"), asked.get("--test")
+        if target and target not in targets.get(package, set()):
+            lost.append(f"correction {it.id}: {package} has no test {target}; its Cargo.toml may give it another name")
+    return lost
+
+
+def lost_tests(root: Path, taken: list[Correction]) -> list[str]:
+    """The tests that must fail without a correction, and that no source of the packages it asks cargo for has. It reads
+    the text and compiles nothing."""
+    folders = {}
+    for name in _git(root, "ls-files", "antt/*Cargo.toml").decode("utf-8").splitlines():
+        said = tomllib.loads((root / name).read_text(encoding="utf-8"))
+        if "package" in said:
+            folders[said["package"]["name"]] = (root / name).parent
+    there: dict[str, set[str]] = {}
+    lost = []
+    for it in asked_of(taken, CARGO):
+        packages = [name for flag, name in zip(it.tests, it.tests[1:]) if flag == "-p"]
+        for name in packages:
+            if name in folders and name not in there:
+                texts = (file.read_text(encoding="utf-8") for file in folders[name].rglob("*.rs"))
+                there[name] = {one for text in texts for one in re.findall(r"\bfn (\w+)", text)}
+        lost += [f"correction {it.id}: {' and '.join(packages)} has no test {name}" for name in it.fails
+                 if not any(name.rpartition("::")[2] in there.get(one, ()) for one in packages)]
+    return lost
+
+
+def stuck(root: Path, taken: list[Correction]) -> list[str]:
+    """The corrections that `measure` could not take out of the sources, by their commits or by their patches."""
+    known, found = {it.id: it for it in taken}, []
+    for it in asked_of(taken, CARGO):
+        try:
+            without(root, it, tuple(known[name] for name in it.under))
+        except Unfit as problem:
+            found.append(f"correction {problem}")
+    used = {it.taken_out_by for it in taken}
+    return found + [f"{OUT}/{it.name}: no correction is taken out by it" for it in sorted((root / OUT).glob("*"))
+                    if f"{OUT}/{it.name}" not in used]
+
+
+def check(root: Path, corrections: list[Correction], reasons: dict[str, str], base: str, core: str = "") -> list[str]:
     """What is wrong between the registry, the history and `reasons`, which says why each file differs from `base`.
 
-    A file that a correction made the same as in the base again has no reason, and needs none.
+    A file that a correction made the same as in the base again has no reason, and needs none. Nor does one that is as
+    in the commit `core`, if there is one: see provenance.py.
     """
     errors: list[str] = []
     known = {it.id for it in corrections}
@@ -263,7 +379,7 @@ def check(root: Path, corrections: list[Correction], reasons: dict[str, str], ba
         if not [path for path in files if not is_a_test(path)]:
             errors.append(f"{it.id}: the commit {it.commit} changes nothing but tests")
         for path in files:
-            if path not in reasons and _blob(root, base, path) == _blob(root, "HEAD", path):
+            if path not in reasons and _blob(root, "HEAD", path) in [_blob(root, at, path) for at in (base, core) if at]:
                 continue
             if it.id not in named_in(reasons.get(path, "")):
                 errors.append(f"{it.id}: the reason that policy.toml gives for {path} does not name it")
@@ -276,13 +392,27 @@ def _blob(root: Path, commit: str, path: str) -> bytes | None:
     return _git(root, "cat-file", "blob", f"{commit}:{path}") if listed else None
 
 
-def without(root: Path, correction: Correction) -> dict[str, bytes | None]:
-    """The files of the commit that is checked out, with this correction alone taken out. None: the file goes."""
+def without(root: Path, correction: Correction, later: tuple[Correction, ...] = ()) -> dict[str, bytes | None]:
+    """The files of the commit that is checked out, with this correction taken out. None: the file goes.
+
+    It goes alone, but for those of `later`, which changed the same lines after it. They go first, in their order.
+    """
+    undone: dict[str, bytes | None] = {}
+    for it in (*later, correction):
+        undone |= _taken_out(root, it, undone)
+    return undone
+
+
+def _taken_out(root: Path, correction: Correction, already: dict[str, bytes | None]) -> dict[str, bytes | None]:
+    """The files that change when a correction goes out of the sources, of which `already` has some otherwise."""
+    if correction.taken_out_by:
+        return _patched(root, correction, already)
     undone: dict[str, bytes | None] = {}
     for path in files_of(root, correction.commit):
         if is_a_test(path):
             continue
-        before, after, now = (_blob(root, at, path) for at in (f"{correction.commit}~1", correction.commit, "HEAD"))
+        before, after = (_blob(root, at, path) for at in (f"{correction.commit}~1", correction.commit))
+        now = already[path] if path in already else _blob(root, "HEAD", path)
         if now == after or (before is None and now is not None):
             # A file that the correction brought goes, with what a later change made of it.
             undone[path] = before
@@ -301,6 +431,27 @@ def without(root: Path, correction: Correction) -> dict[str, bytes | None]:
     if not undone:
         raise Unfit(f"{correction.id}: taking it out changes nothing, so the sources do not have it")
     return undone
+
+
+def _patched(root: Path, correction: Correction, already: dict[str, bytes | None]) -> dict[str, bytes | None]:
+    """The files that the patch of a correction changes, as it leaves them. It has to apply as it is."""
+    patch = root / correction.taken_out_by
+    if not patch.is_file():
+        raise Unfit(f"{correction.id}: there is no {correction.taken_out_by}")
+    text = patch.read_bytes()
+    paths = sorted({it.decode("utf-8") for it in re.findall(rb"^(?:---|\+\+\+) [ab]/([^\t\n]+)", text, re.M)})
+    if not paths or any(is_a_test(it) or not it.startswith("antt/") for it in paths):
+        raise Unfit(f"{correction.id}: {correction.taken_out_by} has to change files of antt, and no tests")
+    now = {it: already[it] if it in already else _blob(root, "HEAD", it) for it in paths}
+    with tempfile.TemporaryDirectory() as kept:
+        copy = Path(kept)
+        _write(copy, now)
+        done = subprocess.run(["git", "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", "-"], input=text, cwd=copy,
+                              env=os.environ | {"GIT_CEILING_DIRECTORIES": str(copy.parent)}, capture_output=True)
+        if done.returncode != 0:
+            said = done.stderr.decode("utf-8", "replace").strip().splitlines()
+            raise Unfit(f"{correction.id}: {correction.taken_out_by} does not apply: {said[0] if said else 'git says nothing'}")
+        return {it: (copy / it).read_bytes() if (copy / it).is_file() else None for it in paths}
 
 
 def asked_of(corrections: list[Correction], asks: str) -> list[Correction]:
@@ -357,11 +508,14 @@ def judge(correction: Correction, whole: dict, taken_out: dict) -> list[str]:
 
 
 def measure(
-    root: Path, corrections: list[Correction], out: Path, *, cargo: tuple[str, ...] = ("cargo",), limit: int = 1800
+    root: Path, corrections: list[Correction], out: Path, *, registry: list[Correction] | tuple[Correction, ...] = (),
+    cargo: tuple[str, ...] = ("cargo",), limit: int = 1800,
 ) -> list[dict]:
     """Runs the tests of each correction with it and without it, and keeps what they printed under `out`."""
     out.mkdir(parents=True, exist_ok=True)
     results: list[dict] = []
+    # A part may have a correction without the one that goes out with it.
+    known = {it.id: it for it in (*corrections, *registry)}
     with tempfile.TemporaryDirectory() as kept:
         copy = Path(kept)
         packed = copy / "sources.tar"
@@ -371,7 +525,7 @@ def measure(
         # First each run with every correction, so that the copy is built once for them all.
         whole = {it.id: _run(commands[it.id], copy / "antt", out / f"{it.id}.with.log", limit) for it in corrections}
         for it in corrections:
-            undone = without(root, it)
+            undone = without(root, it, tuple(known[name] for name in it.under))
             as_they_were = {path: (copy / path).read_bytes() if (copy / path).is_file() else None for path in undone}
             _write(copy, undone)
             taken_out = _run(commands[it.id], copy / "antt", out / f"{it.id}.without.log", limit)
@@ -383,6 +537,8 @@ def measure(
                 "taken_out_of": sorted(undone),
                 "with": whole[it.id],
                 "without": taken_out,
+                **({"with_it_went": list(it.under)} if it.under else {}),
+                **({"taken_out_by": it.taken_out_by} if it.taken_out_by else {}),
                 "problems": judge(it, whole[it.id], taken_out),
             })
     return results

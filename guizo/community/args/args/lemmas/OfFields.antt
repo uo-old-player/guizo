@@ -1,0 +1,138 @@
+-- The round trip of one field.
+from Rattle.args.specs.Fields use
+    AllRead, Back, FirstBad, GathersFlag, GathersMany, GathersSome, ScattersSome, GathersMaybe, GathersOne, IsSound, ScattersFlag, ScattersMany,
+    ScattersMaybe, ScattersOne, gathered_flag, values_of
+from Rattle.args.types use AtLeastOne, BadValue, Missing, Many, Maybe, Nothing, One, scan-Given, table-Problem
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ℕ, ◌≡◌, ⊤
+from std.Bool use Bool, false, true
+from native.List use drop, get_elem?
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌∙◌
+
+flag_on : (option : ℕ) (given : List scan-Given) → values_of given ≡ [ [] ] → gathered_flag option given ≡ Ok true
+flag_on option [] same = grind only (same)
+flag_on option (_ ∷ []) same = refl
+flag_on option (_ ∷ _ ∷ _) same = grind only (same)
+
+flag_off : (option : ℕ) (given : List scan-Given) → values_of given ≡ [] → gathered_flag option given ≡ Ok false
+flag_off option [] same = refl
+flag_off option (_ ∷ _) same = grind only (same)
+
+pub flag_back : Back Nothing GathersFlag ScattersFlag ⊤
+flag_back true values are = (inr are, λ _ option default given result same is. is ∙ flag_on option given (same ∙ are))
+flag_back false values are = (inl are, λ _ option default given result same is. is ∙ flag_off option given (same ∙ are))
+
+mod _ {T : Type 0} (reads : List ℕ → Option T → Type 0) (shows : T → List ℕ → Type 0) where
+  one_read : IsSound shows reads → (self : T) (text : List ℕ) → shows self text → (option : ℕ) (default : Option (List ℕ))
+      (given : List scan-Given) (result : Result T table-Problem) → values_of given ≡ [ text ]
+      → GathersOne reads option default given result → result ≡ Ok self
+  one_read sound self text shown option default (one ∷ []) (Ok value) same is = grind only (sound self text (Some value) shown, same, is)
+  one_read sound self text shown option default (one ∷ []) (Err _) same is = grind only (sound self text None shown, same, is.0)
+  one_read sound self text shown option default (_ ∷ _ ∷ _) result same is = grind only (same)
+  one_read sound self text shown option default [] result same is = grind only (same)
+
+  pub one_back : Back One (GathersOne reads) (ScattersOne shows) (IsSound shows reads)
+  one_back self values (text, shown, are) =
+      ((text, are), λ sound option default given result same is.
+        one_read sound self text shown option default given result (same ∙ are) is)
+
+  some_read : IsSound shows reads → (self : T) (text : List ℕ) → shows self text → (option : ℕ) (default : Option (List ℕ))
+      (given : List scan-Given) (result : Result (Option T) table-Problem) → values_of given ≡ [ text ]
+      → GathersMaybe reads option default given result → result ≡ Ok (Some self)
+  some_read sound self text shown option default (one ∷ []) (Ok (Some value)) same is =
+      grind only (sound self text (Some value) shown, same, is)
+  some_read sound self text shown option default (one ∷ []) (Ok None) same is = absurd is
+  some_read sound self text shown option default (one ∷ []) (Err _) same is = grind only (sound self text None shown, same, is.0)
+  some_read sound self text shown option default (_ ∷ _ ∷ _) result same is = grind only (same)
+  some_read sound self text shown option default [] result same is = grind only (same)
+
+  none_read : (option : ℕ) (default : Option (List ℕ)) (given : List scan-Given) (result : Result (Option T) table-Problem)
+      → values_of given ≡ [] → GathersMaybe reads option default given result → result ≡ Ok None
+  none_read option default [] result same is = is
+  none_read option default (_ ∷ _) result same is = grind only (same)
+
+  pub maybe_back : Back Maybe (GathersMaybe reads) (ScattersMaybe shows) (IsSound shows reads)
+  maybe_back (Some self) values (text, shown, are) =
+      (inr (text, are), λ sound option default given result same is.
+        some_read sound self text shown option default given result (same ∙ are) is)
+  maybe_back None values are = (inl are, λ _ option default given result same is. none_read option default given result (same ∙ are) is)
+
+  all_read : IsSound shows reads → (self : List T) (values : List (List ℕ)) → ScattersMany shows self values
+      → (given : List scan-Given) → values_of given ≡ values → (read : List T) → AllRead reads given read → read ≡ self
+  unfolding ScattersMany AllRead
+  all_read sound [] [] _ [] same [] is = refl
+  all_read sound (value ∷ self) (text ∷ values) (shown, later) (one ∷ given) same (it ∷ read) (is, are) =
+      grind only (sound value text (Some it) shown, same, is, all_read sound self values later given (grind only (same)) read are)
+  all_read sound [] [] _ (_ ∷ _) same read is = grind only (same)
+  all_read sound (_ ∷ _) (_ ∷ _) _ [] same read is = grind only (same)
+  all_read sound [] [] _ [] same (_ ∷ _) is = absurd is
+  all_read sound (_ ∷ _) (_ ∷ _) _ (_ ∷ _) same [] is = absurd is
+  all_read sound [] (_ ∷ _) none given same read is = absurd none
+  all_read sound (_ ∷ _) [] none given same read is = absurd none
+
+  none_bad : IsSound shows reads → (self : List T) (values : List (List ℕ)) → ScattersMany shows self values
+      → (given : List scan-Given) → values_of given ≡ values → (option : ℕ) (problem : table-Problem)
+      → FirstBad reads option given problem → ⊥
+  unfolding ScattersMany FirstBad
+  none_bad sound (value ∷ self) (text ∷ values) (shown, later) (one ∷ given) same option problem (inl bad) =
+      grind only (sound value text None shown, same, bad.0)
+  none_bad sound (value ∷ self) (text ∷ values) (shown, later) (one ∷ given) same option problem (inr (_, _, bad)) =
+      none_bad sound self values later given (grind only (same)) option problem bad
+  none_bad sound [] [] _ (_ ∷ _) same option problem bad = grind only (same)
+  none_bad sound self values _ [] same option problem bad = absurd bad
+  none_bad sound [] (_ ∷ _) none given same option problem bad = absurd none
+  none_bad sound (_ ∷ _) [] none given same option problem bad = absurd none
+
+  pub many_back : Back Many (GathersMany reads) (ScattersMany shows) (IsSound shows reads)
+  many_back self values are = (tt, back) where
+    back : IsSound shows reads → (option : ℕ) (default : Option (List ℕ)) (given : List scan-Given)
+        (result : Result (List T) table-Problem) → values_of given ≡ values → GathersMany reads option default given result
+        → result ≡ Ok self
+    back sound option default given (Ok read) same is = grind only (all_read sound self values are given same read is)
+    back sound option default given (Err problem) same is = absurd (none_bad sound self values are given same option problem is)
+
+  nothing_shown : {first : T} {rest : List T} → ScattersMany shows (first ∷ rest) [] → ⊥
+  unfolding ScattersMany
+  nothing_shown none = none
+
+  pub at_least_back : Back AtLeastOne (GathersSome reads) (ScattersSome shows) (IsSound shows reads)
+  at_least_back (first, rest) values are = (tt, back) where
+    back : IsSound shows reads → (option : ℕ) (default : Option (List ℕ)) (given : List scan-Given)
+        (result : Result (T × List T) table-Problem) → values_of given ≡ values
+        → GathersSome reads option default given result → result ≡ Ok (first, rest)
+    back sound option default [] result same is = absurd (nothing_shown (subst (ScattersMany shows (first ∷ rest)) (sym same) are))
+    back sound option default (one ∷ given) (Ok (value, more)) same is =
+        grind only (all_read sound (first ∷ rest) values are (one ∷ given) same (value ∷ more) is)
+    back sound option default (one ∷ given) (Err problem) same is =
+        absurd (none_bad sound (first ∷ rest) values are (one ∷ given) same option problem is)
+
+
+-- One step each, for the code that reads and writes a `NonEmpty`.
+mod _ {T : Type 0} (reads : List ℕ → Option T → Type 0) (option : ℕ) (default : Option (List ℕ)) where
+  pub some_none : GathersSome reads option default [] (Err (Missing option))
+  some_none = refl
+
+  pub some_bad : (given : List scan-Given) (first : scan-Given) → get_elem? given 0 ≡ Some first → reads first.value None
+      → GathersSome reads option default given (Err (BadValue first.at option))
+  unfolding FirstBad
+  some_bad (one ∷ given) first is bad = inl (grind only (is, bad), grind only (is))
+  some_bad [] first is bad = absurd (grind only (is))
+
+  pub some_all_read : (given : List scan-Given) (first : scan-Given) (value : T) (rest : List T) → get_elem? given 0 ≡ Some first
+      → reads first.value (Some value) → AllRead reads (drop 1 given) rest → GathersSome reads option default given (Ok (value, rest))
+  unfolding AllRead
+  some_all_read (one ∷ given) first value rest is good all = grind only (is, good, all)
+  some_all_read [] first value rest is good all = absurd (grind only (is))
+
+  pub some_later_bad : (given : List scan-Given) (first : scan-Given) (value : T) (problem : table-Problem)
+      → get_elem? given 0 ≡ Some first → reads first.value (Some value) → FirstBad reads option (drop 1 given) problem
+      → GathersSome reads option default given (Err problem)
+  unfolding FirstBad
+  some_later_bad (one ∷ given) first value problem is good bad = inr (value, grind only (is, good), bad)
+  some_later_bad [] first value problem is good bad = absurd (grind only (is))
+
+pub scatters_some : {T : Type 0} (shows : T → List ℕ → Type 0) (first : T) (rest : List T) (text : List ℕ) (texts : List (List ℕ))
+    → shows first text → ScattersMany shows rest texts → ScattersSome shows (first, rest) (text ∷ texts)
+unfolding ScattersMany
+scatters_some shows first rest text texts shown more = (shown, more)

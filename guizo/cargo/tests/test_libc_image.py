@@ -44,6 +44,8 @@ class Foreign(Fake):
         self.refusal = NEEDS_IMAGE
         self.release_says = release_says
         self.cc_status, self.cc_err = 0, ""
+        self.libraries = []
+        self.assembly, self.rustc_status = "", 0
 
     def __call__(self, command, cwd):
         name = Path(command[0]).name
@@ -52,13 +54,26 @@ class Foreign(Fake):
             if self.cc_status == 0:
                 Path(command[command.index("-o") + 1]).write_bytes(b"image")
             return self.cc_status, "", self.cc_err
+        if name == "rustc":
+            self.calls.append((list(command), Path(cwd)))
+            (made,) = [it for it in command if it.startswith("obj=")]
+            Path(made[len("obj="):]).write_bytes(b"assembled")
+            return self.rustc_status, "", "error: invalid instruction\n" if self.rustc_status else ""
         if command[1] == "build" and self.refusal:
             self.calls.append((list(command), Path(cwd)))
             return 1, "", ("note: this build checks no proof\n" + (self.release_says if "-O3" in command
                                                                  else self.refusal))
         if command[1] == "imports":
             self.calls.append((list(command), Path(cwd)))
-            Path(command[command.index("--output") + 1]).write_bytes(b"imports")
+            Path(command[command.index("--output") + 1]).write_bytes(b"imports " + self.assembly.encode())
+            return 0, "", ""
+        if command[1] == "shims":
+            self.calls.append((list(command), Path(cwd)))
+            out = Path(cwd) / command[command.index("--output") + 1]
+            out.write_text("// Generated.\n" + "".join('\n#[link(name = "%s")]\nunsafe extern "C" {}\n' % it
+                                                       for it in self.libraries)
+                           + ("\nunsafe extern \"C\" fn %s() {}\n" % self.assembly if self.assembly else ""),
+                           encoding="utf-8")
             return 0, "", ""
         if command[1] == "link":
             self.calls.append((list(command), Path(cwd)))
@@ -69,7 +84,8 @@ class Foreign(Fake):
         return super().__call__(command, cwd)
 
     def tools(self):
-        return [Path(c[0]).name if Path(c[0]).name in ("cc", "gcc", "clang") else c[1] for c, _ in self.calls]
+        return [Path(c[0]).name if Path(c[0]).name in ("cc", "gcc", "clang", "rustc") else c[1]
+                for c, _ in self.calls]
 
 
 class ForeignBase(Base):
@@ -123,6 +139,17 @@ class Link(ForeignBase):
         out = folder / "target/debug"
         self.assertEqual(cc, [str(self.bin / "cc"), "-o", str(out / ".hello.image"),
                               str(out / ".hello.imports.o"), "-lc"])
+
+    def test_the_libraries_that_a_link_names_come_before_libc(self):
+        folder = self.libc_program()
+        write(folder / "src/main.rt", '#[link(name = "z")]\nunsafe extern "C" { fn zlibVersion() -> *const u8; }\n'
+              'fn main() { unsafe { zlibVersion() }; }\n')
+        self.fake.libraries = ["z", "stdc++"]
+        code, _, err = self.build(folder)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.fake.tools()[-4:], ["shims", "imports", "cc", "link"])
+        (cc,) = [c for c, _ in self.fake.calls if Path(c[0]).name == "cc"]
+        self.assertEqual(cc[-3:], ["-lz", "-lstdc++", "-lc"])
 
     def test_link_takes_the_image_the_crates_objects_and_the_librarys(self):
         folder = self.libc_program()
@@ -250,6 +277,54 @@ class Link(ForeignBase):
         self.assertEqual(code, 0, err)
         self.assertIn("Running `target/debug/hello`", err)
         self.assertEqual(self.fake.tools()[-1], "link")
+
+
+class Assembly(ForeignBase):
+    """A crate with an `asm!`: rustc compiles its shims, which have the assembly."""
+
+    def setUp(self):
+        super().setUp()
+        self.put_cc("rustc")
+        self.fake.assembly = "rattle_asm_0123456789abcdef"
+
+    def test_rustc_makes_an_object_of_the_shims_for_the_image(self):
+        folder = self.libc_program()
+        code, _, err = self.build(folder)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.fake.tools()[-5:], ["imports", "shims", "rustc", "cc", "link"])
+        out = folder / "target/debug"
+        (rustc,) = [c for c, _ in self.fake.calls if Path(c[0]).name == "rustc"]
+        self.assertEqual(rustc[0], str(self.bin / "rustc"))
+        self.assertEqual(rustc[-2:], ["obj=%s" % (out / ".hello.hello.asm.o"), str(out / "hello.shims.rs")])
+        (cc,) = [c for c, _ in self.fake.calls if Path(c[0]).name == "cc"]
+        self.assertEqual(cc[-3:], [str(out / ".hello.imports.o"), str(out / ".hello.hello.asm.o"), "-lc"])
+        self.assertFalse((out / ".hello.hello.asm.o").exists())
+
+    def test_without_an_asm_there_are_no_shims_and_no_rustc(self):
+        self.fake.assembly = ""
+        self.assertEqual(self.build(self.libc_program())[0], 0)
+        self.assertNotIn("shims", self.fake.tools())
+        self.assertNotIn("rustc", self.fake.tools())
+
+    def test_without_rustc_the_message_says_what_is_missing_and_how_to_get_it(self):
+        (self.bin / "rustc").unlink()
+        folder = self.libc_program()
+        code, _, err = self.build(folder)
+        self.assertEqual(code, 101)
+        self.assertIn("`hello` has an `asm!`, which rustc assembles, and `rustc` is not in PATH", err)
+        self.assertNotIn("cc", self.fake.tools())
+        self.assertFalse((folder / "target/debug/hello").exists())
+
+    def test_what_rustc_refuses_is_shown_and_leaves_no_program(self):
+        self.fake.rustc_status = 1
+        folder = self.libc_program()
+        code, _, err = self.build(folder)
+        self.assertEqual(code, 101)
+        self.assertIn("invalid instruction", err)
+        self.assertIn("rustc could not assemble an `asm!` of `hello`", err)
+        self.assertNotIn("cc", self.fake.tools())
+        self.assertFalse((folder / "target/debug/hello").exists())
+        self.assertFalse((folder / "target/debug/.hello.hello.asm.o").exists())
 
 
 class NoCCompiler(ForeignBase):
@@ -397,6 +472,35 @@ class RealCompiler(unittest.TestCase):
                     self.assertEqual((done.returncode, done.stdout), (0, expected), done.stderr)
                     self.assertIn("Linking `%s` with libc" % folder.name, done.stderr)
                     self.assertEqual(done.stderr.count("nothing was proved"), 1)
+
+    def test_a_library_of_c_that_a_link_names_is_linked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "twice.c").write_text("int twice(int it) { return 2 * it; }\n", encoding="utf-8")
+            subprocess.run(["cc", "-c", "twice.c", "-o", "twice.o"], cwd=tmp, check=True)
+            subprocess.run(["ar", "rcs", "libguizotwice.a", "twice.o"], cwd=tmp, check=True)
+            folder = self.make(tmp, "linked", '#[link(name = "guizotwice")]\nunsafe extern "C" '
+                               '{ safe fn twice(it: i32) -> i32; }\nfn main() { println!("{}", twice(21)); }\n')
+            done = self.cargo(folder, "run")
+            if "unknown attribute" in done.stderr:
+                self.skipTest("later than this compiler: it does not know `#[link]`")
+            self.assertNotEqual(done.returncode, 0)  # the linker has not been told where it is
+            self.assertIn("with libc and `guizotwice`", done.stderr)
+            with mock.patch.dict(os.environ, LIBRARY_PATH=str(tmp)):
+                for level in ((), ("--release",)):
+                    done = self.cargo(folder, "run", *level)
+                    self.assertEqual((done.returncode, done.stdout), (0, "42\n"), done.stderr)
+
+    @unittest.skipUnless(shutil.which("rustc"), "needs rustc")
+    def test_an_asm_runs_at_both_levels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = self.make(Path(tmp), "assembly", 'use std::arch::asm;\nfn main() {\n    let mut it = 40u64;\n'
+                               '    unsafe { asm!("add {}, {}", inout(reg) it, const 2) };\n    println!("{it}");\n}\n')
+            for level in ((), ("--release",)):
+                done = self.cargo(folder, "run", *level)
+                if "nothing named `asm` is in scope" in done.stderr:
+                    self.skipTest("later than this compiler: it does not know `asm!`")
+                self.assertEqual((done.returncode, done.stdout), (0, "42\n"), done.stderr)
 
 
 if __name__ == "__main__":

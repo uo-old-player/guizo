@@ -1,0 +1,143 @@
+// Copyright 2026 Qubitpage
+// SPDX-License-Identifier: Apache-2.0
+// From rattle/compiler/backend/codegen/targets/src/lib.rt of the fork lambda-world/rattle-zen at commit 7ba930c0d, which has it
+// from qubitpage/rattle-windows.
+// Modified by the Guizo project: only the link for ARM64 Linux is here, over the runtime of x86-64 Linux as it is.
+
+//! Linking a program for ARM64 Linux. **Nothing here is proved.**
+//!
+//! There is no second generator of code. The objects hold the x86-64 code that the compiler's generators wrote, and the
+//! runtime is that of x86-64 Linux. `arm64` translates every function, and `elf` writes the file. A system call goes to a
+//! routine that makes the one of ARM64 Linux (`arm64/asm/emu.c`).
+//!
+//! No proved crate may depend on this one (its rule says `proved = False`), and only `compiler/cli/link_arm64`, which has no
+//! verdict either, does. A program that calls foreign code is refused.
+
+#![targets("x86_64-linux")]
+
+pub mod elf;
+
+use arm64::{Reference, translate};
+use base::{ItemId, Name};
+use codegen::program::{byte_routines, declare_main};
+use codegen::{BuildError, fills, system_calls};
+use limits::CompilationConfig;
+use link::Rope;
+use object::{Batch, Code, Contents, Declaration, Definition, Field, Object, Relocation, Runtime, Symbol};
+use pool::Pool;
+use runtime::RuntimeConfig;
+
+/// Why there is no program.
+#[derive(Debug, Drop)]
+pub enum Error {
+    /// The link itself, as for x86-64.
+    Build(BuildError),
+    /// Some of this item's x86-64 code has no translation, and why.
+    Untranslated(Name, String),
+}
+
+/// Like `codegen::link_program`, for ARM64 Linux. `objects` hold all that their crates declare, and only what `main` reaches
+/// is translated. No theorem covers it.
+pub fn link_program(
+    objects: Vec<Object>,
+    main_crate: &str,
+    limits: CompilationConfig,
+    config: RuntimeConfig,
+    pool: &Pool,
+) -> Result<Rope, Error> {
+    let main = ItemId::root(main_crate).child("main");
+    let mut needed = link_prune::prune(&objects, vec![main], pool);
+    // The whole objects are not used again, and freeing them is slow.
+    std::mem::forget(objects);
+
+    let fills = fills::unproved(&[fills::holders(&needed, pool)]).map_err(|error| Error::Build(error))?;
+    let reserve = tables::stack_reserve();
+    if !config.is_for(reserve) {
+        return Err(Error::Build(BuildError::OtherReserve));
+    }
+    fills::check_short(&fills).map_err(|error| Error::Build(error))?;
+    let calls = system_calls::in_objects(&needed, pool);
+    needed.push(runtime::object(declare_main(main_crate), &calls, &fills, config, reserve));
+    needed.push(runtime::unproved_routines(&calls));
+    needed.push(tables::object(limits));
+    needed.push(byte_routines());
+
+    let mut translated = Vec::with_capacity(needed.len() + 1);
+    for object in &needed {
+        translated.push(translated_object(object)?);
+    }
+    translated.push(system_call_object());
+    std::mem::forget(needed);
+    let linked = elf::link_arm64(&mut translated, pool);
+    std::mem::forget(translated);
+    linked.map_err(|error| Error::Build(BuildError::Link(error)))
+}
+
+/// Where translated code sends the system calls that need a stack.
+fn system_call_routine() -> Symbol {
+    Symbol::Runtime(Runtime::SystemCall(ItemId::root("_arm64_system_call")))
+}
+
+fn system_call_object() -> Object {
+    let declaration = Declaration::new(system_call_routine(), Name::new("_arm64_system_call"), Vec::new());
+    let code = Code::new(arm64::blob::system_call(), Vec::new());
+    Object::new(vec![Definition::new(declaration, Contents::Code(code))], Vec::new())
+}
+
+fn translated_object(object: &Object) -> Result<Object, Error> {
+    let mut batches = Vec::with_capacity(object.batches().len());
+    for batch in object.batches() {
+        let mut definitions = Vec::with_capacity(batch.definitions().len());
+        for definition in batch.definitions() {
+            definitions.push(translated_definition(definition)?);
+        }
+        batches.push(Batch::new(definitions));
+    }
+    Ok(Object::from_batches(batches, object.imports().to_vec()))
+}
+
+/// Tables stay as they are, and so does the structure that lies among the runtime's code.
+fn translated_definition(definition: &Definition) -> Result<Definition, Error> {
+    let symbol = definition.symbol();
+    let is_code = matches!(symbol, Symbol::Function(_) | Symbol::Thunk(_) | Symbol::Runtime(_));
+    let code = match definition.contents() {
+        Contents::Code(code) if is_code && symbol != Symbol::Runtime(Runtime::IgnoreAction) => code,
+        _ => return Ok(definition.clone()),
+    };
+    let name = definition.declaration().name();
+
+    let mut references = Vec::with_capacity(code.relocations().len());
+    for it in code.relocations() {
+        let is_address = match it.field() {
+            Field::Near => false,
+            Field::Address(_) => true,
+            _ => return Err(Error::Untranslated(name.clone(), String::from("a far reference"))),
+        };
+        references.push(Reference { offset: it.offset(), is_address });
+    }
+    // The routines on bytes work for one thread at a time. What the others share, they read and write without locks.
+    let is_alone = matches!(symbol, Symbol::Runtime(Runtime::Copy | Runtime::Fill | Runtime::Compare | Runtime::Remainder));
+    let is_shared = matches!(symbol, Symbol::Runtime(_)) && !is_alone;
+    // The runtime is made by its own generator, and has neither tables nor constants.
+    let is_optimized = !matches!(symbol, Symbol::Runtime(_));
+    let translated = match translate(code.bytes(), &references, is_shared, is_optimized) {
+        Ok(it) => it,
+        Err(why) => return Err(Error::Untranslated(name.clone(), why)),
+    };
+
+    let mut bytes = Vec::with_capacity(translated.bytes.len() + 4);
+    if symbol == Symbol::Runtime(Runtime::Start) {
+        // Linux gives the arguments at its own stack pointer.
+        bytes.extend_from_slice(&arm64::FIRST_INSTRUCTION.to_le_bytes());
+    }
+    let before = bytes.len() as u32;
+    bytes.extend_from_slice(&translated.bytes);
+    let mut relocations = Vec::with_capacity(translated.words.len());
+    for (it, word) in code.relocations().iter().zip(translated.words.iter()) {
+        relocations.push(Relocation::new(*word + before, Field::WordLow, it.target()));
+    }
+    for word in translated.words.iter().skip(references.len()) {
+        relocations.push(Relocation::new(*word + before, Field::WordLow, system_call_routine()));
+    }
+    Ok(Definition::new(definition.declaration().clone(), Contents::Code(Code::new(bytes, relocations))))
+}

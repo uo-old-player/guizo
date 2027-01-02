@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+# After Blood, https://github.com/anomalyco/blood, commit 63a0c19c18d48c8789183b847d10446208451af2, MIT:
+# the idea of files for this editor. No code of it is here.
+
+# To add to ~/.config/helix/languages.toml, with ~/.guizo/bin in the PATH. `hx --health rattle` says what it found.
+
+[language-server.guizo]
+command = "guizo"
+args = ["lsp"]
+
+[[language]]
+name = "rattle"
+scope = "source.rattle"
+file-types = ["rt"]
+roots = []
+comment-token = "//"
+indent = { tab-width = 4, unit = "    " }
+grammar = "rust"
+language-servers = ["guizo"]

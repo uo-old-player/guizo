@@ -1,0 +1,50 @@
+zune-core 0.5.4, MIT OR Apache-2.0 OR Zlib, https://github.com/etemesi254/zune-image
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/options/decoder.rs
++++ b/src/options/decoder.rs
+@@ -538,7 +538,7 @@
+             // where we can do runtime check if feature is present
+             #[cfg(feature = "std")]
+             {
+-                if is_x86_feature_detected!("sse2") {
++                if cfg!(target_feature = "sse2") {
+                     return true;
+                 }
+             }
+@@ -571,7 +571,7 @@
+             // where we can do runtime check if feature is present
+             #[cfg(feature = "std")]
+             {
+-                if is_x86_feature_detected!("sse3") {
++                if cfg!(target_feature = "sse3") {
+                     return true;
+                 }
+             }
+@@ -603,7 +603,7 @@
+             // where we can do runtime check if feature is present
+             #[cfg(feature = "std")]
+             {
+-                if is_x86_feature_detected!("sse4.1") {
++                if cfg!(target_feature = "sse4.1") {
+                     return true;
+                 }
+             }
+@@ -635,7 +635,7 @@
+             // where we can do runtime check if feature is present
+             #[cfg(feature = "std")]
+             {
+-                if is_x86_feature_detected!("avx") {
++                if cfg!(target_feature = "avx") {
+                     return true;
+                 }
+             }
+@@ -667,7 +667,7 @@
+             // where we can do runtime check if feature is present
+             #[cfg(feature = "std")]
+             {
+-                if is_x86_feature_detected!("avx2") {
++                if cfg!(target_feature = "avx2") {
+                     return true;
+                 }
+             }

@@ -1,0 +1,907 @@
+// SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: from_bytes refuses a wrong bitmap cardinality, unsorted arrays and runs that overlap or pass 65535.
+
+//! `rattle-roaring`: Compressed hybrid Roaring 32-bit `RoaringBitmap` and 64-bit `RoaringTreemap`
+//! with `Array` (`<= 4096`), `Bitmap` (`[u64; 1024]`), and RLE `Runs` containers.
+
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use std::boxed::Box;
+use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
+use std::vec::Vec;
+
+const ARRAY_MAX: usize = 4096;
+const BITMAP_WORDS: usize = 1024;
+const MAGIC_ROARING: &[u8; 4] = b"RBM1";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoaringError {
+    InvalidMagic,
+    TruncatedBuffer,
+    InvalidContainerTag(u8),
+    UnsortedData,
+}
+
+#[derive(Clone, Debug)]
+enum Container {
+    Array(Vec<u16>),
+    Bitmap(Box<[u64; BITMAP_WORDS]>, u32),
+    Runs(Vec<(u16, u16)>), // (start, length_minus_1)
+}
+
+impl Container {
+    fn len(&self) -> u64 {
+        match self {
+            Container::Array(v) => v.len() as u64,
+            Container::Bitmap(_, card) => *card as u64,
+            Container::Runs(runs) => runs.iter().map(|&(_, l)| (l as u64) + 1).sum(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn contains(&self, lo: u16) -> bool {
+        match self {
+            Container::Array(v) => v.binary_search(&lo).is_ok(),
+            Container::Bitmap(words, _) => {
+                let w = (lo as usize) >> 6;
+                let b = (lo as usize) & 63;
+                ((words[w] >> b) & 1) != 0
+            }
+            Container::Runs(runs) => {
+                for &(start, len_m1) in runs {
+                    let end = start.saturating_add(len_m1);
+                    if lo < start {
+                        return false;
+                    }
+                    if lo <= end {
+                        return true;
+                    }
+                }
+                false
+            }
+        }
+    }
+
+    fn to_bitmap_words(&self) -> ([u64; BITMAP_WORDS], u32) {
+        match self {
+            Container::Bitmap(words, card) => (**words, *card),
+            Container::Array(v) => {
+                let mut words = [0u64; BITMAP_WORDS];
+                for &x in v {
+                    words[(x as usize) >> 6] |= 1u64 << ((x as usize) & 63);
+                }
+                (words, v.len() as u32)
+            }
+            Container::Runs(runs) => {
+                let mut words = [0u64; BITMAP_WORDS];
+                let mut card = 0u32;
+                for &(start, len_m1) in runs {
+                    let end = (start as u32) + (len_m1 as u32);
+                    let mut x = start as u32;
+                    while x <= end {
+                        words[(x as usize) >> 6] |= 1u64 << ((x as usize) & 63);
+                        card += 1;
+                        x += 1;
+                    }
+                }
+                (words, card)
+            }
+        }
+    }
+
+    fn from_bitmap_words(words: [u64; BITMAP_WORDS]) -> Option<Container> {
+        let card: u32 = words.iter().map(|w| w.count_ones()).sum();
+        if card == 0 {
+            return None;
+        }
+        if (card as usize) <= ARRAY_MAX {
+            let mut arr = Vec::with_capacity(card as usize);
+            let mut wi = 0usize;
+            while wi < BITMAP_WORDS {
+                let mut w = words[wi];
+                while w != 0 {
+                    let tz = w.trailing_zeros() as usize;
+                    arr.push(((wi << 6) | tz) as u16);
+                    w &= w - 1;
+                }
+                wi += 1;
+            }
+            Some(Container::Array(arr))
+        } else {
+            Some(Container::Bitmap(Box::new(words), card))
+        }
+    }
+
+    fn materialize_unpacked(&mut self) {
+        if matches!(self, Container::Runs(_)) {
+            let (words, _) = self.to_bitmap_words();
+            if let Some(c) = Container::from_bitmap_words(words) {
+                *self = c;
+            } else {
+                *self = Container::Array(Vec::new());
+            }
+        }
+    }
+
+    fn insert(&mut self, lo: u16) -> bool {
+        self.materialize_unpacked();
+        match self {
+            Container::Array(v) => match v.binary_search(&lo) {
+                Ok(_) => false,
+                Err(pos) => {
+                    v.insert(pos, lo);
+                    if v.len() > ARRAY_MAX {
+                        let (words, card) = self.to_bitmap_words();
+                        *self = Container::Bitmap(Box::new(words), card);
+                    }
+                    true
+                }
+            },
+            Container::Bitmap(words, card) => {
+                let w = (lo as usize) >> 6;
+                let mask = 1u64 << ((lo as usize) & 63);
+                if (words[w] & mask) != 0 {
+                    false
+                } else {
+                    words[w] |= mask;
+                    *card += 1;
+                    true
+                }
+            }
+            Container::Runs(_) => unreachable!(),
+        }
+    }
+
+    fn remove(&mut self, lo: u16) -> bool {
+        self.materialize_unpacked();
+        match self {
+            Container::Array(v) => match v.binary_search(&lo) {
+                Ok(pos) => {
+                    v.remove(pos);
+                    true
+                }
+                Err(_) => false,
+            },
+            Container::Bitmap(words, card) => {
+                let w = (lo as usize) >> 6;
+                let mask = 1u64 << ((lo as usize) & 63);
+                if (words[w] & mask) == 0 {
+                    false
+                } else {
+                    words[w] &= !mask;
+                    *card -= 1;
+                    if (*card as usize) <= ARRAY_MAX {
+                        if let Some(c) = Container::from_bitmap_words(**words) {
+                            *self = c;
+                        }
+                    }
+                    true
+                }
+            }
+            Container::Runs(_) => unreachable!(),
+        }
+    }
+
+    fn iter_u16(&self) -> Vec<u16> {
+        match self {
+            Container::Array(v) => v.clone(),
+            Container::Bitmap(words, card) => {
+                let mut out = Vec::with_capacity(*card as usize);
+                let mut wi = 0usize;
+                while wi < BITMAP_WORDS {
+                    let mut w = words[wi];
+                    while w != 0 {
+                        let tz = w.trailing_zeros() as usize;
+                        out.push(((wi << 6) | tz) as u16);
+                        w &= w - 1;
+                    }
+                    wi += 1;
+                }
+                out
+            }
+            Container::Runs(runs) => {
+                let mut out = Vec::with_capacity(self.len() as usize);
+                for &(start, len_m1) in runs {
+                    let end = (start as u32) + (len_m1 as u32);
+                    let mut x = start as u32;
+                    while x <= end {
+                        out.push(x as u16);
+                        x += 1;
+                    }
+                }
+                out
+            }
+        }
+    }
+
+    fn run_optimize(&mut self) {
+        let vals = self.iter_u16();
+        if vals.is_empty() {
+            return;
+        }
+        let mut runs: Vec<(u16, u16)> = Vec::new();
+        let mut start = vals[0];
+        let mut prev = vals[0];
+        for &v in &vals[1..] {
+            if v == prev + 1 {
+                prev = v;
+            } else {
+                runs.push((start, prev - start));
+                start = v;
+                prev = v;
+            }
+        }
+        runs.push((start, prev - start));
+
+        let run_bytes = 2 + runs.len() * 4;
+        let current_bytes = match self {
+            Container::Array(v) => v.len() * 2,
+            Container::Bitmap(_, _) => 8192,
+            Container::Runs(r) => 2 + r.len() * 4,
+        };
+        if run_bytes < current_bytes {
+            *self = Container::Runs(runs);
+        }
+    }
+}
+
+fn container_or(a: &Container, b: &Container) -> Option<Container> {
+    let (mut wa, _) = a.to_bitmap_words();
+    let (wb, _) = b.to_bitmap_words();
+    let mut i = 0;
+    while i < BITMAP_WORDS {
+        wa[i] |= wb[i];
+        i += 1;
+    }
+    Container::from_bitmap_words(wa)
+}
+
+fn container_and(a: &Container, b: &Container) -> Option<Container> {
+    if let (Container::Array(va), Container::Array(vb)) = (a, b) {
+        let mut out = Vec::with_capacity(va.len().min(vb.len()));
+        let (mut i, mut j) = (0, 0);
+        while i < va.len() && j < vb.len() {
+            if va[i] == vb[j] {
+                out.push(va[i]);
+                i += 1;
+                j += 1;
+            } else if va[i] < vb[j] {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+        return if out.is_empty() {
+            None
+        } else {
+            Some(Container::Array(out))
+        };
+    }
+    let (mut wa, _) = a.to_bitmap_words();
+    let (wb, _) = b.to_bitmap_words();
+    let mut i = 0;
+    while i < BITMAP_WORDS {
+        wa[i] &= wb[i];
+        i += 1;
+    }
+    Container::from_bitmap_words(wa)
+}
+
+fn container_xor(a: &Container, b: &Container) -> Option<Container> {
+    let (mut wa, _) = a.to_bitmap_words();
+    let (wb, _) = b.to_bitmap_words();
+    let mut i = 0;
+    while i < BITMAP_WORDS {
+        wa[i] ^= wb[i];
+        i += 1;
+    }
+    Container::from_bitmap_words(wa)
+}
+
+fn container_and_not(a: &Container, b: &Container) -> Option<Container> {
+    let (mut wa, _) = a.to_bitmap_words();
+    let (wb, _) = b.to_bitmap_words();
+    let mut i = 0;
+    while i < BITMAP_WORDS {
+        wa[i] &= !wb[i];
+        i += 1;
+    }
+    Container::from_bitmap_words(wa)
+}
+
+fn container_intersection_len(a: &Container, b: &Container) -> u64 {
+    if let (Container::Array(va), Container::Array(vb)) = (a, b) {
+        let mut count = 0u64;
+        let (mut i, mut j) = (0, 0);
+        while i < va.len() && j < vb.len() {
+            if va[i] == vb[j] {
+                count += 1;
+                i += 1;
+                j += 1;
+            } else if va[i] < vb[j] {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+        return count;
+    }
+    let (wa, _) = a.to_bitmap_words();
+    let (wb, _) = b.to_bitmap_words();
+    let mut sum = 0u64;
+    let mut i = 0;
+    while i < BITMAP_WORDS {
+        sum += (wa[i] & wb[i]).count_ones() as u64;
+        i += 1;
+    }
+    sum
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RoaringBitmap {
+    chunks: Vec<(u16, Container)>,
+}
+
+impl PartialEq for RoaringBitmap {
+    fn eq(&self, other: &RoaringBitmap) -> bool {
+        if self.chunks.len() != other.chunks.len() {
+            return false;
+        }
+        for ((ka, ca), (kb, cb)) in self.chunks.iter().zip(other.chunks.iter()) {
+            if ka != kb || ca.len() != cb.len() || ca.iter_u16() != cb.iter_u16() {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+impl Eq for RoaringBitmap {}
+
+impl RoaringBitmap {
+    pub fn new() -> RoaringBitmap {
+        RoaringBitmap { chunks: Vec::new() }
+    }
+
+    pub fn len(&self) -> u64 {
+        self.chunks.iter().map(|(_, c)| c.len()).sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.chunks.is_empty()
+    }
+
+    pub fn contains(&self, x: u32) -> bool {
+        let hi = (x >> 16) as u16;
+        let lo = (x & 0xFFFF) as u16;
+        match self.chunks.binary_search_by_key(&hi, |&(k, _)| k) {
+            Ok(idx) => self.chunks[idx].1.contains(lo),
+            Err(_) => false,
+        }
+    }
+
+    pub fn insert(&mut self, x: u32) -> bool {
+        let hi = (x >> 16) as u16;
+        let lo = (x & 0xFFFF) as u16;
+        match self.chunks.binary_search_by_key(&hi, |&(k, _)| k) {
+            Ok(idx) => self.chunks[idx].1.insert(lo),
+            Err(pos) => {
+                self.chunks.insert(pos, (hi, Container::Array(vec![lo])));
+                true
+            }
+        }
+    }
+
+    pub fn insert_range(&mut self, range: RangeInclusive<u32>) {
+        let mut cur = *range.start();
+        let end = *range.end();
+        if cur > end {
+            return;
+        }
+        loop {
+            let hi = (cur >> 16) as u16;
+            let lo_start = (cur & 0xFFFF) as u16;
+            let chunk_max = ((hi as u32) << 16) | 0xFFFF;
+            let lo_end = if end <= chunk_max {
+                (end & 0xFFFF) as u16
+            } else {
+                0xFFFF
+            };
+
+            if lo_start == 0 && lo_end == 0xFFFF {
+                let full = Container::Runs(vec![(0, 0xFFFF)]);
+                match self.chunks.binary_search_by_key(&hi, |&(k, _)| k) {
+                    Ok(idx) => self.chunks[idx].1 = full,
+                    Err(pos) => self.chunks.insert(pos, (hi, full)),
+                }
+            } else {
+                let mut v = lo_start;
+                loop {
+                    self.insert(((hi as u32) << 16) | (v as u32));
+                    if v == lo_end {
+                        break;
+                    }
+                    v += 1;
+                }
+            }
+
+            if end <= chunk_max || chunk_max == u32::MAX {
+                break;
+            }
+            cur = chunk_max + 1;
+        }
+    }
+
+    pub fn remove(&mut self, x: u32) -> bool {
+        let hi = (x >> 16) as u16;
+        let lo = (x & 0xFFFF) as u16;
+        match self.chunks.binary_search_by_key(&hi, |&(k, _)| k) {
+            Ok(idx) => {
+                let removed = self.chunks[idx].1.remove(lo);
+                if self.chunks[idx].1.is_empty() {
+                    self.chunks.remove(idx);
+                }
+                removed
+            }
+            Err(_) => false,
+        }
+    }
+
+    pub fn run_optimize(&mut self) {
+        for (_, c) in &mut self.chunks {
+            c.run_optimize();
+        }
+    }
+
+    pub fn iter_u32(&self) -> Vec<u32> {
+        let mut out = Vec::with_capacity(self.len() as usize);
+        for (hi, c) in &self.chunks {
+            let prefix = (*hi as u32) << 16;
+            for lo in c.iter_u16() {
+                out.push(prefix | (lo as u32));
+            }
+        }
+        out
+    }
+
+    /// Count of elements in the bitmap that are `<= x`.
+    pub fn rank(&self, x: u32) -> u64 {
+        let target_hi = (x >> 16) as u16;
+        let target_lo = (x & 0xFFFF) as u16;
+        let mut count = 0u64;
+        for (hi, c) in &self.chunks {
+            if *hi < target_hi {
+                count += c.len();
+            } else if *hi == target_hi {
+                for lo in c.iter_u16() {
+                    if lo <= target_lo {
+                        count += 1;
+                    } else {
+                        break;
+                    }
+                }
+                break;
+            } else {
+                break;
+            }
+        }
+        count
+    }
+
+    /// Returns the 0-indexed `n`-th smallest integer in the bitmap.
+    pub fn select(&self, mut n: u64) -> Option<u32> {
+        for (hi, c) in &self.chunks {
+            let clen = c.len();
+            if n < clen {
+                let vals = c.iter_u16();
+                return Some(((*hi as u32) << 16) | (vals[n as usize] as u32));
+            }
+            n -= clen;
+        }
+        None
+    }
+
+    pub fn and(&self, other: &RoaringBitmap) -> RoaringBitmap {
+        let mut out = Vec::new();
+        let (mut i, mut j) = (0, 0);
+        while i < self.chunks.len() && j < other.chunks.len() {
+            let (ka, ca) = &self.chunks[i];
+            let (kb, cb) = &other.chunks[j];
+            if ka == kb {
+                if let Some(c) = container_and(ca, cb) {
+                    out.push((*ka, c));
+                }
+                i += 1;
+                j += 1;
+            } else if ka < kb {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+        RoaringBitmap { chunks: out }
+    }
+
+    pub fn or(&self, other: &RoaringBitmap) -> RoaringBitmap {
+        let mut out = Vec::new();
+        let (mut i, mut j) = (0, 0);
+        while i < self.chunks.len() && j < other.chunks.len() {
+            let (ka, ca) = &self.chunks[i];
+            let (kb, cb) = &other.chunks[j];
+            if ka == kb {
+                if let Some(c) = container_or(ca, cb) {
+                    out.push((*ka, c));
+                }
+                i += 1;
+                j += 1;
+            } else if ka < kb {
+                out.push((*ka, ca.clone()));
+                i += 1;
+            } else {
+                out.push((*kb, cb.clone()));
+                j += 1;
+            }
+        }
+        while i < self.chunks.len() {
+            out.push(self.chunks[i].clone());
+            i += 1;
+        }
+        while j < other.chunks.len() {
+            out.push(other.chunks[j].clone());
+            j += 1;
+        }
+        RoaringBitmap { chunks: out }
+    }
+
+    pub fn xor(&self, other: &RoaringBitmap) -> RoaringBitmap {
+        let mut out = Vec::new();
+        let (mut i, mut j) = (0, 0);
+        while i < self.chunks.len() && j < other.chunks.len() {
+            let (ka, ca) = &self.chunks[i];
+            let (kb, cb) = &other.chunks[j];
+            if ka == kb {
+                if let Some(c) = container_xor(ca, cb) {
+                    out.push((*ka, c));
+                }
+                i += 1;
+                j += 1;
+            } else if ka < kb {
+                out.push((*ka, ca.clone()));
+                i += 1;
+            } else {
+                out.push((*kb, cb.clone()));
+                j += 1;
+            }
+        }
+        while i < self.chunks.len() {
+            out.push(self.chunks[i].clone());
+            i += 1;
+        }
+        while j < other.chunks.len() {
+            out.push(other.chunks[j].clone());
+            j += 1;
+        }
+        RoaringBitmap { chunks: out }
+    }
+
+    pub fn and_not(&self, other: &RoaringBitmap) -> RoaringBitmap {
+        let mut out = Vec::new();
+        let (mut i, mut j) = (0, 0);
+        while i < self.chunks.len() && j < other.chunks.len() {
+            let (ka, ca) = &self.chunks[i];
+            let (kb, cb) = &other.chunks[j];
+            if ka == kb {
+                if let Some(c) = container_and_not(ca, cb) {
+                    out.push((*ka, c));
+                }
+                i += 1;
+                j += 1;
+            } else if ka < kb {
+                out.push((*ka, ca.clone()));
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+        while i < self.chunks.len() {
+            out.push(self.chunks[i].clone());
+            i += 1;
+        }
+        RoaringBitmap { chunks: out }
+    }
+
+    pub fn intersection_len(&self, other: &RoaringBitmap) -> u64 {
+        let mut total = 0u64;
+        let (mut i, mut j) = (0, 0);
+        while i < self.chunks.len() && j < other.chunks.len() {
+            let (ka, ca) = &self.chunks[i];
+            let (kb, cb) = &other.chunks[j];
+            if ka == kb {
+                total += container_intersection_len(ca, cb);
+                i += 1;
+                j += 1;
+            } else if ka < kb {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+        total
+    }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(MAGIC_ROARING);
+        out.extend_from_slice(&(self.chunks.len() as u32).to_le_bytes());
+        for (hi, c) in &self.chunks {
+            out.extend_from_slice(&hi.to_le_bytes());
+            match c {
+                Container::Array(v) => {
+                    out.push(0);
+                    out.extend_from_slice(&(v.len() as u16).to_le_bytes());
+                    for &x in v {
+                        out.extend_from_slice(&x.to_le_bytes());
+                    }
+                }
+                Container::Bitmap(words, card) => {
+                    out.push(1);
+                    out.extend_from_slice(&card.to_le_bytes());
+                    for w in words.iter() {
+                        out.extend_from_slice(&w.to_le_bytes());
+                    }
+                }
+                Container::Runs(runs) => {
+                    out.push(2);
+                    out.extend_from_slice(&(runs.len() as u16).to_le_bytes());
+                    for &(start, len_m1) in runs {
+                        out.extend_from_slice(&start.to_le_bytes());
+                        out.extend_from_slice(&len_m1.to_le_bytes());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    pub fn from_bytes(raw: &[u8]) -> Result<RoaringBitmap, RoaringError> {
+        if raw.len() < 8 {
+            return Err(RoaringError::TruncatedBuffer);
+        }
+        if &raw[0..4] != MAGIC_ROARING {
+            return Err(RoaringError::InvalidMagic);
+        }
+        let num_chunks = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]) as usize;
+        let mut pos = 8usize;
+        let mut chunks = Vec::with_capacity(num_chunks.min(1024));
+
+        let mut prev_hi: Option<u16> = None;
+        let mut idx = 0usize;
+        while idx < num_chunks {
+            if pos + 3 > raw.len() {
+                return Err(RoaringError::TruncatedBuffer);
+            }
+            let hi = u16::from_le_bytes([raw[pos], raw[pos + 1]]);
+            if let Some(p) = prev_hi {
+                if hi <= p {
+                    return Err(RoaringError::UnsortedData);
+                }
+            }
+            prev_hi = Some(hi);
+            let tag = raw[pos + 2];
+            pos += 3;
+
+            let container = match tag {
+                0 => {
+                    if pos + 2 > raw.len() {
+                        return Err(RoaringError::TruncatedBuffer);
+                    }
+                    let n = u16::from_le_bytes([raw[pos], raw[pos + 1]]) as usize;
+                    pos += 2;
+                    if pos + n * 2 > raw.len() {
+                        return Err(RoaringError::TruncatedBuffer);
+                    }
+                    let mut v = Vec::with_capacity(n);
+                    let mut k = 0;
+                    while k < n {
+                        let val = u16::from_le_bytes([raw[pos], raw[pos + 1]]);
+                        pos += 2;
+                        if v.last().is_some_and(|&last| val <= last) {
+                            return Err(RoaringError::UnsortedData);
+                        }
+                        v.push(val);
+                        k += 1;
+                    }
+                    Container::Array(v)
+                }
+                1 => {
+                    if pos + 4 + BITMAP_WORDS * 8 > raw.len() {
+                        return Err(RoaringError::TruncatedBuffer);
+                    }
+                    let card = u32::from_le_bytes([raw[pos], raw[pos + 1], raw[pos + 2], raw[pos + 3]]);
+                    pos += 4;
+                    let mut words = Box::new([0u64; BITMAP_WORDS]);
+                    let mut k = 0;
+                    while k < BITMAP_WORDS {
+                        words[k] = u64::from_le_bytes([
+                            raw[pos],
+                            raw[pos + 1],
+                            raw[pos + 2],
+                            raw[pos + 3],
+                            raw[pos + 4],
+                            raw[pos + 5],
+                            raw[pos + 6],
+                            raw[pos + 7],
+                        ]);
+                        pos += 8;
+                        k += 1;
+                    }
+                    if card != words.iter().map(|w| w.count_ones()).sum::<u32>() {
+                        return Err(RoaringError::UnsortedData);
+                    }
+                    Container::Bitmap(words, card)
+                }
+                2 => {
+                    if pos + 2 > raw.len() {
+                        return Err(RoaringError::TruncatedBuffer);
+                    }
+                    let n = u16::from_le_bytes([raw[pos], raw[pos + 1]]) as usize;
+                    pos += 2;
+                    if pos + n * 4 > raw.len() {
+                        return Err(RoaringError::TruncatedBuffer);
+                    }
+                    let mut runs = Vec::with_capacity(n);
+                    let mut k = 0;
+                    let mut next_free = 0u32;
+                    while k < n {
+                        let s = u16::from_le_bytes([raw[pos], raw[pos + 1]]);
+                        let l = u16::from_le_bytes([raw[pos + 2], raw[pos + 3]]);
+                        pos += 4;
+                        if (s as u32) < next_free || (s as u32) + (l as u32) > 0xFFFF {
+                            return Err(RoaringError::UnsortedData);
+                        }
+                        next_free = (s as u32) + (l as u32) + 1;
+                        runs.push((s, l));
+                        k += 1;
+                    }
+                    Container::Runs(runs)
+                }
+                other => return Err(RoaringError::InvalidContainerTag(other)),
+            };
+            chunks.push((hi, container));
+            idx += 1;
+        }
+
+        Ok(RoaringBitmap { chunks })
+    }
+}
+
+/// 64-bit extension of `RoaringBitmap` partitioning the upper 32 bits across a sorted `BTreeMap<u32, RoaringBitmap>`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RoaringTreemap {
+    maps: BTreeMap<u32, RoaringBitmap>,
+}
+
+impl RoaringTreemap {
+    pub fn new() -> RoaringTreemap {
+        RoaringTreemap {
+            maps: BTreeMap::new(),
+        }
+    }
+
+    pub fn insert(&mut self, x: u64) -> bool {
+        let hi = (x >> 32) as u32;
+        let lo = (x & 0xFFFF_FFFF) as u32;
+        self.maps.entry(hi).or_default().insert(lo)
+    }
+
+    pub fn remove(&mut self, x: u64) -> bool {
+        let hi = (x >> 32) as u32;
+        let lo = (x & 0xFFFF_FFFF) as u32;
+        let mut empty = false;
+        let removed = if let Some(bm) = self.maps.get_mut(&hi) {
+            let r = bm.remove(lo);
+            empty = bm.is_empty();
+            r
+        } else {
+            false
+        };
+        if empty {
+            self.maps.remove(&hi);
+        }
+        removed
+    }
+
+    pub fn contains(&self, x: u64) -> bool {
+        let hi = (x >> 32) as u32;
+        let lo = (x & 0xFFFF_FFFF) as u32;
+        self.maps.get(&hi).is_some_and(|bm| bm.contains(lo))
+    }
+
+    pub fn len(&self) -> u64 {
+        self.maps.values().map(|bm| bm.len()).sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.maps.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roaring_array_bitmap_and_rle_transitions_set_algebra_and_codec() {
+        let mut a = RoaringBitmap::new();
+        // Insert 5000 contiguous IDs -> crosses ARRAY_MAX (4096) into Bitmap, then RLE compresses to 1 run!
+        a.insert_range(1000..=5999);
+        a.insert(100_005);
+        assert_eq!(a.len(), 5001);
+        assert_eq!(a.rank(1009), 10);
+        assert_eq!(a.select(0), Some(1000));
+        assert_eq!(a.select(5000), Some(100_005));
+
+        a.run_optimize();
+        let bytes = a.to_bytes();
+        // 5001 integers compressed to < 40 bytes via RLE Runs + Array!
+        assert!(bytes.len() < 40, "serialized len was {}", bytes.len());
+        let decoded = RoaringBitmap::from_bytes(&bytes).unwrap();
+        assert_eq!(decoded, a);
+
+        let mut b = RoaringBitmap::new();
+        b.insert_range(5000..=7000);
+        let inter = a.and(&b);
+        assert_eq!(inter.len(), 1000); // 5000..=5999
+        assert_eq!(a.intersection_len(&b), 1000);
+
+        let uni = a.or(&b);
+        assert_eq!(uni.len(), 6002); // 1000..=7000 (6001) + 100_005 (1)
+
+        let diff = a.and_not(&b);
+        assert_eq!(diff.len(), 4001);
+
+        // 64-bit RoaringTreemap
+        let mut tm = RoaringTreemap::new();
+        tm.insert((1u64 << 40) | 42);
+        tm.insert(7);
+        assert_eq!(tm.len(), 2);
+        assert!(tm.contains((1u64 << 40) | 42));
+        assert!(tm.remove(7));
+        assert_eq!(tm.len(), 1);
+    }
+
+    // One chunk with key 0 and the given container.
+    fn one_chunk(tag: u8, payload: &[u8]) -> Vec<u8> {
+        let mut out = Vec::from(&MAGIC_ROARING[..]);
+        out.extend_from_slice(&[1, 0, 0, 0, 0, 0, tag]);
+        out.extend_from_slice(payload);
+        out
+    }
+
+    #[test]
+    fn a_bitmap_with_a_wrong_cardinality_is_an_error() {
+        let mut payload = vec![0u8; 4 + BITMAP_WORDS * 8];
+        payload[4] = 1;
+        assert!(RoaringBitmap::from_bytes(&one_chunk(1, &payload)).is_err());
+    }
+
+    #[test]
+    fn an_unsorted_array_is_an_error() {
+        assert!(RoaringBitmap::from_bytes(&one_chunk(0, &[2, 0, 9, 0, 3, 0])).is_err());
+    }
+
+    #[test]
+    fn a_run_past_the_end_of_its_chunk_is_an_error() {
+        assert!(RoaringBitmap::from_bytes(&one_chunk(2, &[1, 0, 0xFF, 0xFF, 1, 0])).is_err());
+    }
+
+    #[test]
+    fn overlapping_runs_are_an_error() {
+        assert!(RoaringBitmap::from_bytes(&one_chunk(2, &[2, 0, 0, 0, 9, 0, 5, 0, 9, 0])).is_err());
+    }
+}

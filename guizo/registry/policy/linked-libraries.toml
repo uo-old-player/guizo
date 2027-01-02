@@ -1,0 +1,22 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/backend/abi/ffi/foreign/src/shims.rt",
+  "rattle/compiler/driver/src/outputs.rt",
+  "rattle/compiler/resolve/src/collect/tree.rt",
+  "rattle/tests/errors/foreign/link.rt",
+  "rattle/tests/errors/foreign/link.stderr",
+]
+kind = "modified"
+reason = "A `#[link(name = \"..\")]` on a block of C functions names a library, which `rattle shims` writes for the program that runs the linker. A function in a `.rs` file that calls itself with a larger type each time is refused while the crate builds."
+
+[[divergence]]
+paths = [
+  "rattle/tests/ffi/tagged_enums/BUILD.bazel",
+  "rattle/tests/ffi/tagged_enums/src/main.rt",
+  "rattle/tests/ffi/tagged_enums/tagged_enums.c",
+]
+kind = "added"
+reason = "A test that gives enums with fields under `repr(C)` to C, and takes them back."

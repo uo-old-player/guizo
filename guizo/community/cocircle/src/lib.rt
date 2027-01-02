@@ -1,0 +1,130 @@
+//! Exact tests on points in the plane whose coordinates are any `i64` values. Each sign is that of a whole number
+//! that `specs/Lib.antt` writes out over the unbounded integers, so nothing is rounded.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod decimal;
+mod digits;
+mod map;
+mod regions;
+
+#[cfg(test)]
+mod tests;
+
+use digits::{difference, product, sign_of, sum, sum_of_three, times, Digits, Places};
+
+pub use decimal::parse_fixed;
+pub use regions::{in_triangle, on_segment, segments_meet};
+
+/// A point with whole coordinates. Any values will do.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Point {
+    pub x: i64,
+    pub y: i64,
+}
+
+/// The sign of a number that may be too large for any integer type.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Sign {
+    Negative,
+    Zero,
+    Positive,
+}
+
+/// `Positive` if `c` is to the left of the line from `a` to `b`, so that the three go around counterclockwise, `Negative` if
+/// it is to the right, and `Zero` if they are on one line. Here y grows upwards.
+#[inline(always)]
+pub fn orientation(a: Point, b: Point, c: Point) -> Sign
+    ensures { result ≡ specs.sign (specs.cross a b c) }
+{
+    if (map::extent(a) | map::extent(b) | map::extent(c)) < 1 << 32 {
+        return map::turn(a, b, c);
+    }
+
+    wide_turn(a, b, c)
+}
+
+#[inline(never)]
+fn wide_turn(a: Point, b: Point, c: Point) -> Sign
+    ensures { result ≡ specs.sign (specs.cross a b c) }
+{
+    let area = cross(a, b, c);
+    sign_of(Places {
+        c4: 0,
+        c3: 0,
+        c2: area.high as i128,
+        c1: area.middle as i128,
+        c0: area.low as i128,
+    })
+}
+
+/// For `a`, `b` and `c` counterclockwise: `Positive` if `d` is inside the circle through them, `Zero` if it is on the
+/// circle, and `Negative` if it is outside. Clockwise reverses the sign. If the three are on one line, there is no unique circle,
+/// and the sign says nothing about one.
+pub fn in_circle(a: Point, b: Point, c: Point, d: Point) -> Sign
+    ensures { result ≡ specs.sign (specs.circle a b c d) }
+{
+    if (map::extent(a) | map::extent(b) | map::extent(c) | map::extent(d)) < 1 << 32 {
+        return map::circle(a, b, c, d);
+    }
+
+    sign_of(sum_of_three(
+        times(square_distance(d, a), cross(d, b, c)),
+        times(square_distance(d, b), cross(d, c, a)),
+        times(square_distance(d, c), cross(d, a, b)),
+    ))
+}
+
+fn cross(a: Point, b: Point, c: Point) -> Digits
+    ensures value { specs.number result ≡ specs.cross a b c }
+    ensures small { specs.SmallDigits (2 ^ 44) result }
+{
+    difference(
+        product(distance(a.x, b.x), distance(a.y, c.y)),
+        product(distance(a.y, b.y), distance(a.x, c.x)),
+    )
+}
+
+fn square_distance(p: Point, q: Point) -> Digits
+    ensures value { specs.number result ≡ specs.square_distance p q }
+    ensures small { specs.SmallDigits (2 ^ 44) result }
+{
+    let (x, y) = (distance(p.x, q.x), distance(p.y, q.y));
+    sum(product(x, x), product(y, y))
+}
+
+fn distance(from: i64, to: i64) -> i128
+    ensures value { result ≡ to -ℤ from }
+    ensures small { specs.Small (2 ^ 64 - 1) result }
+{
+    to as i128 - from as i128
+}
+
+/// Where the fourth point lies relative to the circle through the first three.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CircleSide {
+    NoCircle,
+    Inside,
+    On,
+    Outside,
+}
+
+/// Works in either winding. Repeated or collinear corners give `NoCircle`.
+pub fn circle_side(a: Point, b: Point, c: Point, p: Point) -> CircleSide
+    ensures { result ≡ specs.side (specs.sign (specs.cross a b c)) (specs.sign (specs.circle a b c p)) }
+{
+    match orientation(a, b, c) {
+        Sign::Zero => CircleSide::NoCircle,
+        Sign::Positive => match in_circle(a, b, c, p) {
+            Sign::Positive => CircleSide::Inside,
+            Sign::Zero => CircleSide::On,
+            Sign::Negative => CircleSide::Outside,
+        },
+        Sign::Negative => match in_circle(a, b, c, p) {
+            Sign::Negative => CircleSide::Inside,
+            Sign::Zero => CircleSide::On,
+            Sign::Positive => CircleSide::Outside,
+        },
+    }
+}

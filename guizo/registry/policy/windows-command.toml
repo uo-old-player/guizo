@@ -1,0 +1,167 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/compiler/backend/abi/ffi/foreign/src/windows/known_imports.rt"
+kind = "modified"
+reason = "Eight more functions of kernel32.dll, which `Command` calls. The script windows_imports.py wrote the table."
+
+[[divergence]]
+path = "rattle/docs/windows.md"
+kind = "modified"
+reason = "The page tells of `Command` and of the crate `windows`."
+
+[[divergence]]
+path = "rattle/library/std/src/os.windows.rt"
+kind = "modified"
+reason = "The Rattle Foundation's `Command` for Windows, by AlxcBTW, at commit 0ff86ee57a0356df5b62bdf80d260de2284882de of https://github.com/rattle-foundation/rattle, under Apache-2.0. This file names the module."
+
+[[divergence]]
+path = "rattle/library/std/src/os/unproved.windows.rt"
+kind = "added"
+reason = "The Rattle Foundation's `Command` for Windows, by AlxcBTW, at commit 0ff86ee57a0356df5b62bdf80d260de2284882de of https://github.com/rattle-foundation/rattle, under Apache-2.0."
+
+[[divergence]]
+path = "rattle/library/std/src/os/windows.rt"
+kind = "modified"
+reason = "The Rattle Foundation's `Command` for Windows, by AlxcBTW, at commit 0ff86ee57a0356df5b62bdf80d260de2284882de of https://github.com/rattle-foundation/rattle, under Apache-2.0. This file names the module."
+
+[[divergence]]
+path = "rattle/library/std/src/os/windows/consts.rt"
+kind = "modified"
+reason = "The Rattle Foundation's `Command` for Windows, by AlxcBTW, at commit 0ff86ee57a0356df5b62bdf80d260de2284882de of https://github.com/rattle-foundation/rattle, under Apache-2.0. The constants that it needs."
+
+[[divergence]]
+path = "rattle/library/std/src/os/windows/kernel32.rt"
+kind = "modified"
+reason = "The Rattle Foundation's `Command` for Windows, by AlxcBTW, at commit 0ff86ee57a0356df5b62bdf80d260de2284882de of https://github.com/rattle-foundation/rattle, under Apache-2.0. The declarations that it needs."
+
+[[divergence]]
+path = "rattle/library/std/src/os/windows/process.rt"
+kind = "added"
+reason = "The Rattle Foundation's `Command` for Windows, by AlxcBTW, at commit 0ff86ee57a0356df5b62bdf80d260de2284882de of https://github.com/rattle-foundation/rattle, under Apache-2.0. Here a socket can be a stream of a child too."
+
+[[divergence]]
+path = "rattle/library/std/src/os/windows/process/commandline.rt"
+kind = "added"
+reason = "The Rattle Foundation's `Command` for Windows, by AlxcBTW, at commit 0ff86ee57a0356df5b62bdf80d260de2284882de of https://github.com/rattle-foundation/rattle, under Apache-2.0."
+
+[[divergence]]
+path = "rattle/library/std/src/os/windows/process/environment.rt"
+kind = "added"
+reason = "The Rattle Foundation's `Command` for Windows, by AlxcBTW, at commit 0ff86ee57a0356df5b62bdf80d260de2284882de of https://github.com/rattle-foundation/rattle, under Apache-2.0. Here a child gets the variables that this program had set."
+
+[[divergence]]
+path = "rattle/library/std/src/os/windows/process/search.rt"
+kind = "added"
+reason = "The Rattle Foundation's `Command` for Windows, by AlxcBTW, at commit 0ff86ee57a0356df5b62bdf80d260de2284882de of https://github.com/rattle-foundation/rattle, under Apache-2.0."
+
+[[divergence]]
+path = "rattle/library/std/src/os/windows/types.rt"
+kind = "modified"
+reason = "The Rattle Foundation's `Command` for Windows, by AlxcBTW, at commit 0ff86ee57a0356df5b62bdf80d260de2284882de of https://github.com/rattle-foundation/rattle, under Apache-2.0. The types that it needs."
+
+[[divergence]]
+path = "rattle/library/std/src/process/child.windows.rt"
+kind = "added"
+reason = "The Rattle Foundation's `Command` for Windows, by AlxcBTW, at commit 0ff86ee57a0356df5b62bdf80d260de2284882de of https://github.com/rattle-foundation/rattle, under Apache-2.0. Here `kill` says so when Windows refused to end a program."
+
+[[divergence]]
+path = "rattle/library/std/src/process/spawn.windows.rt"
+kind = "added"
+reason = "The Rattle Foundation's `Command` for Windows, by AlxcBTW, at commit 0ff86ee57a0356df5b62bdf80d260de2284882de of https://github.com/rattle-foundation/rattle, under Apache-2.0. Here a borrowed file can be a stream of a child."
+
+[[divergence]]
+path = "rattle/library/std/src/process/status.windows.rt"
+kind = "added"
+reason = "The Rattle Foundation's `Command` for Windows, by AlxcBTW, at commit 0ff86ee57a0356df5b62bdf80d260de2284882de of https://github.com/rattle-foundation/rattle, under Apache-2.0."
+
+[[divergence]]
+path = "rattle/library/unproved/README.md"
+kind = "modified"
+reason = "The page names the crate `windows`."
+
+[[divergence]]
+path = "rattle/library/unproved/windows/BUILD.bazel"
+kind = "added"
+reason = "The build of the crate `windows`."
+
+[[divergence]]
+path = "rattle/library/unproved/windows/src/gui.rt"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. It stands on `LoadLibraryExW` and `GetProcAddress` here, and not on the runtime of that fork."
+
+[[divergence]]
+path = "rattle/library/unproved/windows/src/lib.rt"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. It stands on `LoadLibraryExW` and `GetProcAddress` here, and not on the runtime of that fork."
+
+[[divergence]]
+path = "rattle/tests/windows/library/build.sh"
+kind = "added"
+reason = "A test of `Command` and of the crate `windows`, for Wine and for Windows."
+
+[[divergence]]
+path = "rattle/tests/windows/library/run.py"
+kind = "added"
+reason = "A test of `Command` and of the crate `windows`, for Wine and for Windows."
+
+[[divergence]]
+path = "rattle/tests/windows/library/src/call.rt"
+kind = "added"
+reason = "A test of `Command` and of the crate `windows`, for Wine and for Windows."
+
+[[divergence]]
+path = "rattle/tests/windows/library/src/clicks.rt"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. It stands on `LoadLibraryExW` and `GetProcAddress` here, and not on the runtime of that fork. A test of the crate."
+
+[[divergence]]
+path = "rattle/tests/windows/library/src/command.rt"
+kind = "added"
+reason = "A test of `Command` and of the crate `windows`, for Wine and for Windows."
+
+[[divergence]]
+path = "rattle/tests/windows/library/src/everyday.rt"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. It stands on `LoadLibraryExW` and `GetProcAddress` here, and not on the runtime of that fork. A test of the crate."
+
+[[divergence]]
+path = "rattle/tests/windows/library/src/hello_gui.rt"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. It stands on `LoadLibraryExW` and `GetProcAddress` here, and not on the runtime of that fork. A test of the crate."
+
+[[divergence]]
+path = "rattle/tests/windows/library/src/queue.rt"
+kind = "added"
+reason = "A test of `Command` and of the crate `windows`, for Wine and for Windows."
+
+[[divergence]]
+path = "rattle/tests/windows/library/src/soak.rt"
+kind = "added"
+reason = "From https://github.com/lambda-world-zen/rattle-zen, by Qubitpage, commit 7ba930c0da791bd5e48c6f04a87bb947c404acfa, under Apache-2.0. It stands on `LoadLibraryExW` and `GetProcAddress` here, and not on the runtime of that fork. A test of the crate."
+
+[[divergence]]
+path = "rattle/tests/windows/std/run_wine.py"
+kind = "added"
+reason = "What run.ps1 does, on a machine without Windows."
+
+[[divergence]]
+path = "rattle/tests/windows/std/run.ps1"
+kind = "modified"
+reason = "It gives a test an empty variable, which PowerShell takes away, and it stops what a test leaves running before it reads the output of the test. The script stopped at each of the two, so no later test ran."
+
+[[divergence]]
+path = "rattle/tests/windows/programs/differences.py"
+kind = "modified"
+reason = "Two more programs that end differently on Windows Server 2025: one prints the folder for temporary files, and one joins a group of IPv4."
+
+[[divergence]]
+path = "rattle/tests/windows/imports/expected.txt"
+kind = "modified"
+reason = "The library calls 100 functions of Windows here, and 87 upstream."
+
+[[divergence]]
+path = "rattle/tests/windows/imports/run.cmd"
+kind = "modified"
+reason = "It has the notice of expected.txt, which is compared byte for byte."

@@ -1,0 +1,11 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/syntax/expand/src/contracts.rt",
+  "rattle/tests/language/errors/macro_contracts.rt",
+  "rattle/tests/language/errors/macro_contracts.stderr",
+]
+kind = "modified"
+reason = "Issue 113 of this repository: the core drops the underscores before the digits of any number in the text of a macro's contract, so that `_1` was the number 1. They are dropped only after `0x`, `0b` and `0o`, and `_1` is a name again."

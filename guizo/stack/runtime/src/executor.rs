@@ -3,7 +3,7 @@
 //
 // From Open Rattle, https://github.com/openrattleorg/rattle,
 // stack/runtime/src/executor.rs, commit a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and the queue and the generations are those of `ready`.
+// Modified by the Guizo project: this note was added, and the queue and the generations are those of `ready`, and a run can have a time and an order of its own.
 
 //! The executor: `block_on` runs a future on this thread, and the tasks it
 //! `spawn`s beside it, until the future ends.
@@ -26,6 +26,7 @@ use std::time::Instant;
 
 use crate::reactor::{Notify, Reactor};
 use crate::ready::{Places, Turn, Turns};
+use crate::simulate::Stopped;
 use crate::time::Timers;
 
 /// The task id of the future `block_on` was given.
@@ -114,6 +115,8 @@ pub(crate) struct Core {
     pub(crate) timers: RefCell<Timers>,
     pub(crate) reactor: RefCell<Reactor>,
     polls: std::cell::Cell<u64>,
+    /// The time of a simulated run. Another run has that of the system.
+    pub(crate) simulated: std::cell::Cell<Option<Instant>>,
 }
 
 impl Core {
@@ -217,21 +220,7 @@ pub fn polls() -> u64 {
 /// Tasks still running when it ends are cancelled. Panics inside another
 /// `block_on`, or if the reactor cannot be made.
 pub fn block_on<F: Future>(future: F) -> F::Output {
-    if CURRENT.with_borrow(|current| current.is_some()) {
-        panic!("runtime: block_on inside block_on");
-    }
-    let notify = Notify::new().expect("runtime: the reactor's wake pipe");
-    let shared = Arc::new(Shared { ready: Mutex::new(Turns::new()), notify });
-    let core = Rc::new(Core {
-        slots: RefCell::new(Vec::new()),
-        places: RefCell::new(Places::new()),
-        free: RefCell::new(Vec::new()),
-        shared: Arc::clone(&shared),
-        timers: RefCell::new(Timers::default()),
-        reactor: RefCell::new(Reactor::default()),
-        polls: std::cell::Cell::new(0),
-    });
-    CURRENT.set(Some(Rc::clone(&core)));
+    let (core, shared) = start(None);
     // Cancels what is left and clears CURRENT, also when `future` panics.
     let _guard = Guard(Rc::clone(&core));
     let main = Arc::new(TaskWaker { id: MAIN, generation: 0, queued: AtomicBool::new(true), shared: Arc::clone(&shared) });
@@ -267,6 +256,72 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
             waker.wake();
         }
     }
+}
+/// Makes the runtime of this thread.
+fn start(simulated: Option<Instant>) -> (Rc<Core>, Arc<Shared>) {
+    if CURRENT.with_borrow(|current| current.is_some()) {
+        panic!("runtime: block_on inside block_on");
+    }
+    let notify = Notify::new().expect("runtime: the reactor's wake pipe");
+    let shared = Arc::new(Shared { ready: Mutex::new(Turns::new()), notify });
+    let core = Rc::new(Core {
+        slots: RefCell::new(Vec::new()),
+        places: RefCell::new(Places::new()),
+        free: RefCell::new(Vec::new()),
+        shared: Arc::clone(&shared),
+        timers: RefCell::new(Timers::default()),
+        reactor: RefCell::new(Reactor::default()),
+        polls: std::cell::Cell::new(0),
+        simulated: std::cell::Cell::new(simulated),
+    });
+    CURRENT.set(Some(Rc::clone(&core)));
+    (core, shared)
+}
+
+/// The most turns that the tasks of a simulated run take.
+const MOST_TURNS: u32 = 1_000_000;
+
+/// Runs `future` as `block_on` does, in simulated time. When `n` tasks can go on, `pick(n)` says which does, below `n`.
+/// The time moves only when none can.
+pub(crate) fn run_simulated<F: Future>(future: F, mut pick: impl FnMut(usize) -> usize) -> Result<F::Output, Stopped> {
+    let mut time = Instant::now();
+    let (core, shared) = start(Some(time));
+    let _guard = Guard(Rc::clone(&core));
+    core.reactor.borrow_mut().refuse();
+    let main = Arc::new(TaskWaker { id: MAIN, generation: 0, queued: AtomicBool::new(true), shared: Arc::clone(&shared) });
+    let main_waker = Waker::from(Arc::clone(&main));
+    let mut future = std::pin::pin!(future);
+    shared.schedule(MAIN, 0);
+    let mut ready: Vec<Turn> = Vec::new();
+    for _ in 0..MOST_TURNS {
+        loop {
+            ready.append(&mut shared.take_ready());
+            // A turn of a task that has ended is no choice.
+            ready.retain(|turn| turn.id == MAIN || core.places.borrow().is_live(*turn));
+            if !ready.is_empty() {
+                break;
+            }
+            let Some(at) = core.timers.borrow_mut().next() else { return Err(Stopped::Stuck) };
+            time = time.max(at);
+            core.simulated.set(Some(time));
+            let due = core.timers.borrow_mut().due(time);
+            for waker in due {
+                waker.wake();
+            }
+        }
+        let index = if ready.len() == 1 { 0 } else { pick(ready.len()) };
+        let Turn { id, generation } = ready.remove(index);
+        if id == MAIN {
+            main.queued.store(false, Ordering::Release);
+            core.polls.set(core.polls.get() + 1);
+            if let Poll::Ready(output) = future.as_mut().poll(&mut Context::from_waker(&main_waker)) {
+                return Ok(output);
+            }
+        } else {
+            core.run(id, generation);
+        }
+    }
+    Err(Stopped::Endless)
 }
 
 /// How long the reactor may wait: exactly until the next deadline, or without end when there is none.

@@ -1,0 +1,22 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "A `&str` or a slice did not go to a `value: &T` with `T: ?Sized + Trait` when the trait was of another crate, as `Serialize` is. It does now, if the trait has an impl for the references to what implements it, or one for all types that asks only for traits of the library. Cases of the type checker say where it goes and where it is refused."
+files = [
+  "rattle/compiler/traits/src/sizes.rt",
+  "rattle/compiler/typeck/tests/cases/sizes.rt",
+]
+
+[[tests]]
+text = "`Stdio::from` did not take the ends of `std::io::pipe`, and `std::process::Output` was not `Debug`. The project `failures` of `guizo/crates/tests` uses both and prints what Cargo's build prints. No proof covers them."
+files = [
+  "rattle/library/std/src/process/child.rt",
+]
+
+[[tests]]
+text = "`primitive.with(..)`, where `primitive: &P` and `P: With<u8>`, took the method of an impl for all types whose bound fails for `&P`, and was then refused. It finds that of `P` now. Two cases of the type checker call a method so."
+files = [
+  "rattle/compiler/traits/src/probing.rt",
+  "rattle/compiler/typeck/tests/cases/accepted.rt",
+]

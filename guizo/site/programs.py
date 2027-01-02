@@ -23,7 +23,7 @@ sys.path[:0] = [str(SITE), str(ROOT / "guizo/tools")]
 import woodcut  # noqa: E402
 from changes import addressed  # noqa: E402
 from guizo_tools import everyday, figures, records  # noqa: E402
-from wording import FORGE, Unfit, day, file_link, load, painted, prose, run_link, typeset  # noqa: E402
+from wording import FORGE, PLACE, Unfit, day, file_link, load, painted, prose, run_link, typeset  # noqa: E402
 
 
 # A mistake, and the function that it changes
@@ -203,9 +203,9 @@ class Group:
 
 
 def table(root: Path = ROOT) -> dict[tuple[str, ...], tuple[str, str]]:
-    """The programs of the table of guizo/programs/README.md: what they do, and what they are compared with."""
+    """The programs of the list of guizo/programs/README.md: what they do, and what they are compared with."""
     text = (root / "guizo/programs/README.md").read_text(encoding="utf-8")
-    rows = re.findall(r"^\| (\[`.+?) \| (.+?) \| (.+?) \|$", text, re.M)
+    rows = re.findall(r"^- \*\*(\[`.+?)\*\*<br>(.+?)<br>\*\*Compared with:\*\* (.+)$", text, re.M)
     return {tuple(re.findall(r"\[`(\w+)`\]", names)): (does, with_) for names, does, with_ in rows}
 
 
@@ -213,17 +213,19 @@ def groups(root: Path = ROOT) -> list[Group]:
     """The programs in their groups. They have every program of the tree, and every mistake of the last run."""
     rows, numbers, listed = table(root), figures.values(root), []
     count = lambda name: int(numbers[name].replace(",", ""))  # noqa: E731
-    told = load(SITE / "programs.toml")["group"]
+    page = load(SITE / "programs.toml")
+    told = page["group"]
     named = [it for group in told for it in group["programs"]]
     if untold := {it.parent.parent.name for it in (root / "guizo/programs").glob("*/src/main.rt")} ^ set(named):
         raise Unfit(f"programs.toml and guizo/programs do not have the same programs: {sorted(untold)}")
     if untold := set(named) ^ {it for names in rows for it in names}:
-        raise Unfit(f"programs.toml and the table of guizo/programs/README.md do not have the same programs: {sorted(untold)}")
+        raise Unfit(f"programs.toml and the list of guizo/programs/README.md do not have the same programs: {sorted(untold)}")
     for group in told:
         own = tuple((names, *said) for names, said in rows.items() if set(names) <= set(group["programs"]))
         listed.append(Group(group["kind"], group["paper"], own, sum(map(count, group["compared"])), group["of"], count(group["refused"])))
     name, record = records.newest(root, "programs")
-    if (refused := sum(it.refused for it in listed)) != len(record["mistakes"]):
+    refused = sum(it.refused for it in listed) + sum(map(count, page["apart"]))
+    if refused != len(record["mistakes"]):
         raise Unfit(f"the programs of the site have {refused} mistakes, and {name} has {len(record['mistakes'])}")
     return listed
 
@@ -285,7 +287,7 @@ def texts(root: Path = ROOT) -> dict[str, str]:
     """The demonstrations as files of text: the function as it is, and each mistake with what the compiler said."""
     told = {}
     for demo in demos(root):
-        parts = [f"{demo.file}, from line {demo.start}. The compiler built it in {FORGE}/actions/runs/{demo.run}\n", "\n".join(demo.lines), ""]
+        parts = [f"{demo.file}, from line {demo.start}. The compiler built it in {PLACE.run(demo.run)}\n", "\n".join(demo.lines), ""]
         for it in demo.mistakes:
             diff = (root / it.file).read_text(encoding="utf-8")
             parts += [f"\nMistake, in {it.file}: {it.says}\nThe compiler refused it: {it.said}\n", diff[diff.index("--- ") :].rstrip("\n")]

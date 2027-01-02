@@ -1,0 +1,19 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "lsp-file-scheme"
+fault = "The commit that corrected it in rattlelang (rattlelang/rattle 19f27ddd8c070325ba3b52835fa6c6713225ec75)."
+title = "A file address in capitals"
+anchor = "lsp-file-scheme"
+part = "The language server"
+base = "A document address that began with `FILE:` was not taken for a file."
+here = "The case of the scheme does not count."
+credit = "The correction and its tests are by HongShuoZhang, of the fork rattlelang/rattle."
+author = "HongShuoZhang"
+from = ["https://github.com/rattlelang/rattle/commit/19f27ddd8c070325ba3b52835fa6c6713225ec75"]
+patch_ids = ["ff0306c8d3687591cbe44ed44033903376879fed"]
+commit = "05a5708befa8487b9f9c63b83415f6f99101c0d9"
+taken_out_by = "guizo/registry/corrections/out/lsp-file-scheme.patch"
+tests = "-p antt-lsp --lib tests::uris_and_paths"
+fails = ["tests::uris_and_paths"]

@@ -1,0 +1,7 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/examples/zlib/benchmark/drivers/main.c"
+kind = "modified"
+reason = "By Bhanu Prakash Bathini, in a fork of Rattle, commit c0db8bde9fb54237a2c4a783ba3b519ebdc32291 of this history: the driver of the benchmark cut an input above 64 MiB and said nothing."

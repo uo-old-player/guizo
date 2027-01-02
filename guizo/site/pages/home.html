@@ -1,6 +1,6 @@
 <!--
 title: Guizo, a language whose programs carry proofs
-description: An independent fork of Rattle. It takes the base as it was published, corrects its faults one at a time, and keeps the evidence for each one. {{Count}} faults corrected so far.
+description: A Rust-like language whose programs carry proofs. In your browser, one checker accepts that 5 equals 4 and another refuses it. Independent, experimental fork of Rattle, not affiliated with Anthropic.
 paper: yellow
 script: home.js copy.js demos.js
 -->
@@ -15,6 +15,7 @@ script: home.js copy.js demos.js
 <div class="given" data-start="terminal"><pre class="code" id="for-terminal" tabindex="0" role="group" aria-label="What to run in a terminal">{{install_command}}</pre> <button class="plain" type="button" data-copy="for-terminal" hidden>Copy</button></div>
 </div>
 <p class="acts"><a class="act" href="#statement">See what happens</a> <a class="plain" href="#mistakes">Find the mistake</a></p>
+<p>Or write a small program in plain Rust, in your browser: <a href="{{forge}}/blob/main/guizo/everyday/README.md">your first pull request</a>.</p>
 </div>
 <div class="snake" id="snake">{{snake}}</div>
 </div>
@@ -48,6 +49,7 @@ script: home.js copy.js demos.js
 <div class="why">
 <p>The base tells operators apart by their spelling, and it spells the keyword <code>package</code> and a block named <code>«package»</code> the same way. It read the second plus sign as the first one, proved that 5 equals 5, and accepted the statement as it was written.</p>
 <p>The record of the base lists this fault as E302, and it stands open there. The correction is by manelsen, of Open Rattle. <a href="faults/#two-plus-signs">How it was corrected</a></p>
+<p>Seen enough to be curious? <a href="{{forge}}">The code is on GitHub</a>.</p>
 </div>
 </section>
 
@@ -58,7 +60,7 @@ script: home.js copy.js demos.js
 
 <section class="demo" id="cent" data-paper="yellow" aria-labelledby="promise">
 <h2 id="promise">A cent cannot go missing</h2>
-<p class="wide"><code>installments</code> splits a price into parts. The lines that begin with <code>ensures</code> are its promises, for every price and not only for those that a test tried. The compiler builds the program only if a proof shows that it keeps them.</p>
+<p class="wide"><code>installments</code> splits a price into parts. The lines that begin with <code>ensures</code> are its promises, for every price and not only for those that a test tried. <code>guizo prove</code> writes the program only if a proof shows that it keeps them.</p>
 {{cent:tabs}}
 <div class="bed">
 <div class="play">
@@ -150,7 +152,7 @@ script: home.js copy.js demos.js
 <h2 id="yours">Your turn</h2>
 <div>
 <p>The people who wrote a compiler wrote most of its tests too, and they did not think of what you will think of. So write 30 lines of ordinary Rust or more, that do something you like, on the page of the forge. There is nothing to install.</p>
-<p>Two compilers build it, <code>rustc</code> and Guizo, and both have to print the same. Guizo proves first that it is safe, with no work of yours. The proof is about the program as its front end read it, and that part is trusted. If it refuses your program, you found a fault, and that is worth as much.</p>
+<p>Two compilers build it, <code>rustc</code> and Guizo, and both have to print the same. Guizo proves first that it is safe, with no work of yours. The proof is about the program as its front end read it, and that part is trusted. If it refuses your program, you found a fault, or something that the language does not have yet, and that is worth as much.</p>
 <p class="acts"><a class="act" href="{{forge}}/blob/main/guizo/everyday/README.md">Add your program</a> <a class="plain" href="programs/#everyday">See who did</a></p>
 </div>
 </section>

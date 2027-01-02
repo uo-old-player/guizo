@@ -1,5 +1,6 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: it starts programs (guizo/registry/policy.toml).
 
 //! Starting a process: the one part of `process` that depends on the operating system, and so the file that
 //! another platform would replace.
@@ -13,7 +14,9 @@
 //!
 //! 1. Before `fork`, the parent builds everything that the child needs: the candidates for the program's file, the
 //!    arguments and the environment as the tables that `execve` takes, the descriptors for the three streams, and a
-//!    pipe, closed on `execve`, that reports a failure.
+//!    pipe, closed on `execve`, that reports a failure. Each descriptor for a stream is above 2 and is this start's
+//!    own, a copy where the caller handed one over. So no `dup2` in the child overwrites one that is still to be
+//!    joined, also where two streams trade places, and the caller's stays with the `Command` for its next start.
 //! 2. The child runs `run_child`. It allocates nothing and takes no lock, since the parent's other threads are gone
 //!    from the copy and one of them may have held the allocator's lock at the moment of the `fork`. It resets
 //!    `SIGPIPE` and the mask of blocked signals, joins the streams (`dup2`), changes the directory, marks every other
@@ -45,6 +48,7 @@ const F_DUPFD_CLOEXEC: u32 = 1030;
 const CLOSE_RANGE_CLOEXEC: u32 = 4;
 const SIGPIPE: u32 = 13;
 const EINTR: isize = -4;
+const EPERM: isize = -1;
 
 /// The `PATH` that `execvp` uses when the child has none.
 const DEFAULT_PATH: &[u8] = b"/bin:/usr/bin";
@@ -77,6 +81,9 @@ struct Plan {
     streams: [u32; 3],
     /// Where the child writes why it could not start.
     errors: u32,
+    process_group: Option<i32>,
+    user: Option<u32>,
+    group: Option<u32>,
 }
 
 /// A name and a value of the child's environment.
@@ -266,7 +273,7 @@ struct Stream {
 
 #[partial]
 #[unconfined]
-fn stream_for(joined: Joined, reads: bool) -> io::Result<Stream> {
+fn stream_for(joined: &Joined, reads: bool) -> io::Result<Stream> {
     match joined {
         Joined::Inherit => Ok(Stream { child: None, parent: None }),
         Joined::Null => {
@@ -274,6 +281,9 @@ fn stream_for(joined: Joined, reads: bool) -> io::Result<Stream> {
             let file = OwnedFd::from_answer(linux::open(b"/dev/null\0", flags, 0))?;
             Ok(Stream { child: Some(above_two(file)?), parent: None })
         }
+        // Always a copy, which `try_clone` puts above 2 and closes on `execve`. Rust copies only one that is 0, 1
+        // or 2.
+        Joined::Handed(file) => Ok(Stream { child: Some(OwnedFd::from(file.try_clone()?)), parent: None }),
         Joined::Piped => {
             let (reader, writer) = make_pipe()?;
             if reads {
@@ -285,24 +295,31 @@ fn stream_for(joined: Joined, reads: bool) -> io::Result<Stream> {
     }
 }
 
-/// Starts `command`. A stream that the command doesn't set is the parent's, or, with `capture`, as `Command::output`
+/// The three streams of `command`. One that it doesn't set is the parent's, or, with `capture`, as `Command::output`
 /// wants it: the input is `/dev/null`, and the output and the error are pipes.
 #[partial]
 #[unconfined]
-pub(crate) fn start(command: &Command, capture: bool) -> io::Result<Child> {
-    let input = match command.input {
+fn streams_of(command: &Command, capture: bool) -> io::Result<(Stream, Stream, Stream)> {
+    let unset_input = if capture { Joined::Null } else { Joined::Inherit };
+    let unset_output = if capture { Joined::Piped } else { Joined::Inherit };
+    let input = match &command.input {
         Some(it) => it,
-        None => if capture { Joined::Null } else { Joined::Inherit },
+        None => &unset_input,
     };
-    let output = match command.output {
+    let output = match &command.output {
         Some(it) => it,
-        None => if capture { Joined::Piped } else { Joined::Inherit },
+        None => &unset_output,
     };
-    let errors = match command.errors {
+    let errors = match &command.errors {
         Some(it) => it,
-        None => if capture { Joined::Piped } else { Joined::Inherit },
+        None => &unset_output,
     };
+    Ok((stream_for(input, true)?, stream_for(output, false)?, stream_for(errors, false)?))
+}
 
+/// All of the plan but the pipe for a failure.
+#[partial]
+fn plan_of(command: &Command, streams: [&Stream; 3]) -> Plan {
     let pairs = environment_of(command);
     let mut plan = Plan {
         paths: Vec::new(),
@@ -314,6 +331,9 @@ pub(crate) fn start(command: &Command, capture: bool) -> io::Result<Child> {
         directory: Vec::new(),
         streams: [NO_STREAM; 3],
         errors: 0,
+        process_group: command.unix.process_group,
+        user: command.unix.user,
+        group: command.unix.group,
     };
 
     let mut found_path = None;
@@ -329,7 +349,11 @@ pub(crate) fn start(command: &Command, capture: bool) -> io::Result<Child> {
     add_candidates(&mut plan, command.program.as_slice(), path);
 
     let mut word_starts = Vec::new();
-    add_string(&mut plan.words, &mut word_starts, command.program.as_slice());
+    let name = match &command.unix.name {
+        Some(name) => name.as_slice(),
+        None => command.program.as_slice(),
+    };
+    add_string(&mut plan.words, &mut word_starts, name);
     let mut at = 0;
     while at < command.arguments.len() {
         add_string(&mut plan.words, &mut word_starts, command.arguments[at].as_slice());
@@ -354,20 +378,38 @@ pub(crate) fn start(command: &Command, capture: bool) -> io::Result<Child> {
         plan.directory.push(0);
     }
 
-    let stdin = stream_for(input, true)?;
-    let stdout = stream_for(output, false)?;
-    let stderr = stream_for(errors, false)?;
+    at = 0;
+    while at < 3 {
+        if let Some(it) = &streams[at].child {
+            plan.streams[at] = it.descriptor;
+        }
+        at += 1;
+    }
+    plan
+}
+
+/// Puts the program of `command` in the place of this one, and gives the error if it can't. This process is then as
+/// far on the way as it came: its streams, its directory, its user and its signals can be those of the other program.
+/// A descriptor with no `CLOEXEC` stays open in the program, as in Rust, where a child of `start` has none of them.
+#[partial]
+#[unconfined]
+pub(crate) fn replace(command: &Command) -> Error {
+    let (stdin, stdout, stderr) = match streams_of(command, false) {
+        Ok(streams) => streams,
+        Err(error) => return error,
+    };
+    let plan = plan_of(command, [&stdin, &stdout, &stderr]);
+    Error::from_raw_os_error(-turn_into(&plan, true) as i32)
+}
+
+/// Starts `command`, with its streams as `streams_of` says.
+#[partial]
+#[unconfined]
+pub(crate) fn start(command: &Command, capture: bool) -> io::Result<Child> {
+    let (stdin, stdout, stderr) = streams_of(command, capture)?;
+    let mut plan = plan_of(command, [&stdin, &stdout, &stderr]);
     let (report, failure) = make_pipe()?;
     let failure = above_two(failure)?;
-    if let Some(it) = &stdin.child {
-        plan.streams[0] = it.descriptor;
-    }
-    if let Some(it) = &stdout.child {
-        plan.streams[1] = it.descriptor;
-    }
-    if let Some(it) = &stderr.child {
-        plan.streams[2] = it.descriptor;
-    }
     plan.errors = failure.descriptor;
 
     let pid = unsafe { unproved::fork() };
@@ -489,11 +531,19 @@ fn fail(plan: &Plan, number: isize) -> ! {
     crate::intrinsics::abort()
 }
 
-/// What the child does between the `fork` and the `execve`. It allocates nothing and takes no lock, and it never
-/// returns: it ends in `execve`, or writes why not and ends.
+/// What the child does between the `fork` and the `execve`. It never returns: it ends in `execve`, or writes why not
+/// and ends.
 #[partial]
 #[unconfined]
 fn run_child(plan: &Plan) -> ! {
+    fail(plan, turn_into(plan, false))
+}
+
+/// Makes this process the program of `plan`. It gives an answer only if a step fails: that call's, which is minus the
+/// error's number. It allocates nothing and takes no lock. With `keeps_open`, a descriptor with no `CLOEXEC` stays open.
+#[partial]
+#[unconfined]
+fn turn_into(plan: &Plan, keeps_open: bool) -> isize {
     // The runtime ignores `SIGPIPE` and blocks no signal that a program started by a shell wouldn't. Rust's `std`
     // sets the first back and clears the mask, so a program does not inherit what only this one needed.
     let default_action = [0u8; 32];
@@ -501,7 +551,7 @@ fn run_child(plan: &Plan) -> ! {
     let no_signals = [0u8; 8];
     let answer = unproved::set_signal_mask(2, &no_signals, None);
     if answer < 0 {
-        fail(plan, answer);
+        return answer;
     }
 
     let mut which = 0;
@@ -515,22 +565,48 @@ fn run_child(plan: &Plan) -> ! {
                 unsafe { linux::dup2(from, which as u32) }
             };
             if answer < 0 {
-                fail(plan, answer);
+                return answer;
             }
         }
         which += 1;
     }
 
+    // The group goes first, since a user who isn't root can't change it. A program that gives up being root has to give
+    // up root's other groups too, and `EPERM` says that it wasn't root.
+    if let Some(group) = plan.group {
+        let answer = unproved::set_group(group);
+        if answer < 0 {
+            return answer;
+        }
+    }
+    if let Some(user) = plan.user {
+        let answer = unproved::leave_groups();
+        if answer < 0 && answer != EPERM {
+            return answer;
+        }
+        let answer = unproved::set_user(user);
+        if answer < 0 {
+            return answer;
+        }
+    }
+
     if plan.directory.len() > 0 {
         let answer = linux::chdir(plan.directory.as_slice());
         if answer < 0 {
-            fail(plan, answer);
+            return answer;
+        }
+    }
+
+    if let Some(group) = plan.process_group {
+        let answer = unproved::set_process_group(group);
+        if answer < 0 {
+            return answer;
         }
     }
 
     // Every descriptor above 2 closes on `execve`: the ends of the pipes that the parent made, and any that another
     // thread of the parent had open without `O_CLOEXEC`.
-    if linux::close_range_cloexec(3, 0xffff_ffff, CLOSE_RANGE_CLOEXEC) < 0 {
+    if !keeps_open && linux::close_range_cloexec(3, 0xffff_ffff, CLOSE_RANGE_CLOEXEC) < 0 {
         let mut fd = 3;
         while fd < 4096 {
             linux::fcntl_setfd(fd, F_SETFD, 1);
@@ -559,5 +635,5 @@ fn run_child(plan: &Plan) -> ! {
     if refused && !stopped {
         last = -13;
     }
-    fail(plan, last)
+    last
 }

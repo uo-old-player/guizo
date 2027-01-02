@@ -1,0 +1,25 @@
+-- Copyright 2026 Caio Figueirôa
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a key promises about the numbers of its tickets.
+
+from RattleGenerated.Prelude use List, Some, [], ℕ, ◌+◌, ◌∷◌, ◌≡◌
+from native.List use get_elem?
+
+pub mod Lemmas
+
+-- A ticket was taken: it has the number that the counter stood at, and the counter went up by one. These are
+-- natural numbers, which have no largest one, so a counter that went back to 0 would not fit.
+abbrev pub Took : (before number after : ℕ) → Type 0
+Took before number after = (number ≡ before) × (after ≡ before + 1)
+
+-- One ticket after another was taken from a key whose counter stood at `before`, and these are their numbers.
+-- Each one starts where the last one left the counter, which is what makes it the same key.
+abbrev pub Gave : (before : ℕ) (numbers : List ℕ) (after : ℕ) → Type 0
+Gave before [] after = after ≡ before
+Gave before (number ∷ rest) after = (between : ℕ) × (Took before number between × Gave between rest after)
+
+-- No number is in two places of the list.
+abbrev pub Once : List ℕ → Type 0
+Once numbers =
+    (i j number : ℕ) → get_elem? numbers i ≡ Some number → get_elem? numbers j ≡ Some number → i ≡ j

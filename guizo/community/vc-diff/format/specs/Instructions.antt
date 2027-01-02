@@ -1,0 +1,124 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌
+from Rattle.format.specs.Code use lookup
+from Rattle.format.specs.Reader use Bytes, Parsed, bind, byte, integer, piece
+from Rattle.format.types use DecodeError as Error, instructions-Cache as Cache, code-Op as Op
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_or, length, replicate, set, take
+from std.Bool use cond, ◌&&◌
+from std.List use [], ◌++◌, ◌∷◌
+
+abbrev pub update : Cache → ℕ → Cache
+update c a = record {
+    near = set c.near c.slot a;
+    slot = (c.slot + 1) % 4;
+    same = set c.same (a % 768) a;
+  }
+
+abbrev pub address : (mode here : ℕ) → Bytes → Cache → Parsed ℕ
+address mode here input c =
+    cond (eqb mode 0) (integer input)
+    (cond (eqb mode 1)
+        (bind (integer input) λ d rest.
+           cond (ltb here d) (Err Error.InvalidAddress) (Ok (here - d, rest)))
+    (cond (ltb mode 6)
+        (bind (integer input) λ d rest.
+           Ok (get_or c.near (mode - 2) 0 + d, rest))
+    (cond (ltb mode 9)
+        (bind (byte input) λ slot rest.
+           Ok (get_or c.same ((mode - 6) * 256 + slot) 0, rest))
+        (Err Error.InvalidAddress))))
+
+abbrev pub resolve : (mode here : ℕ) → Bytes → Cache → Result (ℕ × Bytes × Cache) Error
+resolve mode here input c =
+    bind (address mode here input c) λ a rest.
+      cond (ltb a here) (Ok (a, rest, update c a)) (Err Error.InvalidAddress)
+
+-- Append one byte at a time. A later byte may refer to an earlier write in the same COPY.
+abbrev pub copy_back : (size distance : ℕ) → Bytes → Bytes
+copy_back zero distance out = out
+copy_back (suc n) distance out =
+    copy_back n distance (out ++ [ get_or out (length out - distance) 0 ])
+
+abbrev pub copy : Bytes → Bytes → ℕ → ℕ → Result Bytes Error
+copy source out a size =
+    cond (ltb a (length source))
+        (cond (ltb (length source - a) size) (Err Error.CrossSegmentCopy)
+           (Ok (out ++ take size (drop a source))))
+        (Ok (copy_back size (length out - (a - length source)) out))
+
+abbrev pub run : ℕ → ℕ → Bytes → Bytes
+run zero b out = out
+run (suc n) b out = run n b (out ++ [ b ])
+
+-- The three section tails, address cache and bytes already decoded in the window.
+pub record State : Type 0 where
+  pub data_bytes : Bytes
+  pub instructions : Bytes
+  pub addresses : Bytes
+  pub cache : Cache
+  pub out : Bytes
+
+abbrev pub state : Bytes → Bytes → Bytes → Cache → Bytes → State
+state d i a c out = record {
+    data_bytes = d; instructions = i; addresses = a; cache = c; out = out;
+  }
+
+abbrev pub then_ok : {A B : Type 0} → Result A Error → (A → Result B Error) → Result B Error
+then_ok (Err e) _ = Err e
+then_ok (Ok x) k = k x
+
+abbrev pub emit : Op → Bytes → ℕ → State → Result State Error
+emit Op.Nop _ _ s = Ok s
+emit (Op.Add _) _ n s =
+    bind (piece n s.data_bytes) λ bytes rest.
+      Ok (record s { data_bytes = rest; out = s.out ++ bytes })
+emit Op.Run _ n s =
+    bind (byte s.data_bytes) λ b rest.
+      Ok (record s { data_bytes = rest; out = run n b s.out })
+emit (Op.Copy _ mode) source n s =
+    then_ok (resolve mode (length source + length s.out) s.addresses s.cache) λ found.
+    then_ok (copy source s.out found.0 n) λ bytes.
+      Ok (record s { addresses = found.1; cache = found.2; out = bytes })
+
+abbrev pub sized : Op → ℕ → Bytes → ℕ → State → Result State Error
+sized op fixed source target s =
+    bind (cond (eqb fixed 0) (integer s.instructions) (Ok (fixed, s.instructions))) λ n rest.
+      cond (ltb target (length s.out + n)) (Err Error.SizeMismatch)
+        (emit op source n (record s { instructions = rest }))
+
+abbrev pub apply : Op → Bytes → ℕ → State → Result State Error
+apply Op.Nop = λ _ _ s. Ok s
+apply (Op.Add n) = sized (Op.Add n) n
+apply Op.Run = sized Op.Run 0
+apply (Op.Copy n mode) = sized (Op.Copy n mode) n
+
+abbrev pub initial : Bytes → Bytes → Bytes → State
+initial data_bytes inst addr =
+    state data_bytes inst addr
+        (record { near = replicate 4 0; slot = 0; same = replicate 768 0 }) []
+
+abbrev pub finish : ℕ → State → Result Bytes Error
+finish target s =
+    cond (eqb (length s.out) target)
+        (cond (eqb (length s.data_bytes) 0 && eqb (length s.addresses) 0)
+           (Ok s.out) (Err Error.InvalidWindowBounds))
+        (Err Error.SizeMismatch)
+
+abbrev pub pair : Bytes → ℕ → State → Result State Error
+pair source target s =
+    bind (byte s.instructions) λ opcode inst.
+    let ops = lookup opcode in
+    then_ok (apply ops.0 source target (record s { instructions = inst }))
+       (apply ops.1 source target)
+
+-- Each pair consumes at least one instruction byte, even when its output is empty.
+abbrev pub steps : ℕ → Bytes → ℕ → State → Result Bytes Error
+steps zero _ target s = finish target s
+steps (suc fuel) source target s =
+    cond (eqb (length s.instructions) 0) (finish target s)
+        (then_ok (pair source target s) (steps fuel source target))
+
+abbrev pub execute : Bytes → ℕ → Bytes → Bytes → Bytes → Result Bytes Error
+execute source target data_bytes inst addr =
+    steps (length inst) source target (initial data_bytes inst addr)

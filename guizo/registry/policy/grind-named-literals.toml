@@ -1,0 +1,10 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "antt/crates/antt-tactics/src/grind/witness.rs",
+  "antt/docs/primer-tactics.md",
+]
+kind = "modified"
+reason = "By Alok Ranjan, in a fork of Rattle, commit c8535506ee192f6a4ae1eeceb551ccc06e65ef4b of this history: `grind` tries the literals that later fields name for a text."

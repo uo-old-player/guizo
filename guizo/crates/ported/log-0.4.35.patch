@@ -1,0 +1,106 @@
+log 0.4.35, MIT OR Apache-2.0, https://github.com/rust-lang/log
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -452,7 +452,7 @@
+ 
+ // The LOGGER static holds a pointer to the global logger. It is protected by
+ // the STATE static which determines whether LOGGER has been initialized yet.
+-static mut LOGGER: &dyn Log = &NopLogger;
++static LOGGER: std::sync::OnceLock<&'static dyn Log> = std::sync::OnceLock::new();
+ 
+ static STATE: AtomicUsize = AtomicUsize::new(0);
+ 
+@@ -1437,24 +1437,6 @@
+     unsafe { mem::transmute(MAX_LOG_LEVEL_FILTER.load(Ordering::Relaxed)) }
+ }
+ 
+-/// Sets the global logger to a `Box<Log>`.
+-///
+-/// This is a simple convenience wrapper over `set_logger`, which takes a
+-/// `Box<Log>` rather than a `&'static Log`. See the documentation for
+-/// [`set_logger`] for more details.
+-///
+-/// Requires the `alloc` feature.
+-///
+-/// # Errors
+-///
+-/// An error is returned if a logger has already been set.
+-///
+-/// [`set_logger`]: fn.set_logger.html
+-#[cfg(all(feature = "alloc", target_has_atomic = "ptr"))]
+-pub fn set_boxed_logger(logger: Box<dyn Log>) -> Result<(), SetLoggerError> {
+-    set_logger_inner(|| Box::leak(logger))
+-}
+-
+ /// Sets the global logger to a `&'static Log`.
+ ///
+ /// This function may only be called once in the lifetime of a program. Any log
+@@ -1525,9 +1507,7 @@
+         Ordering::Relaxed,
+     ) {
+         Ok(UNINITIALIZED) => {
+-            unsafe {
+-                LOGGER = make_logger();
+-            }
++            let _ = LOGGER.set(make_logger());
+             STATE.store(INITIALIZED, Ordering::Release);
+             Ok(())
+         }
+@@ -1563,7 +1543,7 @@
+ pub unsafe fn set_logger_racy(logger: &'static dyn Log) -> Result<(), SetLoggerError> {
+     match STATE.load(Ordering::Acquire) {
+         UNINITIALIZED => {
+-            LOGGER = logger;
++            let _ = LOGGER.set(logger);
+             STATE.store(INITIALIZED, Ordering::Release);
+             Ok(())
+         }
+@@ -1625,7 +1605,7 @@
+         static NOP: NopLogger = NopLogger;
+         &NOP
+     } else {
+-        unsafe { LOGGER }
++        *LOGGER.get().unwrap()
+     }
+ }
+ 
+--- a/src/__private_api.rs
++++ b/src/__private_api.rs
+@@ -59,7 +59,7 @@
+     logger: L,
+     args: Arguments,
+     level: Level,
+-    &(target, module_path, loc): &(&str, &'static str, &'static Location),
++    &(target, module_path, loc): &(&str, &'static str, Location<'static>),
+     kvs: Option<&[(Key, Value)]>,
+ ) {
+     #[cfg(not(feature = "kv"))]
+@@ -74,7 +74,7 @@
+         .level(level)
+         .target(target)
+         .module_path_static(Some(module_path))
+-        .file_static(Some(loc.file()))
++        .file(Some(loc.file()))
+         .line(Some(loc.line()));
+ 
+     #[cfg(feature = "kv")]
+@@ -87,7 +87,7 @@
+     logger: L,
+     args: Arguments,
+     level: Level,
+-    target_module_path_and_loc: &(&str, &'static str, &'static Location),
++    target_module_path_and_loc: &(&str, &'static str, Location<'static>),
+     kvs: K,
+ ) where
+     K: KVs<'a>,
+@@ -107,7 +107,7 @@
+ }
+ 
+ #[track_caller]
+-pub fn loc() -> &'static Location<'static> {
++pub fn loc() -> Location<'static> {
+     Location::caller()
+ }
+ 

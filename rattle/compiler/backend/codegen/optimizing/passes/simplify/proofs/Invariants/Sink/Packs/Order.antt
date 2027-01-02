@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by the Guizo project: the loop of first_wanted.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Order {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -46,6 +47,14 @@ sink-packs-order-impl-crate-sink-packs-Tables-awaited = record {
   loop-k = λ now.
       loops.Ranged now.k-initial (λ at. now.k-initial ≤ now.k-end → at ≤ now.k-end) now.k
         λ k-at. Unit;
+}
+
+abbrev pub sink-packs-order-impl-crate-sink-packs-Tables-first_wanted :
+    goal.sink-packs-order-impl-crate-sink-packs-Tables-first_wanted-given {0}
+sink-packs-order-impl-crate-sink-packs-Tables-first_wanted = record {
+  loop-at = λ now.
+      loops.Ranged now.at-initial (λ at. now.at-initial ≤ now.at-end → at ≤ now.at-end) now.at
+        λ at-at. Unit;
 }
 
 abbrev pub sink-packs-order-impl-crate-sink-packs-Tables-place_if_ready :

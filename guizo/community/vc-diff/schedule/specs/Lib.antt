@@ -1,0 +1,143 @@
+from Prim.Native.Nat use ℕ, zero, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.format.specs.Reader use Bytes, Parsed, byte, integer, piece, bind
+from Rattle.format.types use DecodeError as Error
+from Rattle.schedule.types use Job, Frame as Header
+from RattleGenerated.Prelude use Result, Ok, Err, ⊤
+from native.Bool use eqb, ltb, leb
+from native.List use length, drop, take
+from std.Bool use Bool, cond, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub total : List Job → ℕ
+total [] = 0
+total (j ∷ rest) = j.size + total rest
+
+abbrev pub Ahead : ℕ → ℕ → ℕ → List Job → Type 0
+Ahead size pad pos [] = zero ≡ zero
+Ahead size pad pos (j ∷ rest) =
+    (j.offset + j.length ≤ size)
+    × (0 < j.length → pos + j.size ≤ pad + j.offset)
+    × Ahead size pad (pos + j.size) rest
+
+-- Empty dictionaries still have to name a real position in the source.
+abbrev pub Covers : ℕ → ℕ → ℕ → List Job → Type 0
+Covers size lo hi [] = zero ≡ zero
+Covers size lo hi (j ∷ rest) =
+    (j.offset + j.length ≤ size)
+    × (0 < j.length → (lo ≤ j.offset) × (j.offset + j.length ≤ hi))
+    × Covers size lo hi rest
+
+-- Only independent windows qualify. No source bytes or instructions are evaluated.
+abbrev pub segment : Bytes → Parsed (ℕ × ℕ × Bool)
+segment input =
+    bind (byte input) λ flag rest.
+      let checked = ltb 3 flag in
+      cond (eqb flag 0 || eqb flag 4) (Ok ((0, 0, checked), rest))
+        (cond (eqb flag 1 || eqb flag 5)
+          (bind (integer rest) λ len more.
+            bind (integer more) λ off later. Ok ((len, off, checked), later))
+          (Err Error.InvalidWindowBounds))
+
+abbrev pub dimensions : Bytes → Parsed (ℕ × ℕ × ℕ × ℕ)
+dimensions body =
+    bind (integer body) λ target rest.
+    bind (byte rest) λ indicator after.
+    cond (eqb indicator 0)
+      (bind (integer after) λ data_len after_data.
+       bind (integer after_data) λ codes after_codes.
+       bind (integer after_codes) λ addresses content.
+         Ok ((target, data_len, codes, addresses), content))
+      (Err Error.UnsupportedFeature)
+
+abbrev pub payload : Bool → (ℕ × ℕ × ℕ × ℕ) → ℕ
+payload checked sizes = cond checked 4 0 + sizes.1 + sizes.2 + sizes.3
+
+abbrev pub sections : Bool → Bytes → Result (ℕ × ℕ) Error
+sections checked body =
+    bind (dimensions body) λ sizes content.
+      cond (eqb (payload checked sizes) (length content))
+        (Ok (sizes.0, sizes.2 + sizes.0 / 128)) (Err Error.InvalidWindowBounds)
+
+abbrev pub start : Bytes → Parsed (ℕ × ℕ × Bool × ℕ)
+start input =
+    bind (segment input) λ dict after.
+    bind (integer after) λ len before. Ok ((dict.0, dict.1, dict.2, len), before)
+
+abbrev pub envelope : Bytes → Parsed (ℕ × ℕ × Bool × Bytes)
+envelope input =
+    bind (start input) λ h before.
+    bind (piece h.3 before) λ body rest. Ok ((h.0, h.1, h.2, body), rest)
+
+abbrev pub Frame : Bytes → Job → Bytes → Type 0
+Frame input j rest =
+    (envelope input ≡ Ok ((j.length, j.offset, j.checked, j.delta.now), rest))
+    × (sections j.checked j.delta.now ≡ Ok (j.size, j.cost))
+    × (j.size ≤ 16777216) × (j.length ≤ 4294967295) × (j.offset ≤ 4294967295)
+    × (length rest < length input)
+    × (j.encoded.now ++ rest ≡ input)
+
+abbrev pub Frames : Bytes → List Job → Bytes → Type 0
+Frames input [] tail = input ≡ tail
+Frames input (j ∷ js) tail = (rest : Bytes) × Frame input j rest × Frames rest js tail
+
+abbrev pub Suffix : Bytes → Bytes → Type 0
+Suffix input rest = drop (length input - length rest) input ≡ rest
+
+-- Preserve the fast path's error order. In particular, parsing section
+-- lengths precedes checking the remaining output budget and job count.
+abbrev pub attempt : Bytes → ℕ → ℕ → Result ⊤ Error
+attempt input left count =
+    bind (envelope input) λ header rest.
+    elim (sections header.2 header.3) [
+      | Err e ↦ Err e
+      | Ok pair ↦
+          cond (ltb left pair.0 || ltb 16777216 pair.0 ||
+                leb (length input) (length rest) || ltb 4095 count)
+            (Err Error.InvalidWindowBounds) (Ok tt)
+    ]
+
+abbrev pub Failure : Bytes → ℕ → Error → Type 0
+Failure input size e =
+    (prefix : List Job) × (rest : Bytes) × (left : ℕ)
+    × Frames input prefix rest × (length prefix ≤ 4096) × (total prefix + left ≡ size)
+    × (((0 < length rest) × (attempt rest left (length prefix) ≡ Err e))
+       ⊎ ((rest ≡ []) × (0 < left) × (e ≡ Error.InvalidWindowBounds)))
+
+abbrev pub encoded : List Job → Bytes
+encoded [] = []
+encoded (j ∷ js) = j.encoded.now ++ encoded js
+
+-- A file read can stop anywhere after the section lengths. Bytes after this
+-- window are never available to the parser of its delta.
+abbrev pub Preview : Bytes → Header → Type 0
+Preview input h =
+    let rest = drop h.header input in
+    let partial = take h.body rest in
+    (start input ≡ Ok ((h.length, h.offset, h.checked, h.body), rest))
+    × ((sizes : ℕ × ℕ × ℕ × ℕ) × (content : Bytes)
+      × (dimensions partial ≡ Ok (sizes, content))
+      × (length content < length partial)
+      × (length partial - length content + payload h.checked sizes ≡ h.body)
+      × (h.size ≡ sizes.0) × (h.cost ≡ sizes.2 + sizes.0 / 128))
+
+-- For every completion long enough, the full parser returns the same
+-- dictionary, checked flag, size and cost, and skips exactly this frame.
+abbrev pub Complete : Bytes → Header → Type 0
+Complete input h = (extra : Bytes) →
+    let full = input ++ extra in
+    let body = take h.body (drop h.header full) in
+    h.header + h.body ≤ length full →
+      (envelope full ≡ Ok ((h.length, h.offset, h.checked, body), drop (h.header + h.body) full))
+      × (sections h.checked body ≡ Ok (h.size, h.cost))
+
+abbrev pub inspect : Bytes → ℕ → ℕ → Result ⊤ Error
+inspect input left count =
+    bind (start input) λ h rest.
+    let partial = take h.3 rest in
+    bind (dimensions partial) λ sizes content.
+      cond (eqb (length partial - length content + payload h.2 sizes) h.3)
+        (cond (ltb left sizes.0 || ltb 16777216 sizes.0 || ltb 4095 count)
+          (Err Error.InvalidWindowBounds) (Ok tt))
+        (Err Error.InvalidWindowBounds)

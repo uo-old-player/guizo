@@ -1,0 +1,12 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+# Its impls answer by `unsafe` code whose results no contract states, so there is nothing to prove `get` from.
+program_test(
+    name = "unsized_index",
+    output = "expected.txt",
+    proved = False,
+    deps = ["//library/std"],
+)

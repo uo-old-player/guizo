@@ -1,0 +1,17 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+#
+# Where the repository of the project is. The site and the tools read it here, and the pages say it as text.
+# `python3 guizo/tools/run.py address OWNER/NAME` changes `now` and every page that sends a reader there, and the same
+# command with the old name goes back. What happened in the first repository stays there: its issues, its pull requests
+# and its runs keep their address.
+
+schema = 1
+
+# Where the code, the versions and new issues are.
+now = "guizo-project/guizo"
+
+# Where the issues are that the registries name by a number, and the runs up to `last_run`. A run has a number that no
+# other repository has, so a later one was made in `now`.
+first = "guizo-lang/guizo"
+last_run = 52570602237

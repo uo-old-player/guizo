@@ -1,0 +1,36 @@
+-- Copyright 2026
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.semver.crate.needs use
+    compare-all_digits-loop-i-init-goal,
+    compare-all_digits-loop-i-preserved-goal,
+    compare-all_digits-in_bounds-xs-goal,
+    compare-all_digits-overflow_add-i-goal,
+    version-impl-Scanner-a-number-in_bounds-self-bytes-goal
+
+pub compare-all_digits-loop-i-init {𝓁} : compare-all_digits-loop-i-init-goal {𝓁}
+compare-all_digits-loop-i-init known = grind
+
+pub compare-all_digits-loop-i-preserved {𝓁} : compare-all_digits-loop-i-preserved-goal {𝓁}
+compare-all_digits-loop-i-preserved known = grind
+
+pub compare-all_digits-in_bounds-xs {𝓁} : compare-all_digits-in_bounds-xs-goal {𝓁}
+compare-all_digits-in_bounds-xs known = grind
+
+pub compare-all_digits-overflow_add-i {𝓁} : compare-all_digits-overflow_add-i-goal {𝓁}
+compare-all_digits-overflow_add-i known = grind
+
+-- `number`'s leading-zero check reads `bytes[start]`, which needs
+-- `start < length bytes`. The loop moved pos (it consumed at least one
+-- digit), pos only ever grows, and the loop invariant bounds pos by
+-- length bytes — so start < length bytes.
+pub version-impl-Scanner-a-number-in_bounds-self-bytes {𝓁} :
+    version-impl-Scanner-a-number-in_bounds-self-bytes-goal {𝓁}
+version-impl-Scanner-a-number-in_bounds-self-bytes known =
+    grind (known.if-pos-start,
+      known.loop-self.invariant.pos-monotone,
+      known.loop-self.invariant.pos-in-bounds)

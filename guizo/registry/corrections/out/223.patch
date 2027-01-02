@@ -1,0 +1,42 @@
+diff --git a/antt/crates/antt-elab/src/project.rs b/antt/crates/antt-elab/src/project.rs
+index 44cc11489..885e0a771 100644
+--- a/antt/crates/antt-elab/src/project.rs
++++ b/antt/crates/antt-elab/src/project.rs
+@@ -149,7 +149,7 @@ pub fn check_module_segment(segment: &str) -> Result<(), String> {
+     if segment.contains('.') {
+         return Err(format!(
+             "`{}` is not one segment of a module's name: a dot separates two segments",
+-            quoted(segment)
++            segment
+         ));
+     }
+     check_segment(segment, segment)
+@@ -157,7 +157,7 @@ pub fn check_module_segment(segment: &str) -> Result<(), String> {
+ 
+ /// [`check_module_name`]'s test of `seg`, one segment of `name`, which holds no dot. The error quotes `name`.
+ fn check_segment(name: &str, seg: &str) -> Result<(), String> {
+-    let shown = written_out(name);
++    let shown = name;
+     if seg.is_empty() {
+         return Err(format!("`{shown}` has an empty segment"));
+     }
+@@ -718,7 +718,7 @@ impl Project {
+         if let Some(it) = self.mounts.iter().find(lost) {
+             return Some(format!(
+                 "the mount at `{}` names no library",
+-                quoted(&it.at)
++                it.at
+             ));
+         }
+         if self.mounts.is_empty() {
+@@ -771,9 +771,7 @@ impl Project {
+             };
+             Some(format!(
+                 "library `{}` cannot be mounted at `{}` for library `{}`: {why}",
+-                written_out(name),
+-                written_out(&it.at),
+-                written_out(&by.name),
++                name, it.at, by.name,
+             ))
+         })
+     }

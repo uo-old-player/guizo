@@ -1,0 +1,307 @@
+-- Copyright 2026 Caio Figueirôa
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- The Guizo project wrote it for coilregex. The rest of the library comes from iluebbe/coilregex, commit
+-- 5699f986b129d503f6bdb610dc2fe2850ac99053.
+
+-- Counts: how they are read, and what a node that is written out stands for.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.coilregex.crate.proofs.NodesLaws use most_times, times-sets
+from Rattle.coilregex.crate.proofs.SetLaws use test
+from Rattle.coilregex.crate.proofs.StepLaws use append-more
+from Rattle.coilregex.specs.Meaning use Expression
+from Rattle.coilregex.specs.Reading use
+    IsWithinLimit, Read, after_comma, after_least, braced, digits, left_of, limited, number, range,
+    with_least, with_most
+from Rattle.coilregex.specs.Syntax use
+    IsNumber, IsRange, are_digits, at_least, between, exactly, is_digit, sets, times, value
+from native.Bool use eqb, ltb
+from std.Bool use cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use Path, ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- What was read is right
+
+abbrev next : (before c : ℕ) → ℕ
+next before c = before * 10 + (c - 48)
+
+digit-read : (before c : ℕ) (text : List ℕ) (it : ℕ) (rest : List ℕ)
+    → is_digit c ≡ true
+    → digits before (c ∷ text) ≡ some (it, rest)
+    → (next before c ≤ 1000) × (digits (next before c) text ≡ some (it, rest))
+digit-read before c text it rest digit is = elim (test (ltb 1000 (next before c))) [
+  | inl great ↦ absurd (grind only (is, digit, great))
+  | inr fits ↦ (grind only fits, grind only (is, digit, fits))
+]
+
+digits-sound : (before : ℕ) (text : List ℕ) (it : ℕ) (rest : List ℕ)
+    → before ≤ 1000
+    → digits before text ≡ some (it, rest)
+    → (t : List ℕ) × (text ≡ t ++ rest) × (are_digits t ≡ true) × (value before t ≡ it)
+      × (it ≤ 1000)
+digits-sound before [] it rest small is =
+    ([], grind only is, refl, grind only is, subst (λ n. n ≤ 1000) (grind only is) small)
+digits-sound before (c ∷ text) it rest small is = elim (test (is_digit c)) [
+  | inr other ↦
+      let same : Path (Read ℕ) (some (before, c ∷ text)) (some (it, rest)) =
+        grind only (is, other) in
+      ([], grind only same, refl, grind only same, subst (λ n. n ≤ 1000) (grind only same) small)
+  | inl digit ↦
+      let (fits, its) = digit-read before c text it rest digit is in
+      let (t, text-is, are, value-is, low) =
+        digits-sound (next before c) text it rest fits its in
+      (c ∷ t, ap (λ l. c ∷ l) text-is, ap (λ b. b && are_digits t) digit ∙ are, value-is, low)
+]
+
+number-sound : (text : List ℕ) (it : ℕ) (rest : List ℕ)
+    → number text ≡ some (it, rest)
+    → (t : List ℕ) × (text ≡ t ++ rest) × IsNumber t it
+number-sound [] it rest is = absurd (cc only is)
+number-sound (c ∷ text) it rest is = elim (test (is_digit c)) [
+  | inr other ↦ absurd (grind only (is, other))
+  | inl digit ↦
+      let its : digits 0 (c ∷ text) ≡ some (it, rest) =
+        sym (ap (λ b. cond b (digits 0 (c ∷ text)) none) digit) ∙ is in
+      let (fits, more) = digit-read 0 c text it rest digit its in
+      let (t, text-is, are, value-is, low) = digits-sound (next 0 c) text it rest fits more in
+      (c ∷ t, ap (λ l. c ∷ l) text-is,
+        (λ wrong. absurd (cc only wrong), ap (λ b. b && are_digits t) digit ∙ are, value-is, low))
+]
+
+braced-is : (it x : ℕ × Option ℕ) (text rest : List ℕ)
+    → braced it text ≡ some (x, rest)
+    → (it ≡ x) × (text ≡ 125 ∷ rest)
+braced-is it x [] rest is = absurd (cc only is)
+braced-is it x (c ∷ text) rest is = elim (test (eqb c 125)) [
+  | inr other ↦ absurd (grind only (is, other))
+  | inl closes ↦
+      let same : Path (Read (ℕ × Option ℕ)) (some (it, text)) (some (x, rest)) =
+        grind only (is, closes) in
+      (grind only same, grind only (same, closes))
+]
+
+-- What was read stands before a closing brace, and right.
+abbrev IsReadRange : (text : List ℕ) (it : ℕ × Option ℕ) (rest : List ℕ) → Type 0
+IsReadRange text it rest =
+    (t : List ℕ) × (text ≡ t ++ (125 ∷ rest)) × IsRange t it.0 it.1 × IsWithinLimit it.0 it.1
+
+pub range-sound : (text : List ℕ) (it : ℕ × Option ℕ) (rest : List ℕ)
+    → range text ≡ some (it, rest)
+    → IsReadRange text it rest
+range-sound text it rest is = begins (number text) refl is
+  where
+    ends : (a : List ℕ) (least : ℕ) (left : List ℕ) (read : Read ℕ)
+        → text ≡ a ++ (44 ∷ left)
+        → IsNumber a least
+        → number left ≡ read
+        → with_most least read ≡ some (it, rest)
+        → IsReadRange text it rest
+    ends a least left none text-is is-least read-is is = absurd (cc only is)
+    ends a least left (some (most, more)) text-is is-least read-is is =
+        elim (test (ltb most least)) [
+          | inl less ↦ absurd (grind only (is, less))
+          | inr fits ↦
+              let (same, more-is) =
+                braced-is (least, some most) it more rest (grind only (is, fits)) in
+              let (b, left-is, is-most) = number-sound left most more read-is in
+              let order : least ≤ most = grind only fits in
+              (a ++ (44 ∷ b),
+                text-is
+                  ∙ ap (λ l. a ++ (44 ∷ l)) (left-is ∙ ap (λ l. b ++ l) more-is)
+                  ∙ sym (append-more a (44 ∷ b) (125 ∷ rest)),
+                subst (λ (i : ℕ × Option ℕ). IsRange (a ++ (44 ∷ b)) i.0 i.1) same
+                  (between a b most refl is-least is-most order refl),
+                subst (λ (i : ℕ × Option ℕ). IsWithinLimit i.0 i.1) same (order, is-most.3))
+        ]
+
+    comma : (a : List ℕ) (least : ℕ) (left : List ℕ)
+        → text ≡ a ++ (44 ∷ left)
+        → IsNumber a least
+        → after_comma least left ≡ some (it, rest)
+        → IsReadRange text it rest
+    comma a least [] text-is is-least is = absurd (cc only is)
+    comma a least (d ∷ left) text-is is-least is = elim (test (eqb d 125)) [
+      | inr other ↦
+          ends a least (d ∷ left) (number (d ∷ left)) text-is is-least refl
+            (sym
+              (ap (λ b. cond b (some ((least, none), left)) (with_most least (number (d ∷ left))))
+                other)
+              ∙ is)
+      | inl closes ↦
+          let same : Path (Read (ℕ × Option ℕ)) (some ((least, none), left)) (some (it, rest)) =
+            sym
+              (ap (λ b. cond b (some ((least, none), left)) (with_most least (number (d ∷ left))))
+                closes)
+            ∙ is in
+          let it-is : Path (ℕ × Option ℕ) (least, none) it = grind only same in
+          (a ++ [ 44 ],
+            text-is ∙ grind only (closes, same) ∙ sym (append-more a [ 44 ] (125 ∷ rest)),
+            subst (λ (i : ℕ × Option ℕ). IsRange (a ++ [ 44 ]) i.0 i.1) it-is
+              (at_least a refl is-least refl),
+            subst (λ (i : ℕ × Option ℕ). IsWithinLimit i.0 i.1) it-is is-least.3)
+    ]
+
+    after : (a : List ℕ) (least : ℕ) (left : List ℕ)
+        → text ≡ a ++ left
+        → IsNumber a least
+        → after_least least left ≡ some (it, rest)
+        → IsReadRange text it rest
+    after a least [] text-is is-least is = absurd (cc only is)
+    after a least (c ∷ left) text-is is-least is = elim (test (eqb c 44)) [
+      | inl its-comma ↦
+          comma a least left (text-is ∙ grind only its-comma) is-least
+            (sym
+              (ap (λ b. cond b (after_comma least left) (braced (least, some least) (c ∷ left)))
+                its-comma)
+              ∙ is)
+      | inr other ↦
+          let (same, left-is) =
+            braced-is (least, some least) it (c ∷ left) rest
+              (sym
+                (ap (λ b. cond b (after_comma least left) (braced (least, some least) (c ∷ left)))
+                  other)
+                ∙ is) in
+          (a, text-is ∙ ap (λ l. a ++ l) left-is,
+            subst (λ (i : ℕ × Option ℕ). IsRange a i.0 i.1) same (exactly is-least refl),
+            subst (λ (i : ℕ × Option ℕ). IsWithinLimit i.0 i.1) same (omega, is-least.3))
+    ]
+
+    begins : (read : Read ℕ)
+        → number text ≡ read
+        → with_least (number text) ≡ some (it, rest)
+        → IsReadRange text it rest
+    begins none read-is is = absurd (cc only (sym (ap with_least read-is) ∙ is))
+    begins (some (least, left)) read-is is =
+        let (a, text-is, is-least) = number-sound text least left read-is in
+        after a least left text-is is-least (sym (ap with_least read-is) ∙ is)
+
+-- ---- All counts are read
+
+value-grows : (before : ℕ) (t : List ℕ) → before ≤ value before t
+value-grows before [] = omega
+value-grows before (c ∷ t) = omega only (value-grows (next before c) t)
+
+both-true : (a b : _) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both-true true b is = (refl, is)
+both-true false b is = absurd (cc only is)
+
+digits-complete : (before : ℕ) (t : List ℕ) (c : ℕ) (rest : List ℕ)
+    → are_digits t ≡ true
+    → value before t ≤ 1000
+    → is_digit c ≡ false
+    → digits before (t ++ (c ∷ rest)) ≡ some (value before t, c ∷ rest)
+digits-complete before [] c rest are low other = grind only other
+digits-complete before (d ∷ t) c rest are low other =
+    let (digit, more) = both-true (is_digit d) (are_digits t) are in
+    let small : next before d ≤ 1000 = omega only (low, value-grows (next before d) t) in
+    let fits : ltb 1000 (next before d) ≡ false = grind only small in
+    let left = t ++ (c ∷ rest) in
+    ap
+      (λ b.
+        cond b (cond (ltb 1000 (next before d)) none (digits (next before d) left))
+          (some (before, d ∷ left)))
+      digit
+    ∙ ap (λ b. cond b none (digits (next before d) left)) fits
+    ∙ digits-complete (next before d) t c rest more low other
+
+number-complete : (t : List ℕ) (it c : ℕ) (rest : List ℕ)
+    → IsNumber t it
+    → is_digit c ≡ false
+    → number (t ++ (c ∷ rest)) ≡ some (it, c ∷ rest)
+number-complete [] it c rest (some-there, _, _, _) other = absurd (some-there refl)
+number-complete (d ∷ t) it c rest (_, are, value-is, low) other =
+    let (digit, _) = both-true (is_digit d) (are_digits t) are in
+    ap (λ b. cond b (digits 0 (d ∷ (t ++ (c ∷ rest)))) none) digit
+    ∙ digits-complete 0 (d ∷ t) c rest are (subst (λ n. n ≤ 1000) (sym value-is) low) other
+    ∙ ap (λ n. some (n, c ∷ rest)) value-is
+
+pub range-complete : (t : List ℕ) (least : ℕ) (most : Option ℕ) (rest : List ℕ)
+    → IsRange t least most
+    → range (t ++ (125 ∷ rest)) ≡ some ((least, most), rest)
+range-complete t least most rest (exactly is-least most-is) =
+    ap with_least (number-complete t least 125 rest is-least refl)
+    ∙ ap (λ m. some ((least, m), rest)) (sym most-is)
+range-complete t least most rest (at_least a is is-least most-is) =
+    ap (λ l. range (l ++ (125 ∷ rest))) is
+    ∙ ap range (append-more a [ 44 ] (125 ∷ rest))
+    ∙ ap with_least (number-complete a least 44 (125 ∷ rest) is-least refl)
+    ∙ ap (λ m. some ((least, m), rest)) (sym most-is)
+range-complete t least most rest (between a b last is is-least is-last order most-is) =
+    let in-order : ltb last least ≡ false = grind only order in
+    ap (λ l. range (l ++ (125 ∷ rest))) is
+    ∙ ap range (append-more a (44 ∷ b) (125 ∷ rest))
+    ∙ ap with_least (number-complete a least 44 (b ++ (125 ∷ rest)) is-least refl)
+    ∙ no-brace b is-last
+    ∙ ap (with_most least) (number-complete b last 125 rest is-last refl)
+    ∙ ap (λ c. cond c none (some ((least, some last), rest))) in-order
+    ∙ ap (λ m. some ((least, m), rest)) (sym most-is)
+  where
+    no-brace : (b : List ℕ)
+        → IsNumber b last
+        → after_comma least (b ++ (125 ∷ rest)) ≡ with_most least (number (b ++ (125 ∷ rest)))
+    no-brace [] (some-there, _, _, _) = absurd (some-there refl)
+    no-brace (d ∷ b) (_, are, _, _) =
+        let (digit, _) = both-true (is_digit d) (are_digits b) are in
+        let other : eqb d 125 ≡ false = grind only digit in
+        ap
+          (λ c.
+            cond c (some ((least, none), b ++ (125 ∷ rest)))
+              (with_most least (number (d ∷ (b ++ (125 ∷ rest))))))
+          other
+
+pub limited-is : (made it : Expression) (left rest : List ℕ)
+    → limited made left ≡ some (it, rest)
+    → (made ≡ it) × (left ≡ rest) × (sets made ≤ 1000)
+limited-is made it left rest is = elim (test (ltb 1000 (sets made))) [
+  | inl great ↦ absurd (grind only (is, great))
+  | inr fits ↦
+      let same : Path (Read Expression) (some (made, left)) (some (it, rest)) =
+        grind only (is, fits) in
+      (grind only same, grind only same, grind only fits)
+]
+
+pub limited-fits : (it : Expression) (rest : List ℕ)
+    → sets it ≤ 1000
+    → limited it rest ≡ some (it, rest)
+limited-fits it rest fits = grind only fits
+
+pub limited-not : (it : Expression) (rest : List ℕ) → 1000 < sets it → limited it rest ≡ none
+limited-not it rest great = grind only great
+
+-- ---- Whether the copies fit
+
+pub left-none : (it : Expression) → left_of 1000 it ≡ none → 1000 < sets it
+left-none it is = elim (test (ltb 1000 (sets it))) [
+  | inl great ↦ grind only great
+  | inr fits ↦ absurd (grind only (is, fits))
+]
+
+pub left-some : (it : Expression) (left : ℕ) → left_of 1000 it ≡ some left → 1000 - left ≡ sets it
+left-some it left is = elim (test (ltb 1000 (sets it))) [
+  | inl great ↦ absurd (grind only (is, great))
+  | inr fits ↦
+      let same : 1000 - sets it ≡ left = grind only (is, fits) in
+      let small : sets it ≤ 1000 = grind only fits in
+      omega only (same, small)
+]
+
+pub times-nothing : (often its : ℕ) → its ≡ 0 → often * its ≡ 0
+times-nothing zero its is = omega
+times-nothing (suc often) its is = omega only (is, times-nothing often its is)
+
+times-more : (often its : ℕ) → ¬ (often ≡ 0) → its ≤ often * its
+times-more zero its some-there = absurd (some-there refl)
+times-more (suc often) its _ = omega
+
+pub part-great : (it : Expression) (least : ℕ) (most : Option ℕ)
+    → IsWithinLimit least most
+    → ¬ (most_times least most ≡ 0)
+    → 1000 < sets it
+    → 1000 < sets (times it least most)
+part-great it least most limit some-there great =
+    omega only
+      (great, times-more (most_times least most) (sets it) some-there,
+        times-sets it least most limit)

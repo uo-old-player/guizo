@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Modified by the Guizo project: correction passed-over-impls of guizo/registry/corrections.toml.
+// Modified by the Guizo project: a function in a `.rs` file that calls itself with a larger type each time is refused.
 
 //! Everything that a crate's bodies are checked against.
 
@@ -34,7 +35,7 @@ use crate::definitions::index::{Index, Listing, filing_of};
 use crate::definitions::paths::Paths;
 use crate::macros::known::KnownMacro;
 use crate::macros::uncertain::UncertainMacros;
-use crate::names::{Names, Namespace, Position, is_loose_item};
+use crate::names::{Names, Namespace, Position, Target, is_loose_item};
 use crate::resolver::{Bounded, Forms, ImplNames, Inherited, OuterVariable};
 use crate::{BuildTarget, Error, Interface};
 use base::{ItemId, KeyFilter, Name, SmallVec};
@@ -46,7 +47,7 @@ use std::sync::Arc;
 use traits::may_overlap;
 use types::{
     Flaw, Head, Item, ItemKind, Items, LangItem, Origin, Part, Settings, Sort, Table, Ty, View,
-    is_kinded,
+    Visibility, is_kinded,
 };
 
 /// The crate's items and names, and those of its dependencies. It holds no positions, and no edit
@@ -55,6 +56,8 @@ use types::{
 pub struct Definitions {
     pub(crate) krate: Name,
     pub(crate) targets: Vec<BuildTarget>,
+    /// Whether the crate is built for `x86_64-windows`, which is what `extern "system"` depends on.
+    pub(crate) is_windows: bool,
     pub(crate) settings: CrateSettings,
     pub(crate) main: Main,
     pub(crate) loaded: Vec<Interface>,
@@ -70,6 +73,10 @@ pub struct Definitions {
     pub(crate) with_lines: HashSet<ItemId>,
     /// The methods that only call the same one on what a pointer holds. No interface keeps this.
     pub(crate) passing_on: HashSet<ItemId>,
+    /// The libraries that the `link`s of the crate's blocks of C functions name. No interface keeps this.
+    pub(crate) libraries: Vec<Name>,
+    /// The functions that the crate's `asm!`s became, each with its definition in Rust. No interface keeps this.
+    pub(crate) assemblies: Vec<(Name, String)>,
     /// Where each item is. It is empty unless one macro hides another, and then any edit resolves the crate.
     pub(crate) places: HashMap<ItemId, Position>,
     pub(crate) outer_variables: Vec<OuterVariable>,
@@ -119,6 +126,21 @@ impl Definitions {
         &self.targets
     }
 
+    /// Each library that a `link` on a block of C functions names, once.
+    pub fn libraries(&self) -> &[Name] {
+        &self.libraries
+    }
+
+    /// The symbol and the definition in Rust, from its parameters on, of each function that an `asm!` became.
+    pub fn assemblies(&self) -> &[(Name, String)] {
+        &self.assemblies
+    }
+
+    /// Whether the build is for `x86_64-windows`, and not for `x86_64-linux`.
+    pub fn is_windows(&self) -> bool {
+        self.is_windows
+    }
+
     pub fn items(&self) -> &Items
         ensures { result.now ≡ self.now.items }
     {
@@ -157,6 +179,43 @@ impl Definitions {
         matches!(self.home(id), Some(home) if self.settings_of(home.module).implicit_drop)
     }
 
+    pub fn has_rs_file(&self) -> bool {
+        self.settings.has_rs_file()
+    }
+
+    /// Whether one of the crate's own items is in a `.rs` file.
+    pub fn is_in_rs_file(&self, id: ItemId) -> bool {
+        matches!(self.home(id), Some(home) if self.settings.is_in_rs_file(&self.names, home.module))
+    }
+
+    /// The crate's own functions and statics that another crate can name by a path. It leaves out those that
+    /// only a glob import gives.
+    pub fn exported_values(&self) -> Vec<ItemId> {
+        let (mut modules, mut values) = (HashSet::new(), Vec::new());
+        modules.insert(self.names.root());
+        let mut grows = true;
+        while grows {
+            grows = false;
+            for binding in self.names.added() {
+                if binding.visibility == Visibility::Public
+                    && let Target::Module(id) = binding.target
+                    && modules.contains(&binding.parent)
+                {
+                    grows |= modules.insert(id);
+                }
+            }
+        }
+        for binding in self.names.added() {
+            if binding.visibility == Visibility::Public
+                && binding.namespace == Namespace::Values
+                && modules.contains(&binding.parent)
+            {
+                values.push(binding.target.id());
+            }
+        }
+        values
+    }
+
     pub fn bounded(&self) -> &Bounded {
         &self.bounded
     }
@@ -187,6 +246,7 @@ impl Definitions {
         Definitions {
             krate: Name::new(krate),
             targets: Vec::new(),
+            is_windows: false,
             settings: CrateSettings::new(Edition::Year2026),
             main: Main::Absent,
             loaded: Vec::new(),
@@ -199,6 +259,8 @@ impl Definitions {
             uncertain_macros: UncertainMacros::of(&[]),
             with_lines: HashSet::new(),
             passing_on: HashSet::new(),
+            libraries: Vec::new(),
+            assemblies: Vec::new(),
             places: HashMap::new(),
             outer_variables: Vec::new(),
             depends_on_reach: false,
@@ -460,7 +522,13 @@ impl Definitions {
 
     /// Whether it has the library's rights, or a name that the compiler or the library relies on.
     pub fn claims_to_be_library(&self) -> bool {
-        self.is_library() || matches!(self.krate(), "access" | "core" | "global" | "heap")
+        self.is_library()
+            || matches!(self.krate(), "access" | "core" | "global" | "heap" | "linux_calls")
+    }
+
+    /// Whether it may declare intrinsics and system calls. `linux_calls` has those of programs with no verdict.
+    pub(crate) fn may_declare_calls(&self) -> bool {
+        self.is_library() || self.krate() == "linux_calls"
     }
 
     pub(crate) fn names(&self) -> &Names {

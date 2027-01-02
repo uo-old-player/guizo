@@ -2,7 +2,7 @@
 
 # What works today
 
-This page has 136 things that you may look for in a language. 106 work, 11 work in part, and 19 are not there yet.
+This page has 174 things that you may look for in a language. 139 work, 30 work in part, and 5 are not there yet.
 
 | State | What it takes |
 |---|---|
@@ -12,212 +12,230 @@ This page has 136 things that you may look for in a language. 106 work, 11 work 
 
 A test shows what it tried, and no more. The rarer methods and the corners of a thing may still be missing, and what is not on this page is not promised. [Known limitations](KNOWN_LIMITATIONS.md) has the faults that are open, and [What is guaranteed](GUARANTEES.md) says what is proved and what is only tested.
 
-Most of this is not our work. Of the 106 that work, 83 came with Rattle, which Anthropic wrote, 11 were made here, and 12 came from other projects. The column **From** says it for each row.
+Most of this is not our work. Of the 139 that work, 85 came with Rattle, which Anthropic wrote, 22 were made here, and 32 came from other projects. **From** says it for each row.
 
 `registry-check` compares this list with the tree on every change. It fails when a file that a row names is gone or no longer has the text that shows the thing, when the test is not among those that passed in the last record, and when something that is said to be missing has come in. The tests ran here:
 
 | Run | What it is |
 |---|---|
-| [original-tests](https://github.com/cfigueiroa/guizo/actions/runs/51967088682) | Rattle's own tests, with the compiler that the site offers. [Record](../measurements/original-tests-run-51967088682.json) |
-| [antt-suite](https://github.com/cfigueiroa/guizo/actions/runs/51919171606) | The tests of AnTT, the checker. [Record](../measurements/antt-suite-run-51919171606.json) |
-| [programs](https://github.com/cfigueiroa/guizo/actions/runs/51729082800) | The programs of `guizo/programs`, proved and compared with others. [Record](../measurements/programs-run-51729082800.json) |
-| [toolchain](https://github.com/cfigueiroa/guizo/actions/runs/51988350178) | The compiler, installed and used as its page says. [Record](../measurements/toolchain-run-51988350178.json) |
-| [stack](https://github.com/cfigueiroa/guizo/actions/runs/51841229286) | The libraries of `guizo/stack`, tested and not proved. [Record](../measurements/stack-run-51841229286.json) |
-| [async](https://github.com/cfigueiroa/guizo/actions/runs/51833456690) | The runtime of `guizo/stack/runtime`. [Record](../measurements/async-run-51833456690.json) |
-| [cargo](https://github.com/cfigueiroa/guizo/actions/runs/51834811494) | The command of `guizo/cargo`. [Record](../measurements/cargo-run-51834811494.json) |
+| [original-tests](https://github.com/cfigueiroa/guizo/actions/runs/52233933716) | Rattle's own tests, with the compiler that the site offers. [Record](../measurements/original-tests-run-52233933716.json) |
+| [antt-suite](https://github.com/guizo-lang/guizo/actions/runs/52316906531) | The tests of AnTT, the checker. [Record](../measurements/antt-suite-run-52316906531.json) |
+| [antt-arm64](https://github.com/guizo-project/guizo/actions/runs/52988773016) | AnTT built and tested on ARM64, on Linux and on macOS. [Record](../measurements/antt-arm64-run-52988773016.json) |
+| [programs](https://github.com/cfigueiroa/guizo/actions/runs/52268721631) | The programs of `guizo/programs`, proved and compared with others. [Record](../measurements/programs-run-52268721631.json) |
+| [toolchain](https://github.com/cfigueiroa/guizo/actions/runs/52268616754) | The compiler, installed and used as its page says. [Record](../measurements/toolchain-run-52268616754.json) |
+| [stack](https://github.com/guizo-project/guizo/actions/runs/53033787689) | The libraries of `guizo/stack`, tested and not proved. [Record](../measurements/stack-run-53033787689.json) |
+| [async](https://github.com/guizo-project/guizo/actions/runs/53005111702) | The runtime of `guizo/stack/runtime`. [Record](../measurements/async-run-53005111702.json) |
+| [cargo](https://github.com/guizo-project/guizo/actions/runs/53033787793) | The command of `guizo/cargo`. [Record](../measurements/cargo-run-53033787793.json) |
+| [windows](https://github.com/guizo-project/guizo/actions/runs/53010959776) | Programs of this tree for Windows, built on Linux and run on Windows. [Record](../measurements/windows-run-53010959776.json) |
+| [arm64](https://github.com/guizo-project/guizo/actions/runs/53001688287) | Programs of this tree for Linux on ARM64, built on x86-64 and run on ARM64. [Record](../measurements/arm64-run-53001688287.json) |
+| [crates](https://github.com/guizo-project/guizo/actions/runs/53033787681) | The projects of `guizo/crates/tests`, built with Cargo and with Guizo. [Record](../measurements/crates-run-53033787681.json) |
 
 ## The language
 
-| What | State | Shown by | From | Note |
-|---|---|---|---|---|
-| `match` with guards, bindings and slice patterns | works | [`//tests/language/patterns:patterns_test`](../../rattle/tests/language/patterns/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `let ... else` | works | [`//tests/arrays/lent:lent_test`](../../rattle/tests/arrays/lent/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Labels, and `break` with a value | works | [`//tests/language/forms/detours:detours_test`](../../rattle/tests/language/forms/detours/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `?` and a `main` that returns a `Result` | works | [`//tests/first_programs/bank:bank_test`](../../rattle/tests/first_programs/bank/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| The type `!` | works | [`//tests/main:never_test`](../../rattle/tests/main/never.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `const fn`, statics and `repr(u8)` | works | [`//tests/language/constants:constants_test`](../../rattle/tests/language/constants/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `#[derive]` of the usual traits | works | [`//tests/language/derives/total_order:total_order_test`](../../rattle/tests/language/derives/total_order/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `macro_rules!` | works | [`//tests/language/macros/rules:rules_test`](../../rattle/tests/language/macros/rules/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `env!` | works | [`//tests/language/macros/variables:variables_test`](../../rattle/tests/language/macros/variables/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `offset_of!` | works | [`//tests/language/macros/offsets:offsets_test`](../../rattle/tests/language/macros/offsets/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `#[cfg]` | works | [`//tests/dialect/conditions:conditions_test`](../../rattle/tests/dialect/conditions/src/main.rs) | [Rattle](https://github.com/anthropics/rattle) | |
-| Raw strings, byte strings and nested comments | works | [`//tests/language/lexical:lexical_test`](../../rattle/tests/language/lexical/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Raw pointers | works | [`//tests/dialect/raw_writes:raw_writes_test`](../../rattle/tests/dialect/raw_writes/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| A panic when a sum overflows | works | [`//tests/dialect/panics:add_test`](../../rattle/tests/dialect/panics/add.rt) | [Rattle](https://github.com/anthropics/rattle) | A panic ends the process. Nothing unwinds, and no destructor runs. |
-| Files that end in `.rs` | works | [`//tests/dialect/rs_files:rs_files_test`](../../rattle/tests/dialect/rs_files/src/main.rs) | [Rattle](https://github.com/anthropics/rattle) | The dialect is close to Rust, and not all of it. Expect to edit what you bring. |
-| Procedural macros | not yet | [what says so](../../rattle/docs/REFERENCE.md) | | |
-| `union`, `static mut` and `repr(packed)` | not yet | [what says so](../../rattle/docs/REFERENCE.md) | | |
-| `asm!` | not yet | [what says so](../../rattle/docs/REFERENCE.md) | | There are whole functions in assembly instead, in [C and Rust](#c-and-rust). |
-| `include_bytes!` | not yet | [what says so](../../rattle/docs/REFERENCE.md) | | |
+- **`match` with guards, bindings and slice patterns**: works<br>**Shown by:** [`//tests/language/patterns:patterns_test`](../../rattle/tests/language/patterns/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`let ... else`**: works<br>**Shown by:** [`//tests/arrays/lent:lent_test`](../../rattle/tests/arrays/lent/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Labels, and `break` with a value**: works<br>**Shown by:** [`//tests/language/forms/detours:detours_test`](../../rattle/tests/language/forms/detours/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`?` and a `main` that returns a `Result`**: works<br>**Shown by:** [`//tests/first_programs/bank:bank_test`](../../rattle/tests/first_programs/bank/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **The type `!`**: works<br>**Shown by:** [`//tests/main:never_test`](../../rattle/tests/main/never.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`const fn`, statics and `repr(u8)`**: works<br>**Shown by:** [`//tests/language/constants:constants_test`](../../rattle/tests/language/constants/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`#[derive]` of the usual traits**: works<br>**Shown by:** [`//tests/language/derives/total_order:total_order_test`](../../rattle/tests/language/derives/total_order/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`macro_rules!`**: works<br>**Shown by:** [`//tests/language/macros/rules:rules_test`](../../rattle/tests/language/macros/rules/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`env!`**: works<br>**Shown by:** [`//tests/language/macros/variables:variables_test`](../../rattle/tests/language/macros/variables/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`offset_of!`**: works<br>**Shown by:** [`//tests/language/macros/offsets:offsets_test`](../../rattle/tests/language/macros/offsets/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`#[cfg]`**: works<br>**Shown by:** [`//tests/dialect/conditions:conditions_test`](../../rattle/tests/dialect/conditions/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Raw strings, byte strings and nested comments**: works<br>**Shown by:** [`//tests/language/lexical:lexical_test`](../../rattle/tests/language/lexical/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Raw pointers**: works<br>**Shown by:** [`//tests/dialect/raw_writes:raw_writes_test`](../../rattle/tests/dialect/raw_writes/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **A panic when a sum overflows**: works<br>**Shown by:** [`//tests/dialect/panics:add_test`](../../rattle/tests/dialect/panics/add.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>A panic ends the process. Nothing unwinds, and no destructor runs.
+- **Files that end in `.rs`**: works<br>**Shown by:** [`//tests/dialect/edition_2018:edition_2018_test`](../../rattle/tests/dialect/edition_2018/src/main.rs)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>The dialect is close to Rust, and not all of it. Expect to edit what you bring.
+- **Procedural macros**: partly<br>**Shown by:** [`handmade`](../../guizo/crates/from-cargo)<br>**From:** Guizo<br>The compiler has none. `from-cargo` runs the macros of a project in a program of their own and gives the compiler what they wrote. The derives of `serde`, `thiserror`, `strum` and `bytemuck` work, and `async-trait`. So do derives, attributes and macros called by name that a project has in a crate of its own.
+- **`union`, `static mut` and `repr(packed)`**: partly<br>**Shown by:** [main.rt](../../rattle/tests/dialect/unions/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>The compiler to download does not have it yet. The one that this tree builds has them, and `unsafe` is asked for to name a `static mut`.
+- **`asm!`**: partly<br>**Shown by:** [main.rs](../../rattle/tests/ffi/inline_assembly/src/main.rs)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>The compiler to download does not have it yet. The one that this tree builds has it for Linux, with `rustc` in `PATH`, and a program that uses it gets no verdict. `sym`, `label`, `noreturn`, `raw`, values in vector registers, `global_asm!` and `naked` are not there. Guizo added it, and reads the operands with code of Danger.
+- **`include_bytes!`**: partly<br>**Shown by:** [literals.rt](../../rattle/tests/dialect/scopes/src/literals.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>The compiler to download does not have it yet. The one that this tree builds has it.
 
 ## Types and traits
 
-| What | State | Shown by | From | Note |
-|---|---|---|---|---|
-| Generic types with constants in them | works | [`//tests/arrays/owned:owned_test`](../../rattle/tests/arrays/owned/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Generic associated types, and `for<'a>` bounds | works | [`//tests/language/binders:binders_test`](../../rattle/tests/language/binders/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `impl Trait`, taken and returned | works | [`//tests/dialect/returned:returned_test`](../../rattle/tests/dialect/returned/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Trait objects, and turning one into its supertrait | works | [`//tests/dialect/upcasts:upcasts_test`](../../rattle/tests/dialect/upcasts/src/main.rs) | [Rattle](https://github.com/anthropics/rattle) | |
-| `Any`, and getting the type back | works | [`//tests/dialect/downcasts:downcasts_test`](../../rattle/tests/dialect/downcasts/src/main.rs) | [Rattle](https://github.com/anthropics/rattle) | |
-| Closures, boxed and called once | works | [`//tests/dialect/once:once_test`](../../rattle/tests/dialect/once/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Operators for your own types | works | [`//tests/language/operators:operators_test`](../../rattle/tests/language/operators/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Destructors, and values that must be used up | works | [`//tests/programs/linear:linear_test`](../../rattle/tests/programs/linear/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| More than one impl of a trait for a type, each with a name | works | [`//tests/language/named_impls:named_impls_test`](../../rattle/tests/language/named_impls/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | Rust does not have this. |
-| Pinned borrows, `&pin mut` | works | [`//tests/language/pins/inferred:inferred_test`](../../rattle/tests/language/pins/inferred/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| A check, while it builds, of types that grow without end | not yet | [what says so](../../rattle/docs/REFERENCE.md) | | A generic type that is too large, or that contains itself, may build and then stop the program as it runs, even a proved one. |
+- **Generic types with constants in them**: works<br>**Shown by:** [`//tests/arrays/owned:owned_test`](../../rattle/tests/arrays/owned/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Generic associated types, and `for<'a>` bounds**: works<br>**Shown by:** [`//tests/language/binders:binders_test`](../../rattle/tests/language/binders/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`impl Trait`, taken and returned**: works<br>**Shown by:** [`//tests/dialect/returned:returned_test`](../../rattle/tests/dialect/returned/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Trait objects, and turning one into its supertrait**: works<br>**Shown by:** [`//tests/dialect/upcasts:upcasts_test`](../../rattle/tests/dialect/upcasts/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`Any`, and getting the type back**: works<br>**Shown by:** [`//tests/dialect/downcasts:downcasts_test`](../../rattle/tests/dialect/downcasts/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Closures, boxed and called once**: works<br>**Shown by:** [`//tests/dialect/once:once_test`](../../rattle/tests/dialect/once/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Operators for your own types**: works<br>**Shown by:** [`//tests/language/operators:operators_test`](../../rattle/tests/language/operators/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Destructors, and values that must be used up**: works<br>**Shown by:** [`//tests/programs/linear:linear_test`](../../rattle/tests/programs/linear/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **More than one impl of a trait for a type, each with a name**: works<br>**Shown by:** [`//tests/language/named_impls:named_impls_test`](../../rattle/tests/language/named_impls/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>Rust does not have this.
+- **Pinned borrows, `&pin mut`**: works<br>**Shown by:** [`//tests/language/pins/inferred:inferred_test`](../../rattle/tests/language/pins/inferred/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **A refusal of a type that contains itself, or that is too large**: works<br>**Shown by:** [`//tests/errors:limits/growing_type_test`](../../rattle/tests/errors/limits/growing_type.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>The compiler refuses it while it builds, also where a trait hides the circle.
+- **A limit, while it builds, on generic calls that make larger types each time**: partly<br>**Shown by:** [endless_types.stderr](../../rattle/tests/errors/dialect/endless_types.stderr)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>Written here. A function in a `.rs` file that calls itself with a larger type each time is refused, if its calls stay inside one crate. A call of a bound's method, of a `dyn` or by way of another crate isn't followed. Such a type may still build and then stop the program as it runs, even a proved one.
 
 ## Async
 
-| What | State | Shown by | From | Note |
-|---|---|---|---|---|
-| `async fn` and `.await` | works | [`//tests/language/futures/app:app_test`](../../rattle/tests/language/futures/app/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `async fn` in a trait | works | [`//tests/language/hidden/stores:stores_test`](../../rattle/tests/language/hidden/stores/src/main.rs) | [Rattle](https://github.com/anthropics/rattle) | |
-| Cancelling a future by dropping it, with a contract | works | [`//tests/programs/cancel:cancel_test`](../../rattle/tests/programs/cancel/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `Waker` | works | [`//tests/library/values:waker_test`](../../rattle/tests/library/values/waker.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Futures in boxes, run by a small executor | works | [`//tests/dialect/executor:executor_test`](../../rattle/tests/dialect/executor/src/main.rs) | [Rattle](https://github.com/anthropics/rattle) | |
-| A runtime with timers and sockets | works | [`reconnect`](../../guizo/stack/runtime/examples/reconnect/main.rs) | [open-rattle](https://github.com/openrattleorg/rattle) | One thread. It is tested, and only its queue of tasks is proved. A task that panics ends the whole program. |
-| `async` closures that lend what they hold | not yet | [what says so](../../rattle/docs/REFERENCE.md) | | |
+- **`async fn` and `.await`**: works<br>**Shown by:** [`//tests/language/futures/app:app_test`](../../rattle/tests/language/futures/app/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`async fn` in a trait**: works<br>**Shown by:** [`//tests/language/hidden/stores:stores_test`](../../rattle/tests/language/hidden/stores/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Cancelling a future by dropping it, with a contract**: works<br>**Shown by:** [`//tests/programs/cancel:cancel_test`](../../rattle/tests/programs/cancel/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`Waker`**: works<br>**Shown by:** [`//tests/library/values:waker_test`](../../rattle/tests/library/values/waker.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Futures in boxes, run by a small executor**: works<br>**Shown by:** [`//tests/dialect/executor:executor_test`](../../rattle/tests/dialect/executor/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **A runtime with timers and sockets**: works<br>**Shown by:** [`reconnect`](../../guizo/stack/runtime/examples/reconnect/main.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>One thread. It is tested, and only its queue of tasks is proved. A task that panics ends the whole program.
+- **Tests in simulated time, and in every order that the tasks can take**: works<br>**Shown by:** [`runtime::tests::simulate::a_lost_update_is_found_and_runs_again`](../../guizo/stack/runtime/src/simulate.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Written here, for that runtime. `every_order` gives the first order that breaks the promise of a test, and `replay` runs it again. The orders are those of tasks on one thread. Tested, not proved.
+- **Unix sockets, and waiting on any descriptor**: works<br>**Shown by:** [`runtime::tests::unix::one_thread_serves_two_connections_and_a_clock_at_once`](../../guizo/stack/runtime/src/net/unix.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Written here, for that runtime. Tested, not proved.
+- **Running a program under a limit of time and of output**: works<br>**Shown by:** [`unproved`](../../guizo/stack/runtime/src/process.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Written here, for that runtime. Linux only, in a build with `--unproved`. The program that passes a limit is killed, and those that it started are not.
+- **`async` closures that lend what they hold**: not yet<br>**Shown by:** [what says so](../../rattle/docs/REFERENCE.md)
 
 ## Collections, text and numbers
 
-| What | State | Shown by | From | Note |
-|---|---|---|---|---|
-| `Vec` | works | [`//tests/library/vec:joined_test`](../../rattle/tests/library/vec/joined.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `HashMap` and its entries | works | [`//tests/library/collections:tables_test`](../../rattle/tests/library/collections/tables.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `BTreeMap` | works | [`//tests/library/collections:trees_test`](../../rattle/tests/library/collections/trees.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `HashSet` and `BTreeSet` | works | [`//tests/library/hints:sets_test`](../../rattle/tests/library/hints/sets.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `VecDeque` | works | [`//tests/library/queues:wrapped_test`](../../rattle/tests/library/queues/wrapped.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `BinaryHeap` | works | [`//tests/library/collections:methods_test`](../../rattle/tests/library/collections/methods.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Sorting | works | [`//tests/library/sorting:sorts_test`](../../rattle/tests/library/sorting/sorts.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Iterators and their adapters | works | [`//tests/library/iterators:methods_test`](../../rattle/tests/library/iterators/methods.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Strings: searching, splitting, UTF-8 | works | [`//tests/library/text:parts_test`](../../rattle/tests/library/text/parts.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Formatting: `{:?}`, `{:#?}`, widths, precision | works | [`//tests/library/formatting:printing_test`](../../rattle/tests/library/formatting/printing.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Reading numbers from text | works | [`//tests/library/parsing:integers_test`](../../rattle/tests/library/parsing/integers.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Integers of up to 128 bits | works | [`//tests/library/wide:arithmetic_test`](../../rattle/tests/library/wide/arithmetic.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Floating point, with `exp` | works | [`//tests/library/floats:exp_test`](../../rattle/tests/library/floats/exp.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `Rc` and `RefCell` | works | [`//tests/library/pointers:rc_test`](../../rattle/tests/library/pointers/rc.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Errors in a box, and getting them back | works | [`//tests/library/errors:downcasts_test`](../../rattle/tests/library/errors/downcasts.rs) | [Rattle](https://github.com/anthropics/rattle) | |
-| Vectors of numbers, `std::simd` | works | [`//tests/library/simd:integers_test`](../../rattle/tests/library/simd/integers.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Allocators of your own | partly | [`//library/arena/tests/vector:vector_test`](../../rattle/library/arena/tests/vector/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | `Vec` and `Box` take one. `String`, the maps, `VecDeque`, `Rc` and `Arc` do not. |
-| Contracts for most of the library | not yet | [what says so](../../rattle/docs/REFERENCE.md) | | The library is proved safe. Few of its functions promise more than that, so a proof of yours may have nothing to lean on. |
+- **`Vec`**: works<br>**Shown by:** [`//tests/library/vec:joined_test`](../../rattle/tests/library/vec/joined.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`HashMap` and its entries**: works<br>**Shown by:** [`//tests/library/collections:tables_test`](../../rattle/tests/library/collections/tables.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`BTreeMap`**: works<br>**Shown by:** [`//tests/library/collections:trees_test`](../../rattle/tests/library/collections/trees.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`HashSet` and `BTreeSet`**: works<br>**Shown by:** [`//tests/library/hints:sets_test`](../../rattle/tests/library/hints/sets.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`VecDeque`**: works<br>**Shown by:** [`//tests/library/queues:wrapped_test`](../../rattle/tests/library/queues/wrapped.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`BinaryHeap`**: works<br>**Shown by:** [`//tests/library/collections:methods_test`](../../rattle/tests/library/collections/methods.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Sorting**: works<br>**Shown by:** [`//tests/library/sorting:sorts_test`](../../rattle/tests/library/sorting/sorts.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Iterators and their adapters**: works<br>**Shown by:** [`//tests/library/iterators:methods_test`](../../rattle/tests/library/iterators/methods.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Strings: searching, splitting, UTF-8**: works<br>**Shown by:** [`//tests/library/text:parts_test`](../../rattle/tests/library/text/parts.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Formatting: `{:?}`, `{:#?}`, widths, precision**: works<br>**Shown by:** [`//tests/library/formatting:printing_test`](../../rattle/tests/library/formatting/printing.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Reading numbers from text**: works<br>**Shown by:** [`//tests/library/parsing:integers_test`](../../rattle/tests/library/parsing/integers.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Integers of up to 128 bits**: works<br>**Shown by:** [`//tests/library/wide:arithmetic_test`](../../rattle/tests/library/wide/arithmetic.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Floating point, with `exp`**: works<br>**Shown by:** [`//tests/library/floats:exp_test`](../../rattle/tests/library/floats/exp.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`Rc` and `RefCell`**: works<br>**Shown by:** [`//tests/library/pointers:rc_test`](../../rattle/tests/library/pointers/rc.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Errors in a box, and getting them back**: works<br>**Shown by:** [`//tests/library/errors:downcasts_test`](../../rattle/tests/library/errors/downcasts.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Vectors of numbers, `std::simd`**: works<br>**Shown by:** [`//tests/library/simd:integers_test`](../../rattle/tests/library/simd/integers.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Pages made from the doc comments of a crate**: works<br>**Shown by:** [`docs::tests::public_items_are_listed_with_their_docs_and_declarations`](../../guizo/stack/docs/src/run.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>A program and a library, as rustdoc is for Rust. It reads the text and compiles nothing. Fields, `pub use` and `/** */` comments are not read. Tested, not proved.
+- **Declarations made from a C header**: works<br>**Shown by:** [`bindgen::tests::the_c_compiler_agrees_with_every_layout_and_constant`](../../guizo/stack/bindgen/src/run.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>As bindgen is for Rust. It asks a C compiler for the text of the header and for every size. What it cannot say is left out, with the reason. Tested, not proved.
+- **What a terminal shows after a program wrote to it**: works<br>**Shown by:** [`terminal::tests::recorded_screens_show_what_fleetmates_reads_from_them`](../../guizo/stack/terminal/src/lib.rs)<br>**From:** [vt100-rust](https://github.com/doy/vt100-rust)<br>A library to build with, and not part of `std`. It keeps the rows, the cursor and the colours, and does no IO. It does not wrap lines again at a new size. Tested, not proved.
+- **Regular expressions that give back their groups**: works<br>**Shown by:** [`regex_lite::tests::groups_are_found_by_their_names`](../../guizo/stack/regex-lite/src/string.rs)<br>**From:** [regex](https://github.com/rust-lang/regex)<br>A library to build with, and not part of `std`. A search takes time in the length of the pattern times that of the text. `(?i)`, `\d` and `\w` are those of ASCII. Tested, not proved.
+- **The normal forms of Unicode (NFC, NFD, NFKC, NFKD)**: works<br>**Shown by:** [`normalization::tests::each_character_of_the_file`](../../guizo/stack/normalization/src/lib.rs)<br>**From:** [unicode-normalization](https://github.com/unicode-rs/unicode-normalization)<br>A library to build with, and not part of `std`. It passes the whole test file of the Unicode Consortium. Tested, not proved.
+- **Contracts for most of the library**: partly<br>**Shown by:** [contracts.py](../../guizo/tools/guizo_tools/contracts.py)<br>**From:** Guizo<br>All of the library is proved safe, and more than half of its public functions promise more than that: `python3 guizo/tools/run.py contracts` counts them. What some iterators yield, and most of `os` and of the files, have no contract, so a proof of yours may have nothing to lean on there.
+- **Allocators of your own**: partly<br>**Shown by:** [`//library/arena/tests/vector:vector_test`](../../rattle/library/arena/tests/vector/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>`Vec` and `Box` take one. The sources give one to `VecDeque` and `BinaryHeap` too, and no recorded run has their tests. `String`, the maps, `Rc` and `Arc` do not.
 
 ## Files, time and threads
 
-| What | State | Shown by | From | Note |
-|---|---|---|---|---|
-| Files and folders | works | [`//tests/files:files_test`](../../rattle/tests/files/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Links and metadata | works | [`//tests/library/paths:tree_test`](../../rattle/tests/library/paths/tree.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Buffered reading and writing | works | [`//tests/library/io:streams_test`](../../rattle/tests/library/io/streams.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Pipes | works | [`//tests/library/io:pipes_test`](../../rattle/tests/library/io/pipes.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Environment variables | works | [`//tests/library/process:variables_test`](../../rattle/tests/library/process/variables.rs) | [Rattle](https://github.com/anthropics/rattle) | They can be read, and not set. |
-| Exit codes | works | [`//tests/library/process:exit_test`](../../rattle/tests/library/process/exit.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Clocks and sleeping | works | [`//tests/library/time:clocks_test`](../../rattle/tests/library/time/clocks.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Signals | works | [`//library/std/tests/system/signals:signals_test`](../../rattle/library/std/tests/system/signals/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | Seven of them. |
-| Threads, also scoped ones | works | [`//tests/library/threads:handles_test`](../../rattle/tests/library/threads/handles.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `Mutex`, `RwLock`, `Barrier` and `Once` | works | [`//tests/library/threads:locks_test`](../../rattle/tests/library/threads/locks.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Channels | works | [`//tests/library/threads/dialect:channels_test`](../../rattle/tests/library/threads/dialect/channels.rs) | [Rattle](https://github.com/anthropics/rattle) | |
-| Atomics | works | [`//tests/library/threads:atomics_test`](../../rattle/tests/library/threads/atomics.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Thread locals | works | [`//tests/library/locals:plain_test`](../../rattle/tests/library/locals/plain.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| How many processors there are | works | [`//library/std/tests/system/processors:processors_test`](../../rattle/library/std/tests/system/processors/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Starting another program | partly | [try.sh](../../guizo/toolchain/try.sh) | Guizo | `Command` works, and takes a build with `--unproved`: no proof covers a second process. `run_with_limit` starts a program by calling C, and has a verdict. AlxcBTW and Justin Leitgeb wrote `Command`, in the repository of the Rattle Foundation. |
-| `mmap` and `io_uring` | not yet | [what says so](../../rattle/docs/REFERENCE.md) | | |
+- **Files and folders**: works<br>**Shown by:** [`//tests/files:files_test`](../../rattle/tests/files/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Links and metadata**: works<br>**Shown by:** [`//tests/library/paths:tree_test`](../../rattle/tests/library/paths/tree.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Buffered reading and writing**: works<br>**Shown by:** [`//tests/library/io:streams_test`](../../rattle/tests/library/io/streams.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Pipes**: works<br>**Shown by:** [`//tests/library/io:pipes_test`](../../rattle/tests/library/io/pipes.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Environment variables**: works<br>**Shown by:** [`//tests/library/process:variables_test`](../../rattle/tests/library/process/variables.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>They can be read, and not set.
+- **Exit codes**: works<br>**Shown by:** [`//tests/library/process:exit_test`](../../rattle/tests/library/process/exit.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Clocks and sleeping**: works<br>**Shown by:** [`//tests/library/time:clocks_test`](../../rattle/tests/library/time/clocks.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Signals**: works<br>**Shown by:** [`//library/std/tests/system/signals:signals_test`](../../rattle/library/std/tests/system/signals/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>Seven of them.
+- **Threads, also scoped ones**: works<br>**Shown by:** [`//tests/library/threads:handles_test`](../../rattle/tests/library/threads/handles.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`Mutex`, `RwLock`, `Barrier` and `Once`**: works<br>**Shown by:** [`//tests/library/threads:locks_test`](../../rattle/tests/library/threads/locks.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Channels**: works<br>**Shown by:** [`//tests/library/threads/dialect:channels_test`](../../rattle/tests/library/threads/dialect/channels.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Atomics**: works<br>**Shown by:** [`//tests/library/threads:atomics_test`](../../rattle/tests/library/threads/atomics.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Thread locals**: works<br>**Shown by:** [`//tests/library/locals:plain_test`](../../rattle/tests/library/locals/plain.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **How many processors there are**: works<br>**Shown by:** [`//library/std/tests/system/processors:processors_test`](../../rattle/library/std/tests/system/processors/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Hearing when the files of a folder change**: works<br>**Shown by:** [`watch::tests::a_tree_tells_of_the_folders_that_were_there_and_of_new_ones`](../../guizo/stack/watch/src/watcher.rs)<br>**From:** Guizo<br>A library to build with, over `inotify` of Linux. It watches folders one by one, or whole trees with `add_tree`. Tested, not proved.
+- **Starting another program**: partly<br>**Shown by:** [try.sh](../../guizo/toolchain/try.sh)<br>**From:** Guizo<br>`Command` works, and takes a build with `--unproved`: no proof covers a second process. `run_with_limit` starts a program by calling C, and has a verdict. AlxcBTW and Justin Leitgeb wrote `Command`, in the repository of the Rattle Foundation.
+- **`mmap` and `io_uring`**: partly<br>**Shown by:** [`mmap::tests::what_is_written_and_flushed_is_read_by_another_way`](../../guizo/stack/mmap/src/lib.rs)<br>**From:** Guizo<br>The library `mmap` of `guizo/stack` maps files and memory through the C library. The standard library has neither. There is no library for `io_uring`: it takes `syscall`, which is variadic, and the compiler to download refuses such a declaration. Tested, not proved.
 
 ## Networking
 
-| What | State | Shown by | From | Note |
-|---|---|---|---|---|
-| IPv4 and IPv6 addresses | works | [`//tests/library/net:parsing_test`](../../rattle/tests/library/net/parsing.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Messages of DNS | works | [`//library/std/tests/system/dns:messages_test`](../../rattle/library/std/tests/system/dns/messages.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| TCP | works | [`runtime::tests::net::many_streams_progress_at_once_on_one_thread`](../../rattle/library/third_party/rust/std/src/net/tcp.rt) | [Rattle](https://github.com/anthropics/rattle) | A test of [the async runtime](../stack/runtime/README.md) uses it, on one machine. No run of ours has asked for the tests of Rattle, which need a network of their own. |
-| UDP | works | [`runtime::tests::udp::datagrams_keep_their_ends_and_name_their_sender`](../../rattle/library/third_party/rust/std/src/net/udp.rt) | [Rattle](https://github.com/anthropics/rattle) | The same as for TCP. |
-| Looking up the name of a host | partly | [README.md](../../rattle/library/std/README.md) | [Rattle](https://github.com/anthropics/rattle) | The library does it. The test that asks a server needs a network of its own, and no run of ours has asked for it. |
-| HTTP/1.1 | partly | [`http::tests::routes_match_whole_segments_first_route_wins`](../../guizo/stack/http/src/lib.rs) | [open-rattle](https://github.com/openrattleorg/rattle) | It reads requests, writes responses and finds the function for a path. It opens no socket. Tested, not proved. |
-| HTTP/2 | partly | [`http2::tests::a_get_request_gets_its_response_over_one_connection`](../../guizo/stack/http2/src/lib.rs) | [open-rattle](https://github.com/openrattleorg/rattle) | The server's side of a connection, from bytes to bytes. It opens no socket. Tested, not proved. |
-| WebSocket | partly | [`ws::tests::handshake::a_client_opening_is_accepted_by_the_server_and_its_answer_by_the_client`](../../guizo/stack/ws/src/lib.rs) | [open-rattle](https://github.com/openrattleorg/rattle) | Both sides of a connection, over any stream that reads and writes. It opens no socket. Tested, not proved. |
-| TLS and QUIC | not yet | [issue 22](https://github.com/cfigueiroa/guizo/issues/22) | | |
+- **IPv4 and IPv6 addresses**: works<br>**Shown by:** [`//tests/library/net:parsing_test`](../../rattle/tests/library/net/parsing.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Messages of DNS**: works<br>**Shown by:** [`//library/std/tests/system/dns:messages_test`](../../rattle/library/std/tests/system/dns/messages.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **TCP**: works<br>**Shown by:** [`runtime::tests::net::many_streams_progress_at_once_on_one_thread`](../../rattle/library/third_party/rust/std/src/net/tcp.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>A test of [the async runtime](../stack/runtime/README.md) uses it, on one machine. No run of ours has asked for the tests of Rattle, which need a network of their own.
+- **UDP**: works<br>**Shown by:** [`runtime::tests::udp::datagrams_keep_their_ends_and_name_their_sender`](../../rattle/library/third_party/rust/std/src/net/udp.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>The same as for TCP.
+- **HTTP/1.1**: works<br>**Shown by:** [`client::tests::the_client_talks_to_the_stack_server`](../../guizo/stack/http/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>The library `http` opens no socket. `server` and `client` speak it over sockets. Tested, not proved.
+- **HTTP/2**: works<br>**Shown by:** [`client::tests::node::http_2_with_node`](../../guizo/stack/server/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>`server` and `client` speak it over sockets, and the client was tried with a server of Node.js. Tested, not proved.
+- **Serving a folder of files**: works<br>**Shown by:** [`files::tests::files_are_served_over_a_real_socket_with_etag_range_and_conditions`](../../guizo/stack/files/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>With `ETag`, conditional requests and parts of a file. The web server `server` sends the answers. Tested, not proved.
+- **WebSocket**: works<br>**Shown by:** [`client::tests::websocket::three_messages_come_back_in_order_and_the_close_is_clean`](../../guizo/stack/ws/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Both sides. `client` and `server` speak it over a socket. Tested, not proved.
+- **Looking up the name of a host**: partly<br>**Shown by:** [README.md](../../rattle/library/std/README.md)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>The DNS loopback workflow builds the resolver fixture with the published Linux toolchain. A passing public run still needs to be recorded.
+- **TLS and QUIC**: partly<br>**Shown by:** [`tls::connection_openssl::openssl_s_client_completes_the_handshake_and_gets_its_line_back`](../../guizo/stack/tls/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>TLS 1.3 only, and QUIC for a server alone. Experimental, and without a review. Tested, not proved.
 
 ## C and Rust
 
-| What | State | Shown by | From | Note |
-|---|---|---|---|---|
-| Calling C | works | [`//tests/ffi/libc:libc_test`](../../rattle/tests/ffi/libc/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Being called from C | works | [`//tests/ffi/called:called_test`](../../rattle/tests/ffi/called/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | The caller's program has no verdict. |
-| A library for a program in C | works | [`//tests/ffi/library:c_main_test`](../../rattle/tests/ffi/library/main.c) | [Rattle](https://github.com/anthropics/rattle) | |
-| A library for a program in Rust | works | [`//tests/ffi/rust/host:host_test`](../../rattle/tests/ffi/rust/host/main.rs) | [Rattle](https://github.com/anthropics/rattle) | |
-| `#[repr(transparent)]` | works | [`//tests/ffi/transparent:transparent_test`](../../rattle/tests/ffi/transparent/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| Functions in assembly, proved against a contract | works | [`//tests/programs/assembly:assembly_test`](../../rattle/tests/programs/assembly/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | The processor needs AVX2. |
-| A proof of the machine code of a program that calls C | not yet | [what says so](../../rattle/docs/REFERENCE.md) | | What the C promises is taken as an axiom, and the verdict names it. |
-| `#[link]`, `extern "system"` and statics in `extern` blocks | not yet | [what says so](../../rattle/docs/REFERENCE.md) | | |
+- **Calling C**: works<br>**Shown by:** [`//tests/ffi/libc:libc_test`](../../rattle/tests/ffi/libc/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Being called from C**: works<br>**Shown by:** [`//tests/ffi/called:called_test`](../../rattle/tests/ffi/called/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>The caller's program has no verdict.
+- **A library for a program in C**: works<br>**Shown by:** [`//tests/ffi/library:c_main_test`](../../rattle/tests/ffi/library/main.c)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **A library for a program in Rust**: works<br>**Shown by:** [`rust_caller::a_program_in_rust_calls_a_library_made_with_guizo`](../../guizo/ci/rust-caller/main.rs)<br>**From:** Guizo<br>A program in Rust is linked with the library through `rattle imports` and `rattle link --image`, and its test calls it. No verdict covers the program.
+- **`#[repr(transparent)]`**: works<br>**Shown by:** [`//tests/ffi/transparent:transparent_test`](../../rattle/tests/ffi/transparent/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Functions in assembly, proved against a contract**: works<br>**Shown by:** [`//tests/programs/assembly:assembly_test`](../../rattle/tests/programs/assembly/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>The processor has to be of the level x86-64-v3, and AVX2 alone is not enough.
+- **`repr(C)` on an enum, and `extern "system"`**: partly<br>**Shown by:** [main.rt](../../rattle/tests/ffi/tagged_enums/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>An enum without fields, and `system`, came in with v0.1.0-alpha.7, by zimkk. The compiler that this tree builds also takes an enum with fields, as a tag and then a union, which came from Open Rattle. The test that gives one to C has not run in public yet.
+- **`#[link]` and statics in `extern` blocks**: partly<br>**Shown by:** [test_libc_image.py](../../guizo/cargo/tests/test_libc_image.py)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>The compiler to download does not have them yet. The one that this tree builds has the statics of `extern "C"` blocks. It takes `#[link(name = "z")]` on such a block, and `cargo-guizo` then gives the linker `-lz`. A `kind` other than "dylib", and a build with Bazel, are left out.
+- **A proof of the machine code of a program that calls C**: not yet<br>**Shown by:** [what says so](../../rattle/docs/REFERENCE.md)<br>What the C promises is taken as an axiom, and the verdict names it.
 
 ## Proofs
 
-| What | State | Shown by | From | Note |
-|---|---|---|---|---|
-| A contract on a function, with a proof that the compiler writes | works | [`//tests/language/proved:proved_test`](../../rattle/tests/language/proved/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | The compiler cannot write every proof. You write the others in AnTT. |
-| A contract on what a program reads and writes | works | [`//tests/programs/cat:cat_test`](../../rattle/tests/programs/cat/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| A contract on copying a file | works | [`//tests/programs/cp:cp_test`](../../rattle/tests/programs/cp/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| A promise that a program never panics | works | [`//tests/programs/cp:cp_test`](../../rattle/tests/programs/cp/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | It may still stop when memory runs out. |
-| A promise that every function ends | works | [`//tests/programs/cancel:cancel_test`](../../rattle/tests/programs/cancel/src/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| A pattern matcher, proved and compared with `grep -E` | works | [`same-lines`](../../guizo/programs/print_matching_lines/src/main.rt) | Guizo | |
-| A generated proof for all safe code | not yet | [what says so](../../rattle/docs/REFERENCE.md) | | The compiler names what it could not prove. |
-| Proofs about time | not yet | [what says so](../../guizo/toolchain/README.md) | | A proof says nothing of how long a program takes, nor of what its time gives away. |
+- **A contract on a function, with a proof that the compiler writes**: works<br>**Shown by:** [`//tests/language/proved:proved_test`](../../rattle/tests/language/proved/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>The compiler cannot write every proof. You write the others in AnTT.
+- **A contract on what a program reads and writes**: works<br>**Shown by:** [`//tests/programs/cat:cat_test`](../../rattle/tests/programs/cat/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **A contract on copying a file**: works<br>**Shown by:** [`//tests/programs/cp:cp_test`](../../rattle/tests/programs/cp/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **A promise that a program never panics**: works<br>**Shown by:** [`//tests/programs/cp:cp_test`](../../rattle/tests/programs/cp/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>It may still stop when memory runs out.
+- **A promise that every function ends**: works<br>**Shown by:** [`//tests/programs/cancel:cancel_test`](../../rattle/tests/programs/cancel/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **A pattern matcher, proved and compared with `grep -E`**: works<br>**Shown by:** [`same-lines`](../../guizo/programs/print_matching_lines/src/main.rt)<br>**From:** Guizo
+- **A generated proof for all safe code**: not yet<br>**Shown by:** [what says so](../../rattle/docs/REFERENCE.md)<br>The compiler names what it could not prove.
+- **Proofs about time**: not yet<br>**Shown by:** [what says so](../../guizo/toolchain/README.md)<br>A proof says nothing of how long a program takes, nor of what its time gives away.
 
 ## The command `guizo`
 
-| What | State | Shown by | From | Note |
-|---|---|---|---|---|
-| `guizo run`, for a file or a folder | works | [`run`](../../guizo/toolchain/try.sh) | Guizo | Without `--proved` it checks no proof, and says so. |
-| `guizo prove`: a program only if its proof holds | works | [`prove`](../../guizo/toolchain/try.sh) | Guizo | |
-| A refusal that names the broken promise | works | [`mistake`](../../guizo/toolchain/try.sh) | Guizo | |
-| `guizo check`, and `--only` for one function | works | [`check-only`](../../guizo/toolchain/try.sh) | Guizo | |
-| `guizo new` | works | [`page-write`](../../guizo/toolchain/try.sh) | Guizo | |
-| A refusal of an axiom that nobody allowed | works | [`own-axiom`](../../guizo/toolchain/try.sh) | Guizo | |
-| `guizo test` | works | [`test`](../../guizo/cargo/cargo-guizo) | [open-rattle](https://github.com/openrattleorg/rattle) | A test proves nothing. |
-| Packages, and the commands of Cargo | partly | [`run-with-package`](../../guizo/cargo/cargo-guizo) | [open-rattle](https://github.com/openrattleorg/rattle) | Packages come from a folder, an archive or a git repository, and there is a lock file. Nothing comes from crates.io. The command is `cargo-guizo`. |
+- **`guizo run`, for a file or a folder**: works<br>**Shown by:** [`run`](../../guizo/toolchain/try.sh)<br>**From:** Guizo<br>Without `--proved` it checks no proof, and says so.
+- **`guizo prove`: a program only if its proof holds**: works<br>**Shown by:** [`prove`](../../guizo/toolchain/try.sh)<br>**From:** Guizo
+- **A refusal that names the broken promise**: works<br>**Shown by:** [`mistake`](../../guizo/toolchain/try.sh)<br>**From:** Guizo
+- **`guizo check`, and `--only` for one function**: works<br>**Shown by:** [`check-only`](../../guizo/toolchain/try.sh)<br>**From:** Guizo
+- **`guizo new`**: works<br>**Shown by:** [`page-write`](../../guizo/toolchain/try.sh)<br>**From:** Guizo
+- **A refusal of an axiom that nobody allowed**: works<br>**Shown by:** [`own-axiom`](../../guizo/toolchain/try.sh)<br>**From:** Guizo
+- **`guizo test`**: works<br>**Shown by:** [`test`](../../guizo/cargo/cargo-guizo)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>A test proves nothing.
+- **Tests that need not run again, and `--failed`**: partly<br>**Shown by:** [cargo-guizo](../../guizo/cargo/cargo-guizo)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>On x86-64 Linux, a test that passed and asked the kernel for nothing but memory and a place to write is not run again while its program and the system are the same. Elsewhere every test runs. No public run of it is recorded yet.
+- **Warnings, as `guizo lint`**: partly<br>**Shown by:** [cargo-guizo](../../guizo/cargo/cargo-guizo)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Some twenty lints, a few of them Clippy's, and no fixes. The compiler of v0.1.0-alpha.7 does not have them, and a later archive does. No public run of the command is recorded yet.
+- **A name's declaration, its uses, and a map of the project**: partly<br>**Shown by:** [cargo-guizo](../../guizo/cargo/cargo-guizo)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>`guizo show` and `guizo map` ask the language server, which goes by names and not by types. A use through the name of another crate is listed apart, as a line that has the word. After v0.1.0-alpha.7, and no public run of them is recorded yet.
+- **A manual inside the command**: partly<br>**Shown by:** [guizo](../../guizo/toolchain/guizo)<br>**From:** Guizo<br>`guizo guide` prints twelve pages of this repository, a part of one, or where a word stands. The self-test of the toolchain asks for each. No archive with the pages was packed yet.
+- **Which functions take the time**: partly<br>**Shown by:** [cargo-guizo](../../guizo/cargo/cargo-guizo)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>`guizo profile` runs the program with `perf`. It was tried with a script in the place of `perf`, and with a real one that was not allowed to measure.
+- **A look at the unsafe code of packages**: partly<br>**Shown by:** [cargo-guizo](../../guizo/cargo/cargo-guizo)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>`guizo tree --unsafe` counts the word `unsafe` in the code of each package, and a list in `.rattle/config.toml` makes `add` and `update` refuse the others. It goes by the word, so it does not see an axiom.
+- **Permissions for each package**: partly<br>**Shown by:** [cargo-guizo](../../guizo/cargo/cargo-guizo)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>`guizo tree --can` says which packages name files, the network, other programs, C and more, and `[permissions]` in `.rattle/config.toml` makes `add`, `update` and `build` refuse the rest. It reads names, so a function that a package is given gets past it, and Bazel does not ask it.
+- **Why a package is here, and a limit for `target`**: partly<br>**Shown by:** [cargo-guizo](../../guizo/cargo/cargo-guizo)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>`guizo tree --why` shows who needs a package. `guizo clean --keep` removes the oldest files until the rest fits. No build does that by itself.
+- **Files for Neovim, Helix, Sublime Text and Zed**: partly<br>**Shown by:** [guizo.lua](../../guizo/stack/lsp/editor/nvim/lsp/guizo.lua)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>They start `guizo lsp`, and take the colors of Rust that each editor has. The tests read the files, and Vim colored a program with them. None of the four was opened with them.
+- **Packages, and the commands of Cargo**: partly<br>**Shown by:** [`run-with-package`](../../guizo/cargo/cargo-guizo)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Packages come from a folder, an archive or a git repository, and there is a lock file. There is no central registry like crates.io, so a package is published by a push to its own repository. `fmt` and `doc` are in an archive packed after v0.1.0-alpha.7, and `doc` writes the pages of one crate, not of those below it. No public run of them is recorded yet. The command is `cargo-guizo`.
+- **Crates from crates.io**: partly<br>**Shown by:** [`settings`](../../guizo/crates/tests/compare.py)<br>**From:** Guizo<br>`from-cargo` builds a project of Cargo with its dependencies, and has a patch for each crate that needs one: `serde`, `serde_json`, `thiserror`, `anyhow`, `regex`, `indexmap`, `flate2`, `libc`, `hashbrown`, `sha2`, `tokio`, `clap`, `rayon`, `chrono` and some more. Most crates do not build yet.
+- **Libraries that `rustc` builds**: partly<br>**Shown by:** [Rattle.json](../../guizo/examples/window/Rattle.json)<br>**From:** Guizo<br>A crate names a folder of Cargo, and calls it by an `extern "Rust"` block, or `from-cargo` writes the calls. SQLite, `ring`, and [a window](../examples/window/README.md) with `winit` and `wgpu` work so. Numbers, text and slices cross, and a `Vec` doesn't. Linux alone, and nothing is proved.
 
 ## Tools
 
-| What | State | Shown by | From | Note |
-|---|---|---|---|---|
-| Errors that show the line and what was expected | works | [`//tests/errors:bodies_test`](../../rattle/tests/errors/bodies.stderr) | [Rattle](https://github.com/anthropics/rattle) | |
-| Building again only what changed | works | [`//tests/unproved:incremental_test`](../../rattle/tests/unproved/incremental.sh) | [Rattle](https://github.com/anthropics/rattle) | |
-| Optimised builds, at O3 | works | [`//tests/arrays/lent:lent.o3_test`](../../rattle/tests/arrays/lent/main.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| `#[test]` and `#[should_panic]` | works | [`//tests/runner/headers:headers_test`](../../rattle/tests/runner/headers/src/lib.rt) | [Rattle](https://github.com/anthropics/rattle) | |
-| A formatter | works | [`//tools/format/tests:format_tests_test`](../../rattle/tools/format/tests/src/lib.rt) | [Rattle](https://github.com/anthropics/rattle) | It is not in the archive that you install. |
-| An interpreter that looks for undefined behaviour | works | [`//compiler/interpreter/tests:interpreter_tests_test`](../../rattle/compiler/interpreter/tests/src/lib.rt) | [Rattle](https://github.com/anthropics/rattle) | It is not in the archive that you install. |
-| A language server for proofs | works | [`what_the_front_end_caught_is_a_diagnostic`](../../antt/crates/antt-lsp/src/tests.rs) | [Rattle](https://github.com/anthropics/rattle) | For AnTT, and not for the programs. It is not in the archive that you install. |
-| Formatting proofs in the editor as `antt fmt` does | works | [`the_editor_formats_as_antt_fmt_does_and_says_why_it_does_not`](../../antt/crates/antt/tests/cli_fmt_operators.rs) | [Rattle](https://github.com/anthropics/rattle) | |
-| Names in a debugger or a profile | partly | [REFERENCE.md](../../rattle/docs/REFERENCE.md) | [Rattle](https://github.com/anthropics/rattle) | Functions have names. There are no line numbers, and an inlined function shows as its caller. |
-| A language server for programs | not yet | Nothing of it is in the tree | | There is one for proofs only. |
+- **Errors that show the line and what was expected**: works<br>**Shown by:** [`//tests/errors:bodies_test`](../../rattle/tests/errors/bodies.stderr)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Building again only what changed**: works<br>**Shown by:** [`//tests/unproved:incremental_test`](../../rattle/tests/unproved/incremental.sh)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Optimised builds, at O3**: works<br>**Shown by:** [`//tests/arrays/lent:lent.o3_test`](../../rattle/tests/arrays/lent/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **`#[test]` and `#[should_panic]`**: works<br>**Shown by:** [`//tests/runner/headers:headers_test`](../../rattle/tests/runner/headers/src/lib.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **A formatter**: works<br>**Shown by:** [`//tools/format/tests:format_tests_test`](../../rattle/tools/format/tests/src/lib.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>An archive packed after v0.1.0-alpha.7 has it, as `guizo fmt`, built with no proof. No public run of that packing is recorded yet.
+- **An interpreter that looks for undefined behaviour**: works<br>**Shown by:** [`//compiler/interpreter/tests:interpreter_tests_test`](../../rattle/compiler/interpreter/tests/src/lib.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>It is not in the archive that you install.
+- **A language server for proofs**: works<br>**Shown by:** [`what_the_front_end_caught_is_a_diagnostic`](../../antt/crates/antt-lsp/src/tests.rs)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>For AnTT, and not for the programs. It is not in the archive that you install.
+- **Formatting proofs in the editor as `antt fmt` does**: works<br>**Shown by:** [`the_editor_formats_as_antt_fmt_does_and_says_why_it_does_not`](../../antt/crates/antt/tests/cli_fmt_operators.rs)<br>**From:** [Rattle](https://github.com/anthropics/rattle)
+- **Checking every state of a model**: works<br>**Shown by:** [`model::tests::the_way_to_a_broken_promise_is_the_shortest`](../../guizo/stack/model/src/lib.rs)<br>**From:** Guizo<br>It gives the shortest way to a broken promise, and says `Part` when it met a limit. Tested, not proved.
+- **Tests with files, a clock and an environment in memory, and each call failing in its turn**: works<br>**Shown by:** [`world::tests::every_failure_finds_the_call_whose_failure_loses_something`](../../guizo/stack/world/src/failures.rs)<br>**From:** Guizo<br>The program has to use the traits of `world` in place of `std::fs`. There are no links, no permissions and no sockets in memory. Tested, not proved.
+- **Checking that a test finds the faults that it is there for**: works<br>**Shown by:** [`breaks::tests::a_fault_that_no_check_finds_is_named`](../../guizo/stack/breaks/src/lib.rs)<br>**From:** Guizo<br>You write the versions with a fault. Nothing makes them for you. Tested, not proved.
+- **Names in a debugger or a profile**: partly<br>**Shown by:** [REFERENCE.md](../../rattle/docs/REFERENCE.md)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>Functions have names, and an inlined function shows as its caller. The compiler that this tree builds also gives the line where each function begins, with `-g`, and with `--baseline` that of each call of a function by its name. Other statements have no line, and nor does the inside of a function in a faster build.
+- **A language server for programs**: partly<br>**Shown by:** [lib.rs](../../guizo/stack/lsp/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Errors come from `guizo check`. Definitions, references, completion and renaming go by names, and not by types. The packing puts it in the archive as `guizo lsp`, after v0.1.0-alpha.7, which does not have it. No public run of that is recorded yet, and no editor was tried with it. Tested, not proved.
+- **Finding code that allocates more than agreed**: partly<br>**Shown by:** [lib.rs](../../guizo/stack/allocations/src/lib.rs)<br>**From:** Guizo<br>The program names the allocator that counts, and only the thread that asks is counted. With Guizo a `#[test]` can't do that, since the program that runs the tests has the default allocator: a small program has to ask.
 
 ## Libraries for programs
 
-| What | State | Shown by | From | Note |
-|---|---|---|---|---|
-| JSON, read and written | works | [`message-tests`](../../guizo/programs/coilson/src/lib.rt) | [coilson](https://github.com/iluebbe/coilson) | |
-| Regular expressions | works | [`pattern-tests`](../../guizo/programs/coilregex/src/regex.rt) | [coilregex](https://github.com/iluebbe/coilregex) | |
-| The wire format of Protocol Buffers | works | [`message-tests`](../../guizo/programs/coilproto/src/fixed.rt) | [coilproto](https://github.com/iluebbe/coilproto) | There is no compiler for `.proto` files. |
-| SHA-256 | works | [`vectors`](../../guizo/programs/sha256/src/lib.rt) | [rattle-sha256](https://github.com/martinshane/rattle-sha256) | EXPERIMENTAL, and not for secrets. |
-| The binary format of the crate `postcard` | works | [`same-messages`](../../guizo/programs/postcard/src/lib.rt) | Guizo | The parts that our messages need. |
-| Facts about the machine, in JSON | works | [`same-facts`](../../guizo/programs/report_host/src/main.rt) | Guizo | |
-| A command with a time limit | works | [`same-limits`](../../guizo/programs/run_with_limit/src/main.rt) | Guizo | It calls C, and its verdict names the three functions that it takes on trust. |
-| CSV, read and written | works | [`csv::tests::a_record_written_is_read_back_as_the_same_fields`](../../guizo/stack/csv/src/lib.rs) | [open-rattle](https://github.com/openrattleorg/rattle) | Tested, not proved. |
-| TOML, read | works | [`toml::tests::the_specification_example_reads`](../../guizo/stack/toml/src/lib.rs) | [open-rattle](https://github.com/openrattleorg/rattle) | Tested, not proved. |
-| Dates, durations and time zones | works | [`datetime::tests::a_zone_file_and_its_rule_give_the_offset_at_each_instant`](../../guizo/stack/datetime/src/lib.rs) | [open-rattle](https://github.com/openrattleorg/rattle) | Tested, not proved. |
-| gzip, zlib and DEFLATE, both ways | works | [`compress::tests::every_input_comes_back_from_inflate`](../../guizo/stack/compress/src/lib.rs) | [open-rattle](https://github.com/openrattleorg/rattle) | Tested, not proved. |
-| JSON Pointer and JSON Patch | works | [`json::patch::tests::a1_adding_an_object_member`](../../guizo/stack/json/src/lib.rs) | [open-rattle](https://github.com/openrattleorg/rattle) | Tested, not proved. |
-| A small SQL database in one file | works | [`db::stress_tests::index_is_rebuilt_after_commit_and_reopen`](../../guizo/stack/db/src/lib.rs) | [open-rattle](https://github.com/openrattleorg/rattle) | Tested, not proved. |
-| An interface on a screen or in a browser | partly | [`ui::tests::rendered_html_parses_back_to_the_same_tree`](../../guizo/stack/ui/src/lib.rs) | [open-rattle](https://github.com/openrattleorg/rattle) | It makes the HTML of a page. Nothing of it runs in the browser or draws on a screen. Tested, not proved. |
-| Encryption | not yet | [issue 21](https://github.com/cfigueiroa/guizo/issues/21) | | |
-| A web server or a web framework | not yet | Nothing of it is in the tree | | |
-| A client for PostgreSQL or Redis | not yet | Nothing of it is in the tree | | |
+- **JSON, read and written**: works<br>**Shown by:** [`message-tests`](../../guizo/programs/coilson/src/lib.rt)<br>**From:** [coilson](https://github.com/iluebbe/coilson)
+- **Regular expressions**: works<br>**Shown by:** [`pattern-tests`](../../guizo/programs/coilregex/src/regex.rt)<br>**From:** [coilregex](https://github.com/iluebbe/coilregex)
+- **Version numbers, read, written and compared**: works<br>**Shown by:** [`version-tests`](../../guizo/programs/versions/src/lib.rt)<br>**From:** [rattlelang](https://github.com/rattlelang/rattle)
+- **The wire format of Protocol Buffers**: works<br>**Shown by:** [`message-tests`](../../guizo/programs/coilproto/src/fixed.rt)<br>**From:** [coilproto](https://github.com/iluebbe/coilproto)<br>There is no compiler for `.proto` files.
+- **SHA-256**: works<br>**Shown by:** [`vectors`](../../guizo/programs/sha256/src/lib.rt)<br>**From:** [rattle-sha256](https://github.com/martinshane/rattle-sha256)<br>EXPERIMENTAL, and not for secrets.
+- **The binary format of the crate `postcard`**: works<br>**Shown by:** [`same-messages`](../../guizo/programs/postcard/src/lib.rt)<br>**From:** Guizo<br>The parts that our messages need.
+- **Facts about the machine, in JSON**: works<br>**Shown by:** [`same-facts`](../../guizo/programs/report_host/src/main.rt)<br>**From:** Guizo
+- **A command with a time limit**: works<br>**Shown by:** [`same-limits`](../../guizo/programs/run_with_limit/src/main.rt)<br>**From:** Guizo<br>It calls C, and its verdict names the three functions that it takes on trust.
+- **CSV, read and written**: works<br>**Shown by:** [`csv::tests::a_record_written_is_read_back_as_the_same_fields`](../../guizo/stack/csv/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Tested, not proved.
+- **TOML, read**: works<br>**Shown by:** [`toml::tests::the_specification_example_reads`](../../guizo/stack/toml/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Tested, not proved.
+- **Dates, durations and time zones**: works<br>**Shown by:** [`datetime::tests::a_zone_file_and_its_rule_give_the_offset_at_each_instant`](../../guizo/stack/datetime/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Tested, not proved.
+- **gzip, zlib and DEFLATE, both ways**: works<br>**Shown by:** [`compress::tests::every_input_comes_back_from_inflate`](../../guizo/stack/compress/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Tested, not proved.
+- **Pictures in PNG, read, written and made smaller**: works<br>**Shown by:** [`image::png::tests::every_colour_type_depth_and_interlacing_reads_as_other_decoders_read_it`](../../guizo/stack/image/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>JPEG is not read. Tested, not proved.
+- **JSON Pointer and JSON Patch**: works<br>**Shown by:** [`json::patch::tests::a1_adding_an_object_member`](../../guizo/stack/json/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Tested, not proved.
+- **A web server**: works<br>**Shown by:** [`restart::tests::a_function_that_panics_does_not_end_the_server`](../../guizo/stack/server/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>HTTP/1.1 and HTTP/2, and `https` puts it behind an experimental TLS. A function that panics ends its process: with the library `restart` a new one takes its place, and the connections of the old one are lost. Tested, not proved.
+- **An HTTP client**: works<br>**Shown by:** [`client::tests::node::https_with_node_picks_the_version_in_the_handshake`](../../guizo/stack/client/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>HTTP/1.1 and HTTP/2, over TLS 1.3 or plain, tried with a server of Node.js. Redirects are followed when you ask for it. The TLS is experimental, and without a review. Tested, not proved.
+- **Web apps, with accounts and sessions**: works<br>**Shown by:** [`notes::tests::a_person_signs_up_and_keeps_notes_through_the_api`](../../guizo/stack/notes/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Pages, forms, routes, a database, sign-in and signed sessions, from separate libraries. A function that panics ends its process: the library `restart` starts a new one. The encryption under it had no review. Tested, not proved.
+- **Exact decimal numbers and integers of any size**: works<br>**Shown by:** [`number::tests::every_operation_answers_what_python_answers`](../../guizo/stack/number/src/decimal.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Sums, products, division and rounding agree with the `decimal` of Python on 4,400 cases. There is no square root and no logarithm. Tested, not proved.
+- **Trying again, a limit on calls, and a pool of connections**: works<br>**Shown by:** [`retry::tests::a_call_that_fails_twice_is_made_three_times_and_takes_the_waits`](../../guizo/stack/retry/src/backoff.rs)<br>**From:** Guizo<br>Waits that double and are drawn at random, exact rates for all or for each key, and a pool with a limit, for the tasks of one thread. `client` does not use it yet. Tested, not proved.
+- **ZIP archives, read and written**: works<br>**Shown by:** [`zip::tests::what_is_written_is_read`](../../guizo/stack/zip/src/read.rs)<br>**From:** Guizo<br>Agrees with the `zipfile` of Python both ways on 300 archives, on a machine of the project. That comparison has no public run, and the tests of the library do. No encryption, no Zip64, and the whole archive is in memory. Tested, not proved.
+- **XML, read and written**: works<br>**Shown by:** [`xml::tests::what_is_written_reads_back_the_same`](../../guizo/stack/xml/src/reader.rs)<br>**From:** Guizo<br>With namespaces, and without a DTD, a schema or XPath. Takes and refuses the same documents as the parser of Python on 40,000 drawn from a seed, on a machine of the project. That comparison has no public run, and the tests of the library do. Tested, not proved.
+- **A server of tools for AI agents (MCP)**: works<br>**Shown by:** [`mcp::tests::a_whole_talk_goes_as_the_protocol_says`](../../guizo/stack/mcp/src/server.rs)<br>**From:** Guizo<br>Tools over standard input and output, in versions 2025-06-18 and 2025-11-25. No resources, prompts or HTTP. A script that plays the agent passes on a machine of the project. No agent has used it. Tested, not proved.
+- **A small SQL database in one file**: works<br>**Shown by:** [`db::stress_tests::index_is_rebuilt_after_commit_and_reopen`](../../guizo/stack/db/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Tested, not proved.
+- **Typed queries, with a table as a struct**: works<br>**Shown by:** [`orm::tests::suite::a_postgres_server_passes_the_suite`](../../guizo/stack/orm/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>It works with PostgreSQL, tried with a real server, and with `db`, the database in one file of this project. There is no SQLite. Tested, not proved.
+- **A client for PostgreSQL or Redis**: works<br>**Shown by:** [`orm::tests::suite::a_postgres_server_passes_the_suite`](../../guizo/stack/postgres/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>One for each, over TLS 1.3 or plain. The one for PostgreSQL was tried with a real server, and the one for Redis only with a server that its tests play. The TLS is experimental, and without a review. Tested, not proved.
+- **Encryption**: partly<br>**Shown by:** [`crypto::aead::tests::rfc8439_key_generation_and_aead_vectors`](../../guizo/stack/crypto/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>Experimental, and without a review: not for a secret that matters. Tested, not proved.
+- **An interface on a screen or in a browser**: partly<br>**Shown by:** [`ui_window::tests::a_window_paints_on_a_server_and_hears_a_click`](../../guizo/stack/ui/src/lib.rs)<br>**From:** [open-rattle](https://github.com/openrattleorg/rattle)<br>It makes the HTML of a page. An app can also run on the server and drive the page in the browser, show in a terminal, or open a window on Linux, with a part of CSS and no pictures. A counter runs in the browser as WebAssembly, but only with a compiler built from this repository: the one to download does not write that yet. Tested, not proved, and the counter has no hosted run yet.
 
 ## Systems
 
-| What | State | Shown by | From | Note |
-|---|---|---|---|---|
-| Programs for Linux on x86-64 | works | [`run-proved-crate`](../../guizo/toolchain/try.sh) | Guizo | The record of the run names the systems that it was tried on. |
-| AnTT, the checker, on Linux on ARM64 | partly | [TESTING.md](../../guizo/docs/TESTING.md) | Guizo | The checker builds there, checks its library, and passes all of its tests. The compiler does not go there. |
-| AnTT, the checker, on macOS | partly | [ANTT_ON_A_MAC.md](../../guizo/docs/ANTT_ON_A_MAC.md) | Guizo | On Apple silicon it builds, checks its library and refuses a false statement. Most of its tests passed there, 47 failed, and some have not run there yet. The compiler does not go there. |
-| Programs for ARM64 | not yet | [what says so](../../guizo/docs/GUARANTEES.md), [issue 27](https://github.com/cfigueiroa/guizo/issues/27) | | |
-| Programs for Windows | not yet | [what says so](../../guizo/docs/KNOWN_LIMITATIONS.md) | | The repository checks out there. The compiler does not run there. |
+- **Programs for Linux on x86-64**: works<br>**Shown by:** [`run-proved-crate`](../../guizo/toolchain/try.sh)<br>**From:** Guizo<br>The record of the run names the systems that it was tried on.
+- **AnTT, the checker, on Linux on ARM64**: works<br>**Shown by:** [`build (linux)`](../../guizo/ci/antt-smoke.sh)<br>**From:** Guizo<br>The recorded run built Rattle's checker, checked its library, refused a false statement and passed all five test jobs on Linux on ARM64.
+- **Programs for Linux on ARM64**: works<br>**Shown by:** [`dialect_accepted_borrowed_calls__borrowed_calls`](../../rattle/compiler/cli/link_arm64/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>All 665 test programs of the run passed on an ARM64 machine. They are built on Linux on x86-64, by the program `link_arm64` of this tree, and nothing about them is proved. The compiler to download does not have it, and does not run on ARM64.
+- **AnTT, the checker, on macOS**: works<br>**Shown by:** [`tests (macos, elaborator)`](../../guizo/docs/ANTT_ON_A_MAC.md)<br>**From:** Guizo<br>On macOS 26 with Apple silicon it builds, checks its library, refuses a false statement and passes all five test jobs. A test that bounds a time passed only when it ran again by itself, as the script of the tests does with those that need a calm machine.
+- **Programs for Windows**: works<br>**Shown by:** [`programs/library_bits__bits`](../../rattle/compiler/cli/link_windows/src/main.rt)<br>**From:** [Rattle](https://github.com/anthropics/rattle)<br>574 test programs passed on Windows Server 2025. Another 12 end there in another way, and a table says why for each. They are built on Linux on x86-64, by the program `link_windows` of this tree, and nothing about them is proved. The compiler to download does not have it, and does not run on Windows.
+- **The compiler itself on macOS, Windows or ARM64**: not yet<br>**Shown by:** [what says so](../../guizo/docs/GUARANTEES.md)<br>It runs on Linux on x86-64 alone, and makes programs for the others from there. None are for macOS.

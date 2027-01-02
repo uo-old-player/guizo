@@ -9,13 +9,17 @@
 //! doesn't count on another impl, and an error can say why.
 //!
 //! A reference to text or to a slice can *stand in* for its target, if generic code can't tell them
-//! apart. Such code may only borrow it, and use the library's traits, which but for `Any` treat the two alike.
+//! apart. Such code may only borrow it, and use the library's traits, which but for `Any` treat the two alike,
+//! or a trait that has an `impl<T: ?Sized + Trait> Trait for &T`. Beside that one rustc takes no impl for `&str`
+//! if `str` has the trait, so one that is there takes the place of an impl for `str`. A trait that every type gets
+//! by an `impl<T: ?Sized> Trait for T` does too, if that impl asks for nothing else.
 
 ghost { from Rattle.traits.specs.Assumptions use HasAsked };
 ghost { from Rattle.traits.specs.Solving use IsReady };
 ghost { from Rattle.types.specs.Arity use HasChild };
 ghost { from Rattle.types.specs.Closure.Closed use IsClosed };
 ghost { from Rattle.types.specs.Known use IsIn };
+ghost { from Rattle.types.specs.Ranges use HasBounds };
 ghost { from Rattle.types.specs.Table use Has, HasAny };
 
 use crate::Pretense;
@@ -265,7 +269,7 @@ impl Solver<'_> {
         index >= function.generics().inherited()
             && function.generics().maybe_sized().contains(&index)
             && can_stand_in(self.items(), reference)
-            && only_borrows(self.items(), function, index)
+            && self.only_borrows(function, index)
     }
 
     /// The same for a method of a library trait that treats the two alike, and any reference to what has no
@@ -281,7 +285,7 @@ impl Solver<'_> {
         let takes_one = index < method.generics().inherited()
             && treats_alike(self.items(), trait_id)
             && !shows_address(self.items(), trait_id)
-            && only_borrows(self.items(), method, index)
+            && self.only_borrows(method, index)
             && !returns_inherited(self.items(), method)
             && !self.has_written_impl(trait_id, subject);
         takes_one.then_some(index)
@@ -321,61 +325,144 @@ impl Solver<'_> {
             _ => None,
         }
     }
+
+    /// Whether a function's signature has the parameter only as the target of arguments, and in plain bounds.
+    fn only_borrows(&self, function: &Item, index: u32) -> bool
+        requires { IsIn self.now.items.now function.now }
+    {
+        let ItemKind::Function(signature) = function.kind() else {
+            return false;
+        };
+        let (table, mut is_result) = (function.table(), true);
+        for &part in table.children_at(signature.ty()) {
+            if mentions(table, part, index)
+                && (is_result || !is_reference_to(table, part, index))
+            {
+                return false;
+            }
+            is_result = false;
+        }
+        self.has_plain_bounds(function, index)
+    }
+
+    /// Whether the item's own bounds ask the parameter only for traits that treat a stand-in alike.
+    fn has_plain_bounds(&self, item: &Item, index: u32) -> bool
+        requires { IsIn self.now.items.now item.now }
+    {
+        let (inherited, mut position) = (item.generics().inherited(), 0u32);
+        for parameter in item.generics().parameters() {
+            if position >= inherited
+                && let Parameter::Witness(bound) = parameter
+                && mentions(item.table(), *bound, index)
+                && !self.is_plain_bound(item, *bound, index)
+            {
+                return false;
+            }
+            position = position.saturating_add(1);
+        }
+        true
+    }
+
+    fn is_plain_bound(&self, item: &Item, bound: Ty, index: u32) -> bool
+        requires { Has item.now.table bound }
+    {
+        let table = item.table();
+        for &argument in table.children_at(bound) {
+            let head = table.head_at(argument);
+            if head != Head::Parameter(index)
+                && (maybe_sized(item, head).is_some() || mentions(table, argument, index))
+            {
+                return false;
+            }
+        }
+
+        match trait_on(table, bound, index) {
+            Some(trait_id) =>
+                treats_alike(self.items(), trait_id)
+                    || self.has_impl_for_references(trait_id)
+                    || self.has_plain_blanket(trait_id),
+            None => false,
+        }
+    }
+
+    /// Whether a trait with no associated type has an `impl<T: ?Sized> Trait for T`, which asks `T` only for the
+    /// library's traits.
+    fn has_plain_blanket(&self, trait_id: ItemId) -> bool {
+        if has_associated_type(self.items(), trait_id) {
+            return false;
+        }
+        for &id in self.impls().wide(trait_id) {
+            if let Some((item, header)) = candidate(self.items(), id, trait_id)
+                && let Some(index) = unsized_subject(item, header)
+            {
+                return asks_library(self.items(), item, index);
+            }
+        }
+        false
+    }
+
+    /// Whether a trait with no associated type has an `impl<T: ?Sized + Trait> Trait for &T`.
+    fn has_impl_for_references(&self, trait_id: ItemId) -> bool {
+        if has_associated_type(self.items(), trait_id) {
+            return false;
+        }
+        for &id in self.impls().wide(trait_id) {
+            if let Some((item, header)) = candidate(self.items(), id, trait_id)
+                && is_for_references(item, header, trait_id)
+            {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 fn can_stand_in(items: &Items, reference: Head) -> bool {
     is_lang(items, reference, LangItem::RefStr) || is_lang(items, reference, LangItem::RefSlice)
 }
 
-/// Whether a function's signature has the parameter only as the target of arguments, and in plain bounds.
-fn only_borrows(items: &Items, function: &Item, index: u32) -> bool
-    requires { IsIn items.now function.now }
-{
-    let ItemKind::Function(signature) = function.kind() else {
-        return false;
-    };
-    let (table, mut is_result) = (function.table(), true);
-    for &part in table.children_at(signature.ty()) {
-        if mentions(table, part, index) && (is_result || !is_reference_to(table, part, index)) {
-            return false;
-        }
-        is_result = false;
-    }
-    has_plain_bounds(items, function, index)
-}
-
-/// Whether the item's own bounds ask the parameter only for library traits that treat a stand-in alike.
-fn has_plain_bounds(items: &Items, item: &Item, index: u32) -> bool
+/// Whether each bound that names the parameter is one of a library trait that treats a stand-in alike, or asks another
+/// type for a trait that takes the parameter: no such trait has an impl for `str`, which is no argument of it.
+fn asks_library(items: &Items, item: &Item, index: u32) -> bool
     requires { IsIn items.now item.now }
 {
-    let (inherited, mut position) = (item.generics().inherited(), 0u32);
     for parameter in item.generics().parameters() {
-        if position >= inherited
-            && let Parameter::Witness(bound) = parameter
+        if let Parameter::Witness(bound) = parameter
             && mentions(item.table(), *bound, index)
-            && !is_plain_bound(items, item, *bound, index)
+            && !matches!(trait_in(item.table().head_at(*bound)), Some(id) if treats_alike(items, id)
+                || trait_on(item.table(), *bound, index).is_none() && !has_associated_type(items, id))
         {
             return false;
         }
-        position = position.saturating_add(1);
     }
     true
 }
 
-fn is_plain_bound(items: &Items, item: &Item, bound: Ty, index: u32) -> bool
-    requires { Has item.now.table bound }
+/// Whether the header is `Trait for &T`, for a `T: ?Sized + Trait`.
+fn is_for_references(item: &Item, header: Ty, trait_id: ItemId) -> bool
+    requires bounds { HasBounds item.now.table item.now.generics.parameters }
+    requires header { Has item.now.table header }
+    requires subject { HasChild item.now.table header }
 {
-    let table = item.table();
-    for &argument in table.children_at(bound) {
-        let head = table.head_at(argument);
-        if head != Head::Parameter(index)
-            && (maybe_sized(item, head).is_some() || mentions(table, argument, index))
+    let (table, subject) = (item.table(), first_part(item.table(), header));
+    if table.head_at(subject) != Head::Reference(Access::Shared) {
+        return false;
+    }
+    let targets = table.children_at(subject);
+    if targets.is_empty() {
+        return false;
+    }
+    let Some(index) = maybe_sized(item, table.head_at(targets[0])) else {
+        return false;
+    };
+    for parameter in item.generics().parameters() {
+        if let Parameter::Witness(bound) = parameter
+            && trait_on(table, *bound, index) == Some(trait_id)
         {
-            return false;
+            return true;
         }
     }
-
-    matches!(trait_on(table, bound, index), Some(trait_id) if treats_alike(items, trait_id))
+    false
 }
 
 fn treats_alike(items: &Items, trait_id: ItemId) -> bool {

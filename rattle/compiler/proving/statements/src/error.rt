@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: an `asm!` has no contract, and the error says so.
 
 //! Why an item has no statement.
 
@@ -11,6 +12,7 @@ pub enum Error {
     ClauseOnMain,
     SignatureOfMain,
     AssumedInBody,
+    AssemblyInBody,
     ForeignSyncWithoutSend,
     ForeignRows,
     ForeignSpecified,
@@ -127,6 +129,8 @@ impl Error {
                 "a proof may send whatever is `Sync`, so a foreign type that lists `Sync` has to list `Send` too",
             Error::AssumedInBody =>
                 "the contract of a function in an `extern` block is assumed, so a body can't declare one",
+            Error::AssemblyInBody =>
+                "nothing says what an `asm!` does, so no proof covers it; an `asm fn` has a contract, and its machine code is proved to keep it",
             Error::SignatureOfMain =>
                 "a `main` at a crate's root is stated as a program's, even in a library, so it can't have parameters or generics, or be `async`",
             Error::PromiseOfUnconfinedMain =>

@@ -1,0 +1,51 @@
+-- Examples that the definitions compute as meant. Each holds by `refl`, so the build checks them.
+
+from RattleGenerated.Prelude use List, [], false, refl, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from Rattle.rattle_mark.specs use attribute, escaped, safe_url
+
+-- ---- Text
+
+-- `<b>"&'` is written with no character that could start a tag or end an attribute's value.
+escaped_marks : escaped [ b'<', b'b', b'>', b'"', b'&', b'\'' ] ≡ [ b'&', b'l', b't', b';', b'b', b'&', b'g', b't', b';', b'&', b'#', b'3', b'4', b';', b'&', b'a', b'm', b'p', b';', b'&', b'#', b'3', b'9', b';' ]
+escaped_marks = refl
+
+-- ---- URLs
+
+https_is_safe : safe_url [ b'h', b't', b't', b'p', b's', b':', b'/', b'/', b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'c', b'o', b'm', b'/', b'a', b'?', b'b', b'=', b'c', b'#', b'd' ] ≡ true
+https_is_safe = refl
+
+mailto_is_safe : safe_url [ b'm', b'a', b'i', b'l', b't', b'o', b':', b'm', b'e', b'@', b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'c', b'o', b'm' ] ≡ true
+mailto_is_safe = refl
+
+-- A path, a query and a fragment may hold a colon, since no scheme can start after a "/", "?" or "#".
+path_is_safe : safe_url [ b'/', b'a', b'/', b'b', b':', b'c' ] ≡ true
+path_is_safe = refl
+
+host_is_safe : safe_url [ b'/', b'/', b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'c', b'o', b'm', b':', b'8', b'0', b'8', b'0', b'/' ] ≡ true
+host_is_safe = refl
+
+fragment_is_safe : safe_url [ b'#', b'a', b':', b'b' ] ≡ true
+fragment_is_safe = refl
+
+script_is_not : safe_url [ b'j', b'a', b'v', b'a', b's', b'c', b'r', b'i', b'p', b't', b':', b'a', b'l', b'e', b'r', b't', b'(', b'1', b')' ] ≡ false
+script_is_not = refl
+
+-- Only lower case is taken for a scheme that is allowed.
+upper_case_is_not : safe_url [ b'H', b'T', b'T', b'P', b'S', b':', b'/', b'/', b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'c', b'o', b'm' ] ≡ false
+upper_case_is_not = refl
+
+data_is_not : safe_url [ b'd', b'a', b't', b'a', b':', b't', b'e', b'x', b't', b'/', b'h', b't', b'm', b'l', b',', b'x' ] ≡ false
+data_is_not = refl
+
+-- A browser takes a tab out of a URL before it reads the scheme, so no URL with one is safe.
+tab_is_not : safe_url [ b'j', b'a', b'v', b'a', 9, b's', b'c', b'r', b'i', b'p', b't', b':', b'x' ] ≡ false
+tab_is_not = refl
+
+-- A first segment with a colon would be read as a scheme.
+colon_first_is_not : safe_url [ b'a', b':', b'b' ] ≡ false
+colon_first_is_not = refl
+
+-- ---- Attributes
+
+title_attribute : attribute [ b't', b'i', b't', b'l', b'e' ] [ b'a', b'"', b'b' ] ≡ [ b' ', b't', b'i', b't', b'l', b'e', b'=', b'"', b'a', b'&', b'#', b'3', b'4', b';', b'b', b'"' ]
+title_attribute = refl

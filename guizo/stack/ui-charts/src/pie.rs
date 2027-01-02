@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/ui-charts/src/pie.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
 // Modified by the Guizo project: this note was added, and nothing else changed.
 
 //! Pie charts: the shares of a whole, clockwise from the top, in the order
@@ -23,7 +23,8 @@ impl Chart {
         let whole: f64 = values.iter().filter_map(part).sum();
         let share = |value: &Option<f64>| part(value).map(|value| value / whole);
 
-        let (middle_x, middle_y) = (f64::from(self.width) / 2.0, f64::from(self.height) / 2.0);
+        let (width, height) = (f64::from(self.width.max(160)), f64::from(self.height.max(120)));
+        let (middle_x, middle_y) = (width / 2.0, height / 2.0);
         let radius = middle_x.min(middle_y) - 8.0;
         let edge = |turn: f64| {
             let (sin, cos) = (turn * TAU).sin_cos();

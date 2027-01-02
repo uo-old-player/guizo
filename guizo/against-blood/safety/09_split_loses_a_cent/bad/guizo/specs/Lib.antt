@@ -1,0 +1,10 @@
+-- Copyright 2026 Caio Figueirôa
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+
+-- What the parts come to together.
+abbrev pub sum : List ℕ → ℕ
+sum [] = 0
+sum (part ∷ rest) = part + sum rest

@@ -42,12 +42,15 @@ done
 for tool in bash sha256sum tar; do
   have "$tool" || die "$tool is needed"
 done
-if [ -n "$(ls -A "$home" 2> /dev/null)" ] && [ ! -f "$home/BUILD-INFO" ]; then
+# An installation says which compiler it has, and has that compiler. A folder that is not one is never replaced.
+if [ -n "$(ls -A "$home" 2> /dev/null)" ] &&
+  { [ ! -f "$home/bin/rattle" ] || ! grep -q '^compiler_sha256: ' "$home/BUILD-INFO" 2> /dev/null; }; then
   die "$home has files and is no installation of Guizo. Move it away, or name another folder in GUIZO_HOME."
 fi
 
 if [ -n "${GUIZO_ARCHIVE:-}" ]; then
   archive=$GUIZO_ARCHIVE
+  [ -f "$archive" ] || die "$archive is not a file. Nothing was installed."
 elif have zstd; then
   archive=$name.tar.zst
 else
@@ -63,11 +66,23 @@ sum=${GUIZO_SHA256:-$sum}
 
 mkdir -p "$(dirname "$home")"
 work=$(mktemp -d "$(dirname "$home")/.guizo.XXXXXX")
-trap 'rm -rf "$work"' EXIT
-trap 'exit 1' INT TERM
+# The earlier installation stands in $work while the new one takes its place. Whatever stops the script then,
+# it goes back first, and $work stays if it can't.
+finish() {
+  trap '' HUP INT TERM
+  if { [ -e "$work/old" ] || [ -L "$work/old" ]; } && [ ! -e "$home" ] && [ ! -L "$home" ]; then
+    if ! mv "$work/old" "$home"; then
+      printf 'guizo: the earlier installation is in %s\n' "$work/old" >&2
+      return
+    fi
+  fi
+  rm -rf "$work"
+}
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
 
 if [ -z "${GUIZO_ARCHIVE:-}" ]; then
-  url=https://github.com/cfigueiroa/guizo/releases/download/$version/$archive
+  url=https://github.com/@REPOSITORY@/releases/download/$version/$archive
   archive=$work/$archive
   echo "Downloading $url"
   if have curl; then

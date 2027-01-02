@@ -1,0 +1,34 @@
+from RattleGenerated.Prelude use ThisTarget, Some
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+use Rattle.decoder.crate.given {𝓁} as given
+from Prim.Native.Nat use ◌≤◌
+from native.List use length, drop, take
+from Rattle.addresses.specs use view
+from Rattle.format.specs.Instructions use state, steps, execute as run
+from Rattle.format.specs.Window use windows, decode_bounded
+from std.Path use ◌≡◌
+
+abbrev pub execute : (g : _) → given.execute-given g
+execute _ = record {
+  loop-left = λ now.
+      (length now.codes.now ≤ now.left)
+      × (now.end ≤ length now.out.old)
+      × (steps now.left now.dictionary.now (length now.out.old)
+            (state now.data.now now.codes.now now.addrs.now (view now.cache) (take now.end now.out.old))
+         ≡ run now.args.dictionary.now (length now.args.out.old) now.args.data.now
+            now.args.codes.now now.args.addrs.now);
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub decode_using : (g : _) → given.decode_using-given g
+decode_using _ = record {
+  loop-left = λ now.
+      let cap = length now.args.out.old in
+      (length now.rest.now ≤ now.left)
+      × (now.written ≤ cap)
+      × (drop now.written now.out.old ≡ drop now.written now.args.out.old)
+      × (windows now.left (Some cap) now.source.now (take now.written now.out.old) now.rest.now
+         ≡ decode_bounded now.args.source.now now.args.patch.now cap);
+  loop-left-measure = λ now. now.left;
+}

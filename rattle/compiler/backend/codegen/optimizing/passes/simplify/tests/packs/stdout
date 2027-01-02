@@ -3,3 +3,11 @@ ok: in place
 ok: a store through another register
 ok: an address from a stored word
 ok: a word that is also read alone
+ok: two words of a loop, read after it
+ok: a word of a loop, read twice after it
+ok: two words of a loop, read in it
+ok: four roots of a loop that wait only for the turn before
+ok: six of them, in fours and twos
+ok: three roots, which leave time to start each alone
+ok: one word through four roots in a row
+ok: two words through two roots each in a row

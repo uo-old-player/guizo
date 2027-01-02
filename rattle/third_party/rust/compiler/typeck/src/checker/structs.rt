@@ -15,8 +15,10 @@ ghost { from RattleLemmas.Results use IfErr, IfOk };
 ghost { from native.List use get_elem? as slice_get };
 
 mod elements;
+mod moved;
 mod offsets;
 mod tuples;
+mod unions;
 
 use super::Checker;
 use super::calls::Arguments;
@@ -24,7 +26,7 @@ use super::closures::is_checked_late;
 use super::derefs::Derefs;
 use super::steps::{Rest, Step, done};
 use crate::tree::Filling;
-use crate::{Error, Expr, ExprKind, Missing, Run};
+use crate::{Callee, Error, Expr, ExprKind, Missing, Run};
 use base::{SmallVec, Span, checked};
 use resolve::Value;
 use syntax::List;
@@ -131,10 +133,12 @@ impl<'src> Checker<'src> {
         !self.hides_fields(variant)
     }
 
-    /// A program that named a `PinRef`'s field could pin any place.
+    /// A program that named a `PinRef`'s field could pin any place, and one that named a `Win64Fn`'s could
+    /// take the `ExternFn` out of it, and call it with the C convention.
     fn can_name(&self, item: &Item, field: &Field) -> bool {
         self.cx.scope().can_see(field.visibility())
-            && (item.lang() != Some(LangItem::PinRef) || self.cx.is_in_library())
+            && (!matches!(item.lang(), Some(LangItem::PinRef | LangItem::Win64Fn))
+                || self.cx.is_in_library())
     }
 
     /// Reports a field that is private.
@@ -221,9 +225,14 @@ impl<'src> Checker<'src> {
                         && let Some(variant) = definition.variants().first()
                         && let Some((index, field)) = field_named(variant, name.as_str())
                     {
+                        if variant.is_union() && self.can_name(item, field) {
+                            let list = self.instantiate_field(span, item, field, ty);
+                            return self.union_field(span, base, list);
+                        }
                         if self.can_name(item, field) {
                             let field_ty = self.instantiate_field(span, item, field, ty);
-                            return self.cx.add(ExprKind::Field(base, index), field_ty, span);
+                            let place = self.cx.add(ExprKind::Field(base, index), field_ty, span);
+                            return self.out_of_moved(place);
                         }
                         has_private = true;
                     }
@@ -342,8 +351,16 @@ impl<'src> Checker<'src> {
         requires { HasOpenVariant self.old.cx begun }
         ensures { Continues self.old.cx self.new.cx result }
     {
+        let is_union = begun.variant.is_union();
+        if is_union && (written.fields.len() != 1 || written.base.is_some()) {
+            return done(self.reject(begun.span, Error::UnionLiteral));
+        }
         if begun.next >= written.fields.len() {
-            return self.struct_after_fields(begun, written.base);
+            return if is_union {
+                done(self.end_union(begun))
+            } else {
+                self.struct_after_fields(begun, written.base)
+            };
         }
         let source = written.fields.element(begun.next);
         let name_span = self.at(source.name().span());
@@ -354,7 +371,11 @@ impl<'src> Checker<'src> {
             return done(self.reject(name_span, Error::RepeatedField));
         }
 
-        let field_ty = self.field_type(name_span, begun.item, declared, begun.ty);
+        let declared_ty = self.field_type(name_span, begun.item, declared, begun.ty);
+        let mut field_ty = self.written_field_type(declared_ty);
+        if is_union && let Some((element, _)) = self.cx.as_array(field_ty) {
+            field_ty = element;
+        }
         let later = OpenVariant {
             next: begun.next + 1,
             ..begun
@@ -375,7 +396,8 @@ impl<'src> Checker<'src> {
         requires { HasOpenVariant self.old.cx begun × HasField self.old.cx field }
         ensures { Continues self.old.cx self.new.cx result }
     {
-        let fields = self.cx.fill_field(begun.fields, field);
+        let filled = self.field_for(begun, field);
+        let fields = self.cx.fill_field(begun.fields, filled);
         self.next_named_field(OpenVariant { fields, ..begun }, written)
     }
 
@@ -401,6 +423,26 @@ impl<'src> Checker<'src> {
             Some(source) => self.update(begun, source),
             None => done(self.end_variant(begun)),
         }
+    }
+
+    /// `U { k: value }`, which writes the value where the union starts.
+    fn end_union(&mut self, begun: OpenVariant<'src>) -> Expr
+        requires { HasOpenVariant self.old.cx begun }
+        ensures { Builds self.old.cx self.new.cx result }
+    {
+        let Some(&(_, value)) = self.cx.fields(begun.fields.run()).first() else {
+            return self.reject(begun.span, Error::UnionLiteral);
+        };
+        let Some(union_from) = self.cx.lang(LangItem::UnionFrom) else {
+            return self.reject(begun.span, Error::MissingLangItem);
+        };
+        let value_ty = self.cx.ty(value);
+        let callee = Callee::Item(union_from, self.cx.add_types(&[begun.ty, value_ty]));
+        let operands = self.cx.add_exprs(&[value]);
+        let made = self
+            .cx
+            .add(ExprKind::Call(callee, operands), begun.ty, begun.span);
+        self.with_lifetimes_of(made, begun.ty)
     }
 
     fn end_variant(&mut self, begun: OpenVariant<'src>) -> Expr
@@ -522,7 +564,7 @@ impl<'src> Checker<'src> {
         };
         self.coerced(
             arguments.element(begun.next),
-            field_ty,
+            self.written_field_type(field_ty),
             Rest::PositionalField(later, path, arguments, field),
         )
     }
@@ -608,7 +650,8 @@ impl<'src> Checker<'src> {
         requires { HasOpenVariant self.old.cx begun × HasField self.old.cx field }
         ensures { Continues self.old.cx self.new.cx result }
     {
-        let fields = self.cx.fill_field(begun.fields, field);
+        let filled = self.field_for(begun, field);
+        let fields = self.cx.fill_field(begun.fields, filled);
         self.next_positional_field(OpenVariant { fields, ..begun }, path, arguments)
     }
 

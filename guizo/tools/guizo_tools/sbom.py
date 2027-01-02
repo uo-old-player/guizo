@@ -11,15 +11,18 @@ Cargo.lock, the parts that are no crate, and the compiler's own checksum.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import tomllib
 import uuid
 from pathlib import Path
 
-SOURCE = "https://github.com/cfigueiroa/guizo"
+SOURCE = "https://github.com/guizo-project/guizo"
 CRATE = re.compile(r"^\| ([A-Za-z0-9_-]+) \| (\d+\.\d+\.\d+\S*) \| ([^|]+) \|$", re.M)
 MUSL = re.compile(r"differs from that of (\d+(?:\.\d+)+), which is linked")
 RUST = re.compile(r"rustc (\S+) \((\w+) ")
+# The commit of Open Rattle that guizo/stack/lsp is from, as guizo/registry/ports.toml says.
+LSP = "4f36dbef49b2921158e45ac58736b33c6f5cbd3e"
 
 
 class Unknown(Exception):
@@ -79,7 +82,7 @@ def bill(info: dict[str, str], notices: str, lock: dict) -> dict:
             "timestamp": info["packed"],
             "component": {
                 "type": "application", "bom-ref": "guizo", "name": "guizo", "version": info["version"],
-                "licenses": [{"expression": "Apache-2.0"}], "purl": f"pkg:github/cfigueiroa/guizo@{info['version']}",
+                "licenses": [{"expression": "Apache-2.0"}], "purl": f"pkg:github/guizo-project/guizo@{info['version']}",
                 "hashes": [{"alg": "SHA-256", "content": info["compiler_sha256"]}],
                 "description": "The compiler, bin/rattle in the archive. The checksum is that of this file",
             },
@@ -94,5 +97,21 @@ def bill(info: dict[str, str], notices: str, lock: dict) -> dict:
 def of(home: Path, lock: Path) -> dict:
     """The bill of an unpacked toolchain, with AnTT's Cargo.lock of the same commit."""
     lines = (home / "BUILD-INFO").read_text(encoding="utf-8").splitlines()
-    return bill(dict(line.split(": ", 1) for line in lines), (home / "notices/README.md").read_text(encoding="utf-8"),
+    made = bill(dict(line.split(": ", 1) for line in lines), (home / "notices/README.md").read_text(encoding="utf-8"),
                 tomllib.loads(lock.read_text(encoding="utf-8")))
+    server = home / "bin/guizo-lsp"
+    if server.is_file():
+        made["components"].append(language_server(hashlib.sha256(server.read_bytes()).hexdigest()))
+        made["dependencies"][0]["dependsOn"].append("guizo-lsp")
+    return made
+
+
+def language_server(checksum: str) -> dict:
+    """The part of the bill for bin/guizo-lsp, which is built of guizo/stack/lsp and not of crates."""
+    return {
+        "type": "application", "bom-ref": "guizo-lsp", "name": "guizo-lsp, the lsp of Open Rattle as Guizo changed it",
+        "version": LSP, "licenses": [{"expression": "Apache-2.0"}], "purl": f"pkg:github/openrattleorg/rattle@{LSP}",
+        "hashes": [{"alg": "SHA-256", "content": checksum}],
+        "description": "The language server, bin/guizo-lsp in the archive, of guizo/stack/lsp and guizo/stack/json. "
+                       "EXPERIMENTAL: built without proofs",
+    }

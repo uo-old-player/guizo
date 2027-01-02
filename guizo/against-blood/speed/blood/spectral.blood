@@ -1,0 +1,45 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// The spectral norm of an infinite matrix, cut at 3000 by 3000. Prints the bits of the f64.
+namespace speed.spectral
+
+@inline priv fn a(i: u64, j: u64) -> f64 {
+    1.0 / ((i + j) * (i + j + 1) / 2 + i + 1).to_f64()
+}
+
+priv fn mul_av(v: [f64], mut out: [f64]) {
+    for i in 0..out.len {
+        let sum: f64 = 0.0
+        for j in 0..v.len { sum += a(i, j) * v[j] }
+        out[i] = sum
+    }
+}
+
+priv fn mul_atv(v: [f64], mut out: [f64]) {
+    for i in 0..out.len {
+        let sum: f64 = 0.0
+        for j in 0..v.len { sum += a(j, i) * v[j] }
+        out[i] = sum
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let n: u64 = 3000
+    let u: Vec<f64> = Vec.filled(n, 1.0)
+    let v: Vec<f64> = Vec.filled(n, 0.0)
+    let t: Vec<f64> = Vec.filled(n, 0.0)
+    for _ in 0..10 {
+        mul_av(u, mut t)
+        mul_atv(t, mut v)
+        mul_av(v, mut t)
+        mul_atv(t, mut u)
+    }
+    let vbv: f64 = 0.0
+    let vv: f64 = 0.0
+    for i in 0..n {
+        vbv += u[i] * v[i]
+        vv += v[i] * v[i]
+    }
+    std.sys.Stdio.write_out("${std.f64.sqrt(vbv / vv).to_bits()}\n")?
+}

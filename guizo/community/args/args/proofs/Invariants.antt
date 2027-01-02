@@ -1,0 +1,183 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.args.crate.given use
+    bytes-equals_sign-given, bytes-same-given, scan-find_command-given, scan-find_long-given, scan-find_short-given,
+    scan-find_slot-given, scan-letters-given, scan-scan_all-given, check-good_commands-given, check-good_options-given,
+    message-is_near-given, message-with_help-given, message-after_last_mark-given, message-place_of-given, names-dashes-given, program-file_name-given, program-own_arguments-given, names-length-given, check-none_later-given, check-good_defaults-given, field-gather_many-given, field-scatter_many-given, shape-pick-given, write-put_options-given, write-put_texts-given, write-put_values-given,
+    write-put_words-given
+from Rattle.args.specs.Bytes use equals_sign, same
+from Rattle.args.specs.Fields use NoneBad, Reading, Showing
+from Rattle.args.specs.Grammar use find_command, find_long, find_short, find_slot, letters, scan
+from Rattle.args.specs.Shapes use pick
+from Rattle.args.specs.Tables use good_commands, good_defaults, good_options, none_later
+from Rattle.args.specs.Writing use options_written, spelled, words
+from Rattle.args.types use Open
+from std.Bool use cond
+from Rattle.std.contracts use ffi-os_string-OsString-read-Hidden
+from RattleGenerated.Prelude use ⊤, ◌≡◌, ◌≤◌, ◌+◌, ◌-◌
+from native.List use drop, length
+from std.List use [], map, ◌++◌
+
+abbrev pub bytes-same {𝓁} : bytes-same-given {𝓁, _}
+bytes-same = record {
+  loop-at = λ now. (same (drop now.at now.args.one.now) (drop now.at now.args.other.now) ≡ same now.args.one.now now.args.other.now)
+      × (length now.args.one.now ≡ length now.args.other.now);
+  loop-at-measure = λ now. length now.one - now.at;
+}
+
+abbrev pub bytes-equals_sign {𝓁} : bytes-equals_sign-given {𝓁, _}
+bytes-equals_sign = record {
+  loop-at = λ now. (now.at + equals_sign (drop now.at now.args.text.now) ≡ equals_sign now.args.text.now)
+      × (now.at ≤ length now.args.text.now);
+  loop-at-measure = λ now. length now.text - now.at;
+}
+
+abbrev pub scan-find_long {𝓁} : scan-find_long-given {𝓁, _}
+scan-find_long = record {
+  loop-at = λ now. find_long (drop now.at now.args.options.now) now.args.name.now now.at
+      ≡ find_long now.args.options.now now.args.name.now 0;
+  loop-at-measure = λ now. length now.options - now.at;
+}
+
+abbrev pub scan-find_short {𝓁} : scan-find_short-given {𝓁, _}
+scan-find_short = record {
+  loop-at = λ now. find_short (drop now.at now.args.options.now) now.args.letter now.at
+      ≡ find_short now.args.options.now now.args.letter 0;
+  loop-at-measure = λ now. length now.options - now.at;
+}
+
+abbrev pub scan-find_slot {𝓁} : scan-find_slot-given {𝓁, _}
+scan-find_slot = record {
+  loop-at = λ now. find_slot (drop now.at now.args.options.now) now.left now.at
+      ≡ find_slot now.args.options.now now.args.slot 0;
+  loop-at-measure = λ now. length now.options - now.at;
+}
+
+abbrev pub scan-find_command {𝓁} : scan-find_command-given {𝓁, _}
+scan-find_command = record {
+  loop-at = λ now. find_command (drop now.at now.args.commands.now) now.args.name.now now.at
+      ≡ find_command now.args.commands.now now.args.name.now 0;
+  loop-at-measure = λ now. length now.commands - now.at;
+}
+
+abbrev pub scan-letters {𝓁} : scan-letters-given {𝓁, _}
+scan-letters = record {
+  loop-left = λ now. letters now.args.table.now now.args.slot now.args.at now.given now.left.now
+      ≡ letters now.args.table.now now.args.slot now.args.at [] now.args.text.now;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub scan-scan_all {𝓁} : scan-scan_all-given {𝓁, _}
+scan-scan_all = record {
+  loop-at = λ now. scan now.args.table.now now.mode now.slot now.at now.given (drop now.at now.args.args.now)
+      ≡ scan now.args.table.now Open 0 now.args.from [] (drop now.args.from now.args.args.now);
+  loop-at-measure = λ now. length now.args-2 - now.at;
+}
+
+abbrev pub check-none_later {𝓁} : check-none_later-given {𝓁, _}
+check-none_later = record {
+  loop-at = λ now. (none_later now.args.only_needed (drop now.at now.args.options.now)
+        ≡ none_later now.args.only_needed (drop now.args.from now.args.options.now))
+      × (now.at ≤ length now.args.options.now);
+  loop-at-measure = λ now. length now.options - now.at;
+}
+
+abbrev pub check-good_options {𝓁} : check-good_options-given {𝓁, _}
+check-good_options = record {
+  loop-at = λ now. good_options now.args.table.now now.at (drop now.at now.args.table.now.options.now)
+      ≡ good_options now.args.table.now 0 now.args.table.now.options.now;
+  loop-at-measure = λ now. length now.table.options.now - now.at;
+}
+
+abbrev pub check-good_commands {𝓁} : check-good_commands-given {𝓁, _}
+check-good_commands = record {
+  loop-at = λ now. good_commands now.args.commands.now now.at (drop now.at now.args.commands.now)
+      ≡ good_commands now.args.commands.now 0 now.args.commands.now;
+  loop-at-measure = λ now. length now.commands - now.at;
+}
+
+abbrev pub shape-pick {𝓁} : shape-pick-given {𝓁, _}
+shape-pick = record {
+  loop-left = λ now. now.picked ++ pick now.args.option now.left.now ≡ pick now.args.option now.args.given.now;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub write-put_values {𝓁} : write-put_values-given {𝓁, _}
+write-put_values = record {
+  loop-left = λ now. now.out.old ++ map (spelled now.args.option.now) now.left.now
+      ≡ now.args.out.old ++ map (spelled now.args.option.now) now.args.values.now;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub write-put_texts {𝓁} : write-put_texts-given {𝓁, _}
+write-put_texts = record {
+  loop-left = λ now. now.out.old ++ now.left.now ≡ now.args.out.old ++ now.args.values.now;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub write-put_options {𝓁} : write-put_options-given {𝓁, _}
+write-put_options = record {
+  loop-left = λ now. now.out.old ++ options_written now.left.now now.rest.now
+      ≡ now.args.out.old ++ options_written now.args.options.now now.args.values.now;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub write-put_words {𝓁} : write-put_words-given {𝓁, _}
+write-put_words = record {
+  loop-left = λ now. now.out.old ++ words now.left.now now.rest.now
+      ≡ now.args.out.old ++ words now.args.options.now now.args.values.now;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub field-gather_many {𝓁} : (generics : _) → field-gather_many-given {𝓁, _} generics
+field-gather_many generics = record {
+  loop-at = λ now. Reading generics.T-Value.reads now.args.given.now now.at now.values
+      × NoneBad generics.T-Value.reads now.args.option now.args.given.now now.at;
+  loop-at-measure = λ now. length now.given - now.at;
+}
+
+abbrev pub field-scatter_many {𝓁} : (generics : _) → field-scatter_many-given {𝓁, _} generics
+field-scatter_many generics = record {
+  loop-value = λ now. Showing generics.T-Value.shows now.args.values now.value-iterator now.texts;
+}
+
+abbrev pub check-good_defaults {𝓁} : check-good_defaults-given {𝓁, _}
+check-good_defaults = record {
+  loop-at = λ now. good_defaults (drop now.at now.args.options.now) ≡ good_defaults now.args.options.now;
+  loop-at-measure = λ now. length now.options - now.at;
+}
+
+abbrev pub names-length {𝓁} : names-length-given {𝓁, _}
+names-length = record { loop-at = λ _. ⊤; loop-at-measure = λ now. length now.text - now.at }
+
+abbrev pub names-dashes {𝓁} : (generics : _) → names-dashes-given {𝓁, _} generics
+names-dashes generics = record {
+  loop-at = λ now. length now.name ≡ generics.N;
+  loop-at-measure = λ now. length now.text - now.at;
+}
+
+abbrev pub message-is_near {𝓁} : message-is_near-given {𝓁, _}
+message-is_near = record {
+  loop-one = λ _. ⊤;
+  loop-one-measure = λ now. length now.one;
+  loop-one-2 = λ _. ⊤;
+  loop-one-2-measure = λ now. length now.one;
+}
+
+abbrev pub program-file_name {𝓁} : program-file_name-given {𝓁, _}
+program-file_name = record { loop-left = λ _. ⊤; loop-left-measure = λ now. length now.left }
+
+abbrev pub program-own_arguments {𝓁} : program-own_arguments-given {𝓁, _}
+program-own_arguments = record { loop-arg = λ now. now.own ++ now.arg-iterator ≡ now.arg-iterator-initial }
+
+abbrev pub message-with_help {𝓁} : message-with_help-given {𝓁, _}
+message-with_help = record { loop-at = λ _. ⊤; loop-at-measure = λ now. length now.args-2 - now.at }
+
+abbrev pub message-after_last_mark {𝓁} : message-after_last_mark-given {𝓁, _}
+message-after_last_mark = record { loop-cut = λ now. now.cut ≤ now.args.end; loop-cut-measure = λ now. now.cut }
+
+abbrev pub message-place_of {𝓁} : ⦃the-ffi-os_string-OsString-read : ffi-os_string-OsString-read-Hidden {𝓁}⦄ → (generics : _) → message-place_of-given {𝓁, _} generics
+message-place_of generics = record {
+  loop-going = λ now. now.end ≤ length now.args.args.now;
+  loop-going-measure = λ now. cond now.going (now.end + 1) 0;
+}

@@ -1,0 +1,164 @@
+pub mod Allows
+from native.List use get_elem?
+from std.Option use some
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, min
+from Rattle.plan.types use Part
+from Rattle.plan.specs use Ready as PlanReady, render
+from RattleGenerated.Prelude use ⊤
+from native.Bool use eqb, ltb, leb
+from native.List use get_or, length
+from std.Bool use Bool, true, false, cond, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub Table : Type 0
+Table = List ℕ
+
+abbrev pub size : Part → ℕ
+size (Part.Read _ n) = n
+size (Part.Literal bytes) = length bytes.now
+size (Part.Back _ n) = n
+size (Part.Fill _ n) = n
+size (Part.Tile _ n) = n
+
+abbrev pub retain : Part → Bool → Bool
+retain (Part.Read _ n) fragments = fragments && leb n 512
+retain (Part.Literal _) _ = false
+retain _ _ = true
+
+abbrev pub slot : Table → ℕ → ℕ
+slot t i = get_or t i 0
+
+abbrev pub stamped : Table → Table → ℕ → ℕ → Type 0
+stamped old new first limit = (j : ℕ) →
+    slot new j ≡ cond (leb first j && ltb j limit) 1 (slot old j)
+
+-- Space consumed by marked stripes strictly before i.
+unfoldable pub rank : Table → ℕ → ℕ
+rank t zero = 0
+rank t (suc i) = rank t i + cond (eqb (slot t i) 0) 0 128
+
+abbrev pub encoded : Table → ℕ → ℕ
+encoded t i = cond (eqb (slot t i) 0) 0 (rank t i + 1)
+
+abbrev pub Prefix : Table → Table → ℕ → Type 0
+Prefix old new i = (j : ℕ) →
+    slot new j ≡ cond (ltb j i) (encoded old j) (slot old j)
+
+abbrev pub live : Table → ℕ → Type 0
+live t p = 0 < slot t (p / 128)
+
+abbrev pub offset : Table → ℕ → ℕ
+offset t p = slot t (p / 128) - 1 + p % 128
+
+abbrev pub Span : Table → ℕ → ℕ → Type 0
+Span t start n = (x : ℕ) → start ≤ x → x < start + n → live t x
+
+-- Every present byte has a distinct address, in logical order. A range with
+-- no missing stripes has the same length before and after compaction.
+pub record Layout (t : Table) (needed : ℕ) : Type 0 where
+  pub bound : needed ≤ 128 * length t
+  pub fits : (p : ℕ) → live t p → offset t p < needed
+  pub ordered : (p q : ℕ) → live t p → live t q → p < q → offset t p < offset t q
+  pub dense : (p q : ℕ) → p ≤ q → Span t p (q - p + 1) →
+      offset t q + p ≡ offset t p + q
+
+abbrev pub Saved : Table → ℕ → ℕ → ℕ → Type 0
+Saved t needed start n =
+    Span t start n
+    × (0 < n → offset t start + n ≤ needed)
+    × ((j : ℕ) → j < n → offset t (start + j) ≡ offset t start + j)
+
+abbrev pub Distance : Table → ℕ → ℕ → ℕ → Type 0
+Distance t end d n =
+    (offset t (end - d) + min d n ≤ offset t end)
+    × (d < n → offset t (end - d) + d ≡ offset t end)
+
+abbrev pub legal : ℕ → Part → Type 0
+legal end (Part.Back d _) = (0 < d) × (d ≤ end)
+legal _ _ = ⊤
+
+abbrev pub seed : ℕ → Part → ℕ × ℕ
+seed end (Part.Back d n) = (end - d, min d n)
+seed end _ = (end, 0)
+
+abbrev pub width : Part → Bool → ℕ
+width p fragments = cond (retain p fragments) (size p) 0
+
+abbrev pub More : Table → Table → Type 0
+More a b = (x : ℕ) → live a x → live b x
+
+abbrev pub Marked : Table → Bool → ℕ → Part → Type 0
+Marked t fragments end p =
+    Span t (seed end p).0 (seed end p).1 × Span t end (width p fragments)
+
+abbrev pub Mapped : Table → ℕ → Bool → ℕ → Part → Type 0
+Mapped t needed fragments end p =
+    Saved t needed (seed end p).0 (seed end p).1
+    × Saved t needed end (width p fragments)
+    × ((d n : ℕ) → p ≡ Part.Back d n → 0 < n → Distance t end d n)
+
+-- Scan parts in output order. The last part must end exactly at the window boundary.
+abbrev pub Trace : (ℕ → Part → Type 0) → ℕ → ℕ → List Part → Type 0
+Trace _ limit end [] = end ≡ limit
+Trace check limit end (p ∷ ps) =
+    (end + size p ≤ limit) × legal end p × check end p × Trace check limit (end + size p) ps
+
+abbrev pub Fits : ℕ → ℕ → List Part → Type 0
+Fits = Trace (λ _ _. ⊤)
+
+abbrev pub Ready : ℕ → Table → Type 0
+Ready limit t = (limit ≤ 4294967295) × (length t ≡ limit / 128 + 1)
+
+-- These are the part and output clauses of plan.Valid for its chosen dictionary.
+abbrev pub Planned : Table → ℕ → List Part → Type 0
+Planned dictionary limit ps =
+    PlanReady dictionary [] ps × (length (render dictionary ps) ≡ limit)
+
+-- A cached batch reads directly from the complete dictionary. An empty
+-- uncached batch has [0,0) until its first nonempty source read.
+abbrev pub Bounds : ℕ → ℕ → Type 0
+Bounds lo hi = (lo ≤ hi) × (hi ≤ lo + 65536) × (lo ≤ 4294967295) × (lo ≡ hi → lo ≡ 0)
+
+abbrev pub Includes : Bool → ℕ → ℕ → Part → Type 0
+Includes cached lo hi (Part.Read a n) =
+    (cached ≡ false → 0 < n → (lo ≤ a) × (a + n ≤ hi))
+Includes _ _ _ (Part.Literal _) = ⊤
+Includes _ _ _ _ = ⊥
+
+abbrev pub Covers : List Part → Bool → ℕ → ℕ → ℕ → ℕ → Type 0
+Covers ps cached first i lo hi =
+    (j : ℕ) (p : Part) → first ≤ j → j < i →
+        get_elem? ps j ≡ some p → Includes cached lo hi p
+
+abbrev pub Inside : ℕ → ℕ → ℕ → ℕ → Type 0
+Inside lo hi left right = lo < hi → (left ≤ lo) × (hi ≤ right)
+
+abbrev pub Batch : List Part → Bool → ℕ → ℕ → ℕ → ℕ → Type 0
+Batch ps cached first i lo hi =
+    (first ≤ i) × (i ≤ length ps) × (i ≤ first + 128)
+    × Bounds lo hi × (cached ≡ true → hi ≡ 0) × (i ≡ first → hi ≡ 0)
+    × Covers ps cached first i lo hi
+    × ((left right : ℕ) → Covers ps cached first i left right → Inside lo hi left right)
+
+abbrev pub Allowed : Bool → Part → Type 0
+Allowed cached (Part.Read a n) = (cached ≡ false → 0 < n → a ≤ 4294967295)
+Allowed _ _ = ⊤
+
+abbrev pub Accept : Bool → ℕ → ℕ → Part → Type 0
+Accept cached lo hi (Part.Read a n) = (cached ≡ false → 0 < n →
+    (n < 65536) × (lo < hi → (a ≤ hi + 16384) × (lo ≤ a + n + 16384)
+       × (a + n ≤ lo + 65536) × (hi ≤ a + 65536)))
+Accept _ _ _ (Part.Literal _) = ⊤
+Accept _ _ _ _ = ⊥
+
+abbrev pub Startable : List Part → Bool → ℕ → Type 0
+Startable ps cached first =
+    (first < length ps)
+    × ((p : Part) → get_elem? ps first ≡ some p → Accept cached 0 0 p)
+    × ((j : ℕ) (p : Part) → first ≤ j → j < first + 128 →
+        get_elem? ps j ≡ some p → Allowed cached p)
+
+abbrev pub Stopped : List Part → Bool → ℕ → ℕ → ℕ → ℕ → Type 0
+Stopped ps cached first i lo hi =
+    (p : Part) → i < first + 128 → get_elem? ps i ≡ some p → Accept cached lo hi p → ⊥

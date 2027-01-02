@@ -28,6 +28,9 @@
 #   GIVEN_COMPILER        a compiler that is already built. It builds stage 1 in the place of AnTT,
 #                         as in upstream's `./bootstrap.sh COMPILER`, and it is then trusted. It has
 #                         to lie outside rattle/build, where this script clears what is out of date
+#   GIVEN_SOURCES         the commit that the given compiler was built from, when it is older than these
+#                         sources. Stage 1 is then built without the names that it does not know, which
+#                         older_compiler.py takes out and puts back
 # Exit status: 0 the compiler is rattle/build/rattle; 75 the budget ran out and a later run can go
 # on; 76 stage 0 was slower than its limit, so nothing after it was built; anything else is a
 # failure.
@@ -65,6 +68,11 @@ mkdir -p "$record"
 source bootstrap/steps.sh
 export ANTT_CACHE_DIR=$PWD/build/stage1/antt-cache
 
+# The files that stage 1 is built without, as they were. An interrupted run may have left some here.
+aside=build/guizo-aside
+back() { if [ -d "$aside" ]; then python3 "$root/guizo/ci/older_compiler.py" restore "$aside"; fi; }
+back
+
 # steps.sh assigns "image" at its top level, where a linter that does not read it cannot see it. If
 # a later upstream stops assigning it, fail here and say so.
 # shellcheck disable=SC2154
@@ -89,6 +97,10 @@ case ${1:-} in
     exit ;;
   --stage1)
     if [ -n "$given" ]; then
+      if [ -n "${GIVEN_SOURCES:-}" ]; then
+        trap back EXIT
+        python3 "$root/guizo/ci/older_compiler.py" lay "$GIVEN_SOURCES" "$aside"
+      fi
       compile "$given" build/stage1 compiler/cli/bootstrap
       link "$given" build/stage1 bootstrap
     else

@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project: this notice is for the file `stdout`, which has no room for one.
 
 load("//compiler/test-harness:defs.bzl", "printing_test")
 

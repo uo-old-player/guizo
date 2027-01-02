@@ -1,0 +1,14 @@
+[package]
+name = "ring_rustc"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata.guizo]
+built-by = "rustc"
+send = ["Hash", "Mac", "MacSteps", "Rsa", "Ed", "Aead"]
+sync = ["Hash", "Mac", "MacSteps", "Rsa", "Ed", "Aead"]
+
+[dependencies]
+ring = "0.17"

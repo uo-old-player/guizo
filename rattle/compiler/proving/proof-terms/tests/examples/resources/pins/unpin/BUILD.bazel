@@ -1,9 +1,19 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project: correction pinned-copy-fields of guizo/registry/corrections.toml.
 
 load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
     name = "unpin",
     deps = ["//library/std"],
+)
+
+# Names the proof of this crate, for guizo/ci/compiler-correction.sh.
+theorem_test(
+    name = "unpin_test",
+    size = "small",
+    tags = ["manual"],
+    crate = ":unpin",
 )

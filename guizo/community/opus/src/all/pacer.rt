@@ -1,0 +1,124 @@
+use std::time::Instant;
+
+const SAMPLES_PER_MILLISECOND: u64 = 48;
+
+#[derive(Drop, Clone, Copy, Debug)]
+pub struct OpusPacer {
+    clock: Instant,
+    origin_ms: u64,
+    started: bool,
+    sent_samples: u64,
+}
+
+impl OpusPacer {
+    pub fn new() -> OpusPacer {
+        OpusPacer { clock: Instant::now(), origin_ms: 0, started: false, sent_samples: 0 }
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.clock.elapsed().as_millis() as u64
+    }
+
+    pub fn start(&mut self) {
+        let now_ms = self.now_ms();
+        self.start_at(now_ms);
+    }
+
+    pub fn start_at(&mut self, now_ms: u64) {
+        self.origin_ms = now_ms;
+        self.started = true;
+        self.sent_samples = 0;
+    }
+
+    pub fn stop(&mut self) {
+        self.started = false;
+    }
+
+    pub fn is_started(&self) -> bool {
+        self.started
+    }
+
+    pub fn sent_samples(&self) -> u64 {
+        self.sent_samples
+    }
+
+    pub fn next_at(&self) -> u64 {
+        self.origin_ms + self.sent_samples / SAMPLES_PER_MILLISECOND
+    }
+
+    pub fn is_due(&self) -> bool {
+        self.is_due_at(self.now_ms())
+    }
+
+    pub fn is_due_at(&self, now_ms: u64) -> bool {
+        self.started && now_ms >= self.next_at()
+    }
+
+    pub fn advance(&mut self, samples: u32) {
+        self.sent_samples += samples as u64;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OpusPacer;
+    use std::thread;
+    use std::time::Duration;
+
+    #[test]
+    fn pacer_waits_for_start() {
+        let pacer = OpusPacer::new();
+        assert!(!pacer.is_started());
+        assert!(!pacer.is_due_at(1000));
+        assert!(!pacer.is_due());
+    }
+
+    #[test]
+    fn pacer_follows_the_clock() {
+        let mut pacer = OpusPacer::new();
+        pacer.start();
+        assert!(pacer.is_due());
+        pacer.advance(4800);
+        assert!(!pacer.is_due());
+        thread::sleep(Duration::from_millis(110));
+        assert!(pacer.is_due());
+    }
+
+    #[test]
+    fn pacer_spaces_20_ms_packets() {
+        let mut pacer = OpusPacer::new();
+        pacer.start_at(500);
+        assert!(pacer.is_due_at(500));
+        pacer.advance(960);
+        assert_eq!(pacer.next_at(), 520);
+        assert!(!pacer.is_due_at(519));
+        assert!(pacer.is_due_at(520));
+        pacer.advance(960);
+        assert_eq!(pacer.next_at(), 540);
+        assert_eq!(pacer.sent_samples(), 1920);
+    }
+
+    #[test]
+    fn pacer_does_not_drift_with_2_5_ms_packets() {
+        let mut pacer = OpusPacer::new();
+        pacer.start_at(0);
+        let mut index: u32 = 0;
+        while index < 400 {
+            pacer.advance(120);
+            index += 1;
+        }
+        assert_eq!(pacer.next_at(), 1000);
+    }
+
+    #[test]
+    fn pacer_restarts_from_zero() {
+        let mut pacer = OpusPacer::new();
+        pacer.start_at(0);
+        pacer.advance(2880);
+        pacer.stop();
+        assert!(!pacer.is_due_at(10000));
+        pacer.start_at(7000);
+        assert_eq!(pacer.next_at(), 7000);
+        assert_eq!(pacer.sent_samples(), 0);
+    }
+}

@@ -1,0 +1,130 @@
+-- What the calls so far say, after one more read or some writes.
+
+from Rattle.rattlesat.specs use HasRead, HasWritten, is_input
+from Rattle.std.specs.Lemmas.Io use
+    all_and_one_more, count_is, is_a_read, is_a_write, joined_append, read_adds_input, take-drop, write_adds_output
+from Rattle.std.specs.System.Io use
+    Exchange, Reads, StartsWith, Writes, WritesOn, bytes_in, bytes_out, count_of, is_transfer, joined, no_write_yet,
+    one_more_write, output_of
+from RattleGenerated.Prelude use Bool, List, [], drop, pos, refl, take, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from RattleLanguage.Options use all
+from std.List use append-nil, append_assoc, map, map-append
+from std.Path use ap, sym, ◌∙◌
+
+-- ---- Reading
+
+-- No read has failed since `before`, and these are the bytes.
+abbrev pub Reading : (file : ℕ) (before calls : List Exchange) (input : List ℕ) → Type 0
+Reading file before calls input =
+    (reads : List Exchange) × (before ++ reads ≡ calls) × (all (is_input file) reads ≡ true)
+      × (bytes_in file reads ≡ input)
+
+pub are_reads : (file : ℕ) (calls : List Exchange)
+    → all (is_input file) calls ≡ true
+    → all (is_transfer "read" file) calls ≡ true
+are_reads _ [] _ = refl
+are_reads file (call ∷ calls) are = grind_qf (are_reads file calls)
+
+mod _ {file size : ℕ} {before middle after : List Exchange} (it : Reads file size middle after) where
+  -- The same read, as if there had been only those before it.
+  abbrev alone : (reads : List Exchange) → Reads file size reads (reads ++ [ it.call ])
+  alone reads = record {
+    call = it.call;
+    is_next = refl;
+    name = it.name;
+    arguments = it.arguments;
+    not_empty = it.not_empty;
+    at_most = it.at_most;
+    has_bytes = it.has_bytes;
+  }
+
+  in_order : (reads : List Exchange) → before ++ reads ≡ middle → before ++ (reads ++ [ it.call ]) ≡ after
+  in_order reads is = sym (append_assoc before reads [ it.call ]) ∙ ap (◌++ [ it.call ]) is ∙ it.is_next
+
+  pub still_reads : {input : List ℕ}
+      → Reading file before middle input
+      → (reads : List Exchange) × (before ++ reads ≡ after) × (all (is_transfer "read" file) reads ≡ true)
+  still_reads (reads, is, are, _) =
+      (reads ++ [ it.call ], in_order reads is,
+        all_and_one_more (is_transfer "read" file) reads it.call (is_a_read it) ∙ are_reads file reads are)
+
+  pub read_more : {input buffer : List ℕ} (count : ℕ)
+      → Reading file before middle input
+      → StartsWith buffer it.call
+      → it.call.result ≡ pos count
+      → Reading file before after (input ++ take count buffer)
+  read_more {input} {buffer} count (reads, is, are, gave) starts answered =
+      let passes : is_input file it.call ≡ true = rw (is_a_read it, answered) refl in
+      (reads ++ [ it.call ], in_order reads is,
+        all_and_one_more (is_input file) reads it.call passes ∙ are,
+        read_adds_input (alone reads)
+          ∙ ap (◌++ _) gave
+          ∙ ap (input ++◌) (sym starts ∙ ap (λ n. take n buffer) (count_is it.call count answered)))
+
+  pub read_whole : {input buffer : List ℕ}
+      → Reading file before middle input
+      → StartsWith buffer it.call
+      → it.call.result ≡ pos 0
+      → (reads : List Exchange) × (before ++ reads ≡ after) × HasRead file reads × (bytes_in file reads ≡ input)
+  unfolding read_more
+  read_whole {input} so_far starts answered =
+      let (reads, is, are, gave) = read_more 0 so_far starts answered in
+      (so_far.0 ++ [ it.call ], is, (are, so_far.0, it.call, refl, answered), gave ∙ append-nil input)
+
+-- ---- Writing
+
+write_more : {file : ℕ} {text left : List ℕ} {middle after : List Exchange} (writes : List Exchange)
+    → HasWritten file text left writes
+    → (it : Writes file left middle after)
+    → HasWritten file text (drop (count_of it.call) left) (writes ++ [ it.call ])
+write_more {file} {left = left} writes (only, all_there) it =
+    let alone : Writes file left writes (writes ++ [ it.call ]) = record {
+      call = it.call;
+      is_next = refl;
+      name = it.name;
+      arguments = it.arguments;
+      not_empty = it.not_empty;
+      sent = it.sent;
+      at_most = it.at_most;
+    } in
+    (all_and_one_more (is_transfer "write" file) writes it.call (is_a_write it) ∙ only,
+      ap (◌++ drop (count_of it.call) left) (write_adds_output alone)
+        ∙ append_assoc (bytes_out file writes) _ _
+        ∙ ap (bytes_out file writes ++◌) (take-drop (count_of it.call) left)
+        ∙ all_there)
+
+pub writes_since : {file : ℕ} {text : List ℕ} {before after : List Exchange} {left : List ℕ}
+    → WritesOn file text before after left
+    → (writes : List Exchange) × (before ++ writes ≡ after) × HasWritten file text left writes
+writes_since {before = before} no_write_yet = ([], append-nil before, (refl, refl))
+writes_since {before = before} (one_more_write _ _ _ earlier it) =
+    let (writes, in_order, so_far) = writes_since earlier in
+    (writes ++ [ it.call ],
+      sym (append_assoc before writes _) ∙ ap (◌++ [ it.call ]) in_order ∙ it.is_next,
+      write_more writes so_far it)
+
+pub in_parts : (part : Exchange → List ℕ) (first second : List Exchange)
+    → joined (map part (first ++ second)) ≡ joined (map part first) ++ joined (map part second)
+in_parts part first second = ap joined (map-append part first second) ∙ joined_append (map part first) (map part second)
+
+pub all_of_both : (test : Exchange → Bool) (first second : List Exchange)
+    → all test first ≡ true
+    → all test second ≡ true
+    → all test (first ++ second) ≡ true
+all_of_both _ [] _ _ are = are
+all_of_both test (call ∷ first) second is are = grind_qf (is, are, all_of_both test first second)
+
+-- One text after another.
+pub writes_on : {file : ℕ} {said text : List ℕ} {before middle after : List Exchange} {left : List ℕ}
+    → (writes : List Exchange) × (before ++ writes ≡ middle) × HasWritten file said [] writes
+    → WritesOn file text middle after left
+    → (writes : List Exchange) × (before ++ writes ≡ after) × HasWritten file (said ++ text) left writes
+writes_on {file} {text = text} {before = before} {left = left} (writes, is_next, (only, said_all)) wrote =
+    let (more, in_order, (only_more, wrote_more)) = writes_since wrote in
+    (writes ++ more,
+      sym (append_assoc before writes more) ∙ ap (◌++ more) is_next ∙ in_order,
+      (all_of_both (is_transfer "write" file) writes more only only_more,
+        ap (◌++ left) (in_parts (output_of file) writes more)
+          ∙ append_assoc (bytes_out file writes) (bytes_out file more) left
+          ∙ ap (bytes_out file writes ++◌) wrote_more
+          ∙ ap (◌++ text) (sym (append-nil (bytes_out file writes)) ∙ said_all)))

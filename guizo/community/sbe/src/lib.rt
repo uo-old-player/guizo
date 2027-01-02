@@ -1,0 +1,507 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle-sbe`: FIX Simple Binary Encoding (SBE 1.0/2.0) zero-copy little-endian message header,
+//! schema-evolution-aware root blocks, repeating groups (`GroupSizeEncoding`), variable-length data,
+//! `SbeDecimal64`, and 6-byte Simple Open Framing Header (`SOFH`, `0xEB50`) streaming framer.
+
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use std::string::String;
+use std::vec::Vec;
+
+pub const SOFH_HEADER_LEN: usize = 6;
+pub const SBE_MESSAGE_HEADER_LEN: usize = 8;
+pub const SBE_GROUP_HEADER_LEN: usize = 4;
+/// FIX SOFH encoding type for SBE 1.0 Little-Endian (`0xEB50`).
+pub const SOFH_ENCODING_SBE_1_0_LE: u16 = 0xEB50;
+pub const DEFAULT_MAX_SOFH_FRAME_BYTES: usize = 4 * 1024 * 1024;
+pub const SBE_NULL_I64: i64 = i64::MIN;
+pub const SBE_NULL_U64: u64 = u64::MAX;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SbeError {
+    UnexpectedEof,
+    FrameTooSmall,
+    FrameTooLarge,
+    UnsupportedSofhEncoding(u16),
+    FieldOutOfBlockBounds,
+    InvalidUtf8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SbeDecimal64 {
+    pub mantissa: i64,
+    pub exponent: i8,
+}
+
+impl SbeDecimal64 {
+    pub const NULL: SbeDecimal64 = SbeDecimal64 {
+        mantissa: SBE_NULL_I64,
+        exponent: 0,
+    };
+
+    pub const fn new(mantissa: i64, exponent: i8) -> SbeDecimal64 {
+        SbeDecimal64 { mantissa, exponent }
+    }
+
+    pub const fn is_null(self) -> bool {
+        self.mantissa == SBE_NULL_I64
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 1. 6-Byte Simple Open Framing Header (`SOFH`) & Streaming Framer
+// ---------------------------------------------------------------------------
+
+pub fn wrap_sofh_sbe_le(sbe_payload: &[u8]) -> Result<Vec<u8>, SbeError> {
+    let total = SOFH_HEADER_LEN
+        .checked_add(sbe_payload.len())
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or(SbeError::FrameTooLarge)?;
+    let mut out = Vec::with_capacity(total as usize);
+    out.extend_from_slice(&total.to_be_bytes());
+    out.extend_from_slice(&SOFH_ENCODING_SBE_1_0_LE.to_be_bytes());
+    out.extend_from_slice(sbe_payload);
+    Ok(out)
+}
+
+pub struct SbeSofhFramer {
+    buf: Vec<u8>,
+    max_frame_bytes: usize,
+}
+
+impl Default for SbeSofhFramer {
+    fn default() -> SbeSofhFramer {
+        SbeSofhFramer::new(DEFAULT_MAX_SOFH_FRAME_BYTES)
+    }
+}
+
+impl SbeSofhFramer {
+    pub fn new(max_frame_bytes: usize) -> SbeSofhFramer {
+        SbeSofhFramer {
+            buf: Vec::new(),
+            max_frame_bytes,
+        }
+    }
+
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.buf.extend_from_slice(bytes);
+    }
+
+    pub fn next_message(&mut self) -> Result<Option<Vec<u8>>, SbeError> {
+        if self.buf.len() < SOFH_HEADER_LEN {
+            return Ok(None);
+        }
+        let msg_len =
+            u32::from_be_bytes([self.buf[0], self.buf[1], self.buf[2], self.buf[3]]) as usize;
+        let enc_type = u16::from_be_bytes([self.buf[4], self.buf[5]]);
+        if msg_len < SOFH_HEADER_LEN + SBE_MESSAGE_HEADER_LEN {
+            return Err(SbeError::FrameTooSmall);
+        }
+        if msg_len > self.max_frame_bytes {
+            return Err(SbeError::FrameTooLarge);
+        }
+        if enc_type != SOFH_ENCODING_SBE_1_0_LE {
+            return Err(SbeError::UnsupportedSofhEncoding(enc_type));
+        }
+        if self.buf.len() < msg_len {
+            return Ok(None);
+        }
+        let payload = self.buf[SOFH_HEADER_LEN..msg_len].to_vec();
+        self.buf.drain(..msg_len);
+        Ok(Some(payload))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2. 8-Byte SBE MessageHeader & SbeEncoder
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SbeMessageHeader {
+    pub block_length: u16,
+    pub template_id: u16,
+    pub schema_id: u16,
+    pub version: u16,
+}
+
+impl SbeMessageHeader {
+    pub fn encode(&self) -> [u8; 8] {
+        let mut out = [0u8; 8];
+        out[0..2].copy_from_slice(&self.block_length.to_le_bytes());
+        out[2..4].copy_from_slice(&self.template_id.to_le_bytes());
+        out[4..6].copy_from_slice(&self.schema_id.to_le_bytes());
+        out[6..8].copy_from_slice(&self.version.to_le_bytes());
+        out
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<SbeMessageHeader, SbeError> {
+        if bytes.len() < 8 {
+            return Err(SbeError::UnexpectedEof);
+        }
+        Ok(SbeMessageHeader {
+            block_length: u16::from_le_bytes([bytes[0], bytes[1]]),
+            template_id: u16::from_le_bytes([bytes[2], bytes[3]]),
+            schema_id: u16::from_le_bytes([bytes[4], bytes[5]]),
+            version: u16::from_le_bytes([bytes[6], bytes[7]]),
+        })
+    }
+}
+
+pub struct SbeBlockViewMut<'a> {
+    block: &'a mut [u8],
+}
+
+impl<'a> SbeBlockViewMut<'a> {
+    pub fn put_u8(&mut self, offset: usize, v: u8) -> Result<(), SbeError> {
+        let slot = self
+            .block
+            .get_mut(offset)
+            .ok_or(SbeError::FieldOutOfBlockBounds)?;
+        *slot = v;
+        Ok(())
+    }
+
+    pub fn put_i8(&mut self, offset: usize, v: i8) -> Result<(), SbeError> {
+        self.put_u8(offset, v as u8)
+    }
+
+    pub fn put_u16(&mut self, offset: usize, v: u16) -> Result<(), SbeError> {
+        if offset + 2 > self.block.len() {
+            return Err(SbeError::FieldOutOfBlockBounds);
+        }
+        self.block[offset..offset + 2].copy_from_slice(&v.to_le_bytes());
+        Ok(())
+    }
+
+    pub fn put_u32(&mut self, offset: usize, v: u32) -> Result<(), SbeError> {
+        if offset + 4 > self.block.len() {
+            return Err(SbeError::FieldOutOfBlockBounds);
+        }
+        self.block[offset..offset + 4].copy_from_slice(&v.to_le_bytes());
+        Ok(())
+    }
+
+    pub fn put_u64(&mut self, offset: usize, v: u64) -> Result<(), SbeError> {
+        if offset + 8 > self.block.len() {
+            return Err(SbeError::FieldOutOfBlockBounds);
+        }
+        self.block[offset..offset + 8].copy_from_slice(&v.to_le_bytes());
+        Ok(())
+    }
+
+    pub fn put_i64(&mut self, offset: usize, v: i64) -> Result<(), SbeError> {
+        if offset + 8 > self.block.len() {
+            return Err(SbeError::FieldOutOfBlockBounds);
+        }
+        self.block[offset..offset + 8].copy_from_slice(&v.to_le_bytes());
+        Ok(())
+    }
+
+    pub fn put_decimal64(&mut self, offset: usize, d: SbeDecimal64) -> Result<(), SbeError> {
+        self.put_i64(offset, d.mantissa)?;
+        self.put_i8(offset + 8, d.exponent)
+    }
+
+    pub fn put_fixed_ascii(&mut self, offset: usize, width: usize, text: &str) -> Result<(), SbeError> {
+        if offset + width > self.block.len() {
+            return Err(SbeError::FieldOutOfBlockBounds);
+        }
+        let dst = &mut self.block[offset..offset + width];
+        dst.fill(0);
+        let raw = text.as_bytes();
+        let copy_len = raw.len().min(width);
+        dst[..copy_len].copy_from_slice(&raw[..copy_len]);
+        Ok(())
+    }
+}
+
+pub struct SbeEncoder {
+    buf: Vec<u8>,
+    root_len: usize,
+}
+
+impl SbeEncoder {
+    pub fn new(header: SbeMessageHeader) -> SbeEncoder {
+        let root_len = header.block_length as usize;
+        let mut buf = Vec::with_capacity(8 + root_len + 64);
+        buf.extend_from_slice(&header.encode());
+        buf.resize(8 + root_len, 0u8);
+        SbeEncoder { buf, root_len }
+    }
+
+    pub fn root_block(&mut self) -> SbeBlockViewMut<'_> {
+        SbeBlockViewMut {
+            block: &mut self.buf[8..8 + self.root_len],
+        }
+    }
+
+    pub fn write_group<F>(
+        &mut self,
+        entry_block_length: u16,
+        num_in_group: u16,
+        mut fill_entry: F,
+    ) -> Result<(), SbeError>
+    where
+        F: FnMut(u16, &mut SbeBlockViewMut<'_>) -> Result<(), SbeError>,
+    {
+        self.buf
+            .extend_from_slice(&entry_block_length.to_le_bytes());
+        self.buf.extend_from_slice(&num_in_group.to_le_bytes());
+        let step = entry_block_length as usize;
+        for idx in 0..num_in_group {
+            let start = self.buf.len();
+            self.buf.resize(start + step, 0u8);
+            let mut view = SbeBlockViewMut {
+                block: &mut self.buf[start..start + step],
+            };
+            fill_entry(idx, &mut view)?;
+        }
+        Ok(())
+    }
+
+    pub fn write_var_data16(&mut self, bytes: &[u8]) -> Result<(), SbeError> {
+        let len = u16::try_from(bytes.len()).map_err(|_| SbeError::FrameTooLarge)?;
+        self.buf.extend_from_slice(&len.to_le_bytes());
+        self.buf.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.buf
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Schema-Evolution-Aware Zero-Copy `SbeDecoder` & `SbeBlockView`
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+pub struct SbeBlockView<'a> {
+    block: &'a [u8],
+    acting_version: u16,
+}
+
+impl<'a> SbeBlockView<'a> {
+    pub fn acting_block_length(&self) -> usize {
+        self.block.len()
+    }
+
+    pub fn acting_version(&self) -> u16 {
+        self.acting_version
+    }
+
+    pub fn get_u8(&self, offset: usize, since_version: u16) -> Option<u8> {
+        if self.acting_version < since_version || offset + 1 > self.block.len() {
+            return None;
+        }
+        Some(self.block[offset])
+    }
+
+    pub fn get_i8(&self, offset: usize, since_version: u16) -> Option<i8> {
+        self.get_u8(offset, since_version).map(|v| v as i8)
+    }
+
+    pub fn get_u16(&self, offset: usize, since_version: u16) -> Option<u16> {
+        if self.acting_version < since_version || offset + 2 > self.block.len() {
+            return None;
+        }
+        Some(u16::from_le_bytes([
+            self.block[offset],
+            self.block[offset + 1],
+        ]))
+    }
+
+    pub fn get_u32(&self, offset: usize, since_version: u16) -> Option<u32> {
+        if self.acting_version < since_version || offset + 4 > self.block.len() {
+            return None;
+        }
+        Some(u32::from_le_bytes([
+            self.block[offset],
+            self.block[offset + 1],
+            self.block[offset + 2],
+            self.block[offset + 3],
+        ]))
+    }
+
+    pub fn get_u64(&self, offset: usize, since_version: u16) -> Option<u64> {
+        if self.acting_version < since_version || offset + 8 > self.block.len() {
+            return None;
+        }
+        let mut b = [0u8; 8];
+        b.copy_from_slice(&self.block[offset..offset + 8]);
+        Some(u64::from_le_bytes(b))
+    }
+
+    pub fn get_i64(&self, offset: usize, since_version: u16) -> Option<i64> {
+        if self.acting_version < since_version || offset + 8 > self.block.len() {
+            return None;
+        }
+        let mut b = [0u8; 8];
+        b.copy_from_slice(&self.block[offset..offset + 8]);
+        Some(i64::from_le_bytes(b))
+    }
+
+    pub fn get_decimal64(&self, offset: usize, since_version: u16) -> Option<SbeDecimal64> {
+        let mantissa = self.get_i64(offset, since_version)?;
+        let exponent = self.get_i8(offset + 8, since_version)?;
+        Some(SbeDecimal64 { mantissa, exponent })
+    }
+
+    pub fn get_fixed_ascii(
+        &self,
+        offset: usize,
+        width: usize,
+        since_version: u16,
+    ) -> Result<Option<String>, SbeError> {
+        if self.acting_version < since_version || offset + width > self.block.len() {
+            return Ok(None);
+        }
+        let slice = &self.block[offset..offset + width];
+        let end = slice.iter().position(|&b| b == 0).unwrap_or(width);
+        let s = core::str::from_utf8(&slice[..end])
+            .map(String::from)
+            .map_err(|_| SbeError::InvalidUtf8)?;
+        Ok(Some(s))
+    }
+}
+
+pub struct SbeDecoder<'a> {
+    buf: &'a [u8],
+    header: SbeMessageHeader,
+    cursor: usize,
+}
+
+impl<'a> SbeDecoder<'a> {
+    pub fn open(buf: &'a [u8]) -> Result<SbeDecoder<'a>, SbeError> {
+        let header = SbeMessageHeader::decode(buf)?;
+        let root_end = 8usize + (header.block_length as usize);
+        if root_end > buf.len() {
+            return Err(SbeError::UnexpectedEof);
+        }
+        Ok(SbeDecoder {
+            buf,
+            header,
+            cursor: root_end,
+        })
+    }
+
+    pub fn header(&self) -> SbeMessageHeader {
+        self.header
+    }
+
+    pub fn root_block(&self) -> SbeBlockView<'a> {
+        SbeBlockView {
+            block: &self.buf[8..8 + (self.header.block_length as usize)],
+            acting_version: self.header.version,
+        }
+    }
+
+    pub fn read_group(&mut self) -> Result<Vec<SbeBlockView<'a>>, SbeError> {
+        if self.cursor + 4 > self.buf.len() {
+            return Err(SbeError::UnexpectedEof);
+        }
+        let entry_len =
+            u16::from_le_bytes([self.buf[self.cursor], self.buf[self.cursor + 1]]) as usize;
+        let count =
+            u16::from_le_bytes([self.buf[self.cursor + 2], self.buf[self.cursor + 3]]) as usize;
+        self.cursor += 4;
+
+        let total = entry_len
+            .checked_mul(count)
+            .ok_or(SbeError::FrameTooLarge)?;
+        if self.cursor + total > self.buf.len() {
+            return Err(SbeError::UnexpectedEof);
+        }
+        let mut entries = Vec::with_capacity(count);
+        for _ in 0..count {
+            let slice = &self.buf[self.cursor..self.cursor + entry_len];
+            self.cursor += entry_len;
+            entries.push(SbeBlockView {
+                block: slice,
+                acting_version: self.header.version,
+            });
+        }
+        Ok(entries)
+    }
+
+    pub fn read_var_data16(&mut self) -> Result<&'a [u8], SbeError> {
+        if self.cursor + 2 > self.buf.len() {
+            return Err(SbeError::UnexpectedEof);
+        }
+        let len =
+            u16::from_le_bytes([self.buf[self.cursor], self.buf[self.cursor + 1]]) as usize;
+        self.cursor += 2;
+        if self.cursor + len > self.buf.len() {
+            return Err(SbeError::UnexpectedEof);
+        }
+        let s = &self.buf[self.cursor..self.cursor + len];
+        self.cursor += len;
+        Ok(s)
+    }
+
+    pub fn read_var_utf8_16(&mut self) -> Result<String, SbeError> {
+        let raw = self.read_var_data16()?;
+        core::str::from_utf8(raw)
+            .map(String::from)
+            .map_err(|_| SbeError::InvalidUtf8)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fix_sbe_sofh_orderbook_depth_repeating_groups_and_schema_evolution() {
+        // Template 101 v1 (root block = 24 bytes: market_id u16, ts_ms u64, symbol [u8; 14])
+        let hdr_v1 = SbeMessageHeader {
+            block_length: 24,
+            template_id: 101,
+            schema_id: 1,
+            version: 1,
+        };
+        let mut enc = SbeEncoder::new(hdr_v1);
+        {
+            let mut root = enc.root_block();
+            root.put_u16(0, 7).unwrap();
+            root.put_u64(2, 1_770_000_001_000).unwrap();
+            root.put_fixed_ascii(10, 14, "MODEL_A_USDT").unwrap();
+        }
+        // Repeating asks group (16 bytes per level: price i64, qty i64)
+        let asks = [(8_200i64, 5_000i64), (8_300, 12_000)];
+        enc.write_group(16, asks.len() as u16, |idx, row| {
+            let (p, q) = asks[idx as usize];
+            row.put_i64(0, p)?;
+            row.put_i64(8, q)
+        })
+        .unwrap();
+        enc.write_var_data16(b"venue=spot-primary").unwrap();
+
+        let framed = wrap_sofh_sbe_le(&enc.into_bytes()).unwrap();
+        let mut framer = SbeSofhFramer::default();
+        for ch in framed.chunks(5) {
+            framer.feed(ch);
+        }
+        let sbe_msg = framer.next_message().unwrap().unwrap();
+
+        let mut dec = SbeDecoder::open(&sbe_msg).unwrap();
+        assert_eq!(dec.header().template_id, 101);
+        let root = dec.root_block();
+        assert_eq!(root.get_u16(0, 1), Some(7));
+        assert_eq!(root.get_u64(2, 1), Some(1_770_000_001_000));
+        assert_eq!(
+            root.get_fixed_ascii(10, 14, 1).unwrap().as_deref(),
+            Some("MODEL_A_USDT")
+        );
+        // v2 extension field at offset 24 (`since_version = 2`) cleanly returns None on v1 message!
+        assert_eq!(root.get_u64(24, 2), None);
+
+        let ask_rows = dec.read_group().unwrap();
+        assert_eq!(ask_rows.len(), 2);
+        assert_eq!(ask_rows[0].get_i64(0, 1), Some(8_200));
+        assert_eq!(ask_rows[1].get_i64(8, 1), Some(12_000));
+        assert_eq!(dec.read_var_utf8_16().unwrap(), "venue=spot-primary");
+    }
+}

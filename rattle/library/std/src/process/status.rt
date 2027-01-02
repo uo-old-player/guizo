@@ -1,5 +1,6 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: it starts programs (guizo/registry/policy.toml).
 
 //! How a child ended, as Linux's `wait` reports it.
 

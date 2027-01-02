@@ -1,0 +1,29 @@
+[
+  {
+    "id": "near_wrap",
+    "description": "Seed 4, 12, 20, 28 with SELF and HERE. NEAR slots 0 through 3 then 0 give 5, 14, 23, 32, 6.",
+    "source_b64": "MDEyMzQ1Njc4OUFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXpfLQ==",
+    "patch_b64": "1sPEAAABQAAXJAAACQkUFBQkNERUZDQEDBQwAQIDBAE=",
+    "expected": {
+      "ok": "NDU2N0NERUZLTE1OU1RVVjU2NzhFRkdITk9QUVdYWVo2Nzg5"
+    }
+  },
+  {
+    "id": "same_banks",
+    "description": "SAME index 0x81 in all banks. NEAR slot 1 uses the last SAME result. Address 897 replaces 129 modulo 768.",
+    "source_b64": "Li4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uQTAwMS4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLkIwMDIuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi5DMDAzIS4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uRDAwNA==",
+    "patch_b64": "1sPEAAABhwUAHywAAAsPFBQUdISURBR0hJSBAYMBhQGBgYEBhwGBgYE=",
+    "expected": {
+      "ok": "QTAwMUIwMDJDMDAzQTAwMUIwMDJDMDAzMDAzIUQwMDREMDA0QjAwMkMwMDM="
+    }
+  },
+  {
+    "id": "window_reset",
+    "description": "Three windows test empty NEAR and SAME, next slot reset and HERE relative to this window only.",
+    "source_b64": "MDEyMzQ1Njc4OUFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXpfLQ==",
+    "patch_b64": "1sPEAAABQAAPFAAABQUUFBQUFAQIDBAUAUAADxQAAAUFNHQUFBQAFAgMEAFAAAsMAAADAxQ0JAcACA==",
+    "expected": {
+      "ok": "NDU2Nzg5QUJDREVGR0hJSktMTU4wMTIzMDEyMzg5QUJDREVGR0hJSjc4OUE3ODlBNzg5QQ=="
+    }
+  }
+]

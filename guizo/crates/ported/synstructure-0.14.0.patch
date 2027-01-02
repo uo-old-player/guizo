@@ -1,0 +1,30 @@
+synstructure 0.14.0, MIT, https://github.com/mystor/synstructure
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -2451,12 +2451,12 @@
+     res
+ }
+ 
+-/// `trim_left_matches` has been deprecated in favor of `trim_start_matches`.
++/// `trim_start_matches` has been deprecated in favor of `trim_start_matches`.
+ /// This helper silences the warning, as we need to continue using
+-/// `trim_left_matches` for rust 1.15 support.
++/// `trim_start_matches` for rust 1.15 support.
+ #[allow(deprecated)]
+ fn trim_start_matches(s: &str, c: char) -> &str {
+-    s.trim_left_matches(c)
++    s.trim_start_matches(c)
+ }
+ 
+ /// Helper trait describing values which may be returned by macro implementation
+@@ -2490,7 +2490,7 @@
+ 
+ #[cfg(all(
+     not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "wasi"))),
+-    feature = "proc-macro"
++    feature = "a-stream-of-its-own"
+ ))]
+ impl MacroResult for proc_macro::TokenStream {
+     fn into_result(self) -> Result<TokenStream> {

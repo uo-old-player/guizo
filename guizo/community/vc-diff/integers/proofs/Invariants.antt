@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+use Rattle.integers.crate.given {𝓁} as given
+from Rattle.integers.specs use read, scan
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub decode_varint : given.decode_varint-given
+decode_varint = record {
+  loop-byte = λ now.
+      (now.offset ≤ now.next)
+      × (now.next + length now.byte-iterator ≡ length now.buf.now)
+      × (scan now.value now.next now.byte-iterator ≡ read now.buf.now now.offset);
+}

@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+use Rattle.bulk.crate.given {𝓁} as given
+from Rattle.format.specs.Instructions use copy_back
+from native.List use drop, take
+from std.Path use ◌≡◌
+
+abbrev pub expand : given.expand-given
+expand = record {
+  loop-width = λ now.
+      (now.next ≤ now.stop) × (1 ≤ now.step) × (now.step ≤ now.next)
+      × (drop now.stop now.out.old ≡ drop now.stop now.args.out.old)
+      × (copy_back (now.stop - now.next) now.step (take now.next now.out.old)
+         ≡ copy_back now.count now.distance (take now.end now.args.out.old));
+  loop-width-measure = λ now. now.stop - now.next;
+}
+
+abbrev pub extend : given.extend-given
+extend = record {
+  loop-step = λ now.
+      (now.next ≤ now.stop) × (1 ≤ now.step) × (now.step ≤ now.next)
+      × (drop now.stop now.out.old ≡ drop now.stop now.args.out.old)
+      × (copy_back (now.stop - now.next) now.step (take now.next now.out.old)
+         ≡ copy_back now.count now.distance (take now.end now.args.out.old));
+  loop-step-measure = λ now. now.stop - now.next;
+}

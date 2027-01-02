@@ -15,6 +15,17 @@ paper: blue
 <aside class="receipt"><strong>Measured</strong> when the module was built from <a href="{{forge}}/commit/{{guizo_commit}}">{{guizo_commit_short}}</a>. Its SHA-256, unpacked, is <code class="digest">{{module_sha256}}</code>.</aside>
 {{claims_all}}
 </section>
+<section class="sizes" id="trusted-base">
+<h2>How much has to be right</h2>
+<p>A verdict holds if these parts do what they should. The lines of code are counted in the tree of this build, without comments and empty lines. A mistake in a part that is not trusted makes a proof fail, and lets no false one pass.</p>
+<table>
+<thead><tr><th scope="col">Part</th><th scope="col">Trusted</th><th scope="col">Files</th><th scope="col">Lines</th></tr></thead>
+<tbody>
+{{base_rows}}
+</tbody>
+</table>
+<p><a href="{{forge}}/blob/main/guizo/docs/TRUSTED_COMPUTING_BASE.md#how-large-it-is">What the count leaves out, and why lines are no measure of risk</a></p>
+</section>
 <section class="limits">
 <h2>What has no answer yet</h2>
 <ul>

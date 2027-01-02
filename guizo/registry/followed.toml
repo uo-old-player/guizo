@@ -27,7 +27,9 @@
 schema = 1
 taken_in = [
   "guizo/registry/corrections.toml",
+  "guizo/registry/corrections/*.toml",
   "guizo/registry/policy.toml",
+  "guizo/registry/policy/*.toml",
   "guizo/registry/ports.toml",
 ]
 quiet = ["*.md", ".github/", "docs/", "rattle/docs/", "antt/docs/", "FORK-CHANGES.yaml", "CICD.yaml", "CONTRIBUTING.yaml", "FUNCTIONALITY-CHECKLIST.yaml"]
@@ -51,11 +53,18 @@ why = "A community fork of the same base that mends it every day. corrections.to
 repo = "rattle-foundation/rattle"
 why = "Another community project on the same base, outside the forge's network of forks. corrections.toml names the corrections that came from it."
 
+[[followed]]
+repo = "rattlelang/rattle"
+why = "A fork of the same base by Rishi Jindal, with small proved programs and tests that find what is wrong in the compiler. corrections.toml and policy.toml name what came from it."
+
 [[owner]]
 login = "openrattleorg"
 
 [[owner]]
 login = "rattle-foundation"
+
+[[owner]]
+login = "rattlelang"
 
 [[left]]
 repo = "rattle-foundation/rattle"
@@ -608,3 +617,835 @@ patch_id = "91de359cb3feeff10c5b13296f494be231c8ced7"
 verdict = "later"
 why = "A second program whose download can be checked, sha256sum, with its proof. Record 0012 took the check without it. Kept until the check has run on a real proof here."
 read_on = "2026-12-26"
+
+[[left]]
+repo = "kawasaki345/rattle-community"
+commit = "3a1b4be6f47a352021ca55a72ad6adb78d9fbc3b"
+patch_id = "2237427236b04a0b1215dafbab866aaec2a27a46"
+verdict = "later"
+why = "Alternatives of a pattern that bind one name with `ref` and without. rustc refuses them (E0409). The files differ here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "ever-guild/rattle"
+commit = "25b0a69e587098a7d11ed47effe39255b122cdb3"
+patch_id = "50f617c153c8f26417a3375b48f1dbb110b0b123"
+verdict = "later"
+why = "One decision on the source of a module and its mounts. A large port over correction E291, which is here in part."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "ever-guild/rattle"
+commit = "5e3f4079cc3d1db57a8b55972cf7017bb2032831"
+patch_id = "68ee52f744a3d602d191f0a385d3ea376777cedd"
+verdict = "later"
+why = "One decision on the source of a module and its mounts. A large port over correction E291, which is here in part."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "ever-guild/rattle"
+commit = "308ba727d18a5e8f762d4532e18244f6e353da58"
+patch_id = "5b55e9308cee8512786afe17d494c5a2e55a4e6f"
+verdict = "later"
+why = "One decision on the source of a module and its mounts. A large port over correction E291, which is here in part."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "OnyxBoxApp/rattle"
+commit = "4a93d09cdc031a221fcb7dc1a9e9b0d0e052bd61"
+patch_id = "01588beebd893418e85c8076eaa38cc7bed4d26e"
+verdict = "later"
+why = "The translator of Mathlib trusted a wrong projection. It follows the first corrections of that check, and the files differ here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "OnyxBoxApp/rattle"
+commit = "081c2fb9f68c4e6bf01e38c64be9cdfeeb18035d"
+patch_id = "81c07aacb85748d6ef96509a5692aa742453c329"
+verdict = "later"
+why = "The translator of Mathlib trusted a wrong projection. It follows the first corrections of that check, and the files differ here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "OnyxBoxApp/rattle"
+commit = "d23666f0537efaa2a6c3a67dba9e9b2e0e48ac90"
+patch_id = "636b7dc6de54433532b94cf3c14b40dd9e5ad982"
+verdict = "later"
+why = "The translator of Mathlib trusted a wrong projection. It follows the first corrections of that check, and the files differ here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "cykaan/rattle-tr"
+commit = "c26560770ddf8e700ca0defd0eac1b069dd10a41"
+patch_id = "56e0d75b8f21b356b2295c877cd95b0a15456680"
+verdict = "later"
+why = "Valid programs that had no proof: bounds of associated types, an enum of one variant, hidden parts. A series that needs its own runs."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "cykaan/rattle-tr"
+commit = "ea23121cda487f021d62b70c91bfd35bca06bf91"
+patch_id = "d82056f8b2ada9614e3d30057b36fb9165931671"
+verdict = "later"
+why = "Valid programs that had no proof: bounds of associated types, an enum of one variant, hidden parts. A series that needs its own runs."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "cykaan/rattle-tr"
+commit = "f1aaf57b2f353af06f636829c2882206d0c614c5"
+patch_id = "7570a601be36c48d64befa41abd5cf4245eeddf5"
+verdict = "later"
+why = "Valid programs that had no proof: bounds of associated types, an enum of one variant, hidden parts. A series that needs its own runs."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "cykaan/rattle-tr"
+commit = "3ac7f07ae361ff7cdf29f438682fb6cccc95ed8e"
+patch_id = "0ee8cfec01c4cc5eaf207fa8fad4e25eeb3d796e"
+verdict = "later"
+why = "Valid programs that had no proof: bounds of associated types, an enum of one variant, hidden parts. A series that needs its own runs."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "cykaan/rattle-tr"
+commit = "b299cb7b23fbd791dccd08fe22fe6cec78911380"
+patch_id = "871c9c4ef373be569dd9b25c3427a152d337d44e"
+verdict = "later"
+why = "Valid programs that had no proof: bounds of associated types, an enum of one variant, hidden parts. A series that needs its own runs."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "cykaan/rattle-tr"
+commit = "033323896f351bc7d8d9f4b7b8c4e68c9d812857"
+patch_id = "eff825267c40fd7f953a3ed3d89068c83ea5f263"
+verdict = "later"
+why = "Valid programs that had no proof: bounds of associated types, an enum of one variant, hidden parts. A series that needs its own runs."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "cykaan/rattle-tr"
+commit = "ce8e6bdaab9faf891a3b4f90201f8596f41234e9"
+patch_id = "760a5c4a664d4713d25d552ea80be99f3c620136"
+verdict = "later"
+why = "Valid programs that had no proof: bounds of associated types, an enum of one variant, hidden parts. A series that needs its own runs."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "cykaan/rattle-tr"
+commit = "0d85fdceb972cb2950b0018366e17ada2db74770"
+patch_id = "737ce546fb36f1ee5944933b1c6255f2aacd07b6"
+verdict = "later"
+why = "Valid programs that had no proof: bounds of associated types, an enum of one variant, hidden parts. A series that needs its own runs."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "cykaan/rattle-tr"
+commit = "ddf365bc397a50d19071cf651971fae28bcf9d45"
+patch_id = "5c303fcdc51d091040afa597136002799d57559e"
+verdict = "later"
+why = "Valid programs that had no proof: bounds of associated types, an enum of one variant, hidden parts. A series that needs its own runs."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "pmarreck/rattle"
+commit = "2a9d1dc400509805c97b696717bac9aa2b2409c9"
+patch_id = "4c63031963efde4ae36609669601566730fdf659"
+verdict = "later"
+why = "A file that says both `antt-checked` and `antt-source-only`. Small, and no fault that is known here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "kawasaki345/rattle-community"
+commit = "f250c237429046a07581e18423fd72f4820ea4c9"
+patch_id = "fc7762c5709f594b92ce3ca507ba5176af9b2798"
+verdict = "later"
+why = "`omega` proves a product with a divisor of zero. An addition, not a correction."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattlelang/rattle"
+commit = "43a4922537fc54c454bf715fee38a2d41ef0ddc7"
+patch_id = "0fd1fc3aa0720cfeb4893364bc72ac27fe94aeb7"
+verdict = "later"
+why = "The language server and the codes of a terminal in a message. They do not apply whole here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattlelang/rattle"
+commit = "bfd773d079e6e6c26133dd8cabbe679775cf60b2"
+patch_id = "5a6d7f05ecead4aa1c693cd7db5e9011239a47e2"
+verdict = "later"
+why = "The language server and the codes of a terminal in a message. They do not apply whole here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "Vizdumb2005/rattle"
+commit = "1e32f1e146f7cb8e03c901f8fac2920766eb583c"
+patch_id = "f01bfc43f126a86f217abed8c1ccf7b61e0f5613"
+verdict = "later"
+why = "The language server and the codes of a terminal in a message. They do not apply whole here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "Vizdumb2005/rattle"
+commit = "3712aa116a8bf9ef0b1cabdc3b0d2cf0ebd359cc"
+patch_id = "4677bee322fd9d2b1098f1b34961d38612425270"
+verdict = "later"
+why = "The language server and the codes of a terminal in a message. They do not apply whole here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "ever-guild/rattle"
+commit = "e88b87edae914bbe79298977e2a0e26652af5bdf"
+patch_id = "3fdb3ccd8f43ea7c98bddddad25481d47683a510"
+verdict = "later"
+why = "A rename that fails because of its target was read as no old parts. Almost out of reach here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "Vizdumb2005/rattle"
+commit = "6b25a9507db6bc41835143ba7c258fc2c33e6bfa"
+patch_id = "393e46de645fa11c5432fba3c580ca23e904fafb"
+verdict = "later"
+why = "The examples of the x86 model let the guest command the host. Outside the checker and the compiler."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "Vizdumb2005/rattle"
+commit = "acfe871405f473a359957812c81856e098fac6e5"
+patch_id = "3d93f4e51e58afa717f4c56878db7b994ee714f8"
+verdict = "later"
+why = "The examples of the x86 model let the guest command the host. Outside the checker and the compiler."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "Vizdumb2005/rattle"
+commit = "6766651c31f687544ae52b0b75b5d31bf20502bd"
+patch_id = "11d87af924d41fccbade09a2ce3be970016b0056"
+verdict = "later"
+why = "serde_json 1.0.157. The three advisories have their reasons in advisories.toml, and would leave with it."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "pmarreck/rattle"
+commit = "49d7f0670b5005592d396835e4997d0ad734ebf0"
+patch_id = "07de10f4501780e5bed87688ba2b4ef71f979098"
+verdict = "later"
+why = "Limits on the cost of the core checker. Only the titles were read."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "pmarreck/rattle"
+commit = "7876ba3383989f255ecea795ae3d44293d5d288e"
+patch_id = "1d15db6f6a22fdfa774708050a2fecf741930ec6"
+verdict = "later"
+why = "Limits on the cost of the core checker. Only the titles were read."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "kixel-ai/rattle"
+commit = "3deafc52e4843a752dc0d99d949ea971aaeb26d9"
+patch_id = "fde788f3102a3e924ed5686190ad63ff2a962815"
+verdict = "later"
+why = "Allocation that can fail, bit intrinsics and SHA-256. Large. The last one waits for the decision on cryptography."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "kixel-ai/rattle"
+commit = "02de178b9799f273b1f11f84d6f565fd8d326263"
+patch_id = "91e84baf641f27c260263508361658411c79058d"
+verdict = "later"
+why = "Allocation that can fail, bit intrinsics and SHA-256. Large. The last one waits for the decision on cryptography."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "kixel-ai/rattle"
+commit = "b3c879a963e09a8a6718182f372213ae892388f4"
+patch_id = "fe71f5ed00aa9e0dd7383e2457f892a6f5278b7b"
+verdict = "later"
+why = "Allocation that can fail, bit intrinsics and SHA-256. Large. The last one waits for the decision on cryptography."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "zimkk/rattle"
+commit = "e5014ff3d8089ad2ba2edd4de6d7d9b991cd76ee"
+patch_id = "8cf0f5b8249b9715c1d8eaddc5e1afa1f15c7466"
+verdict = "later"
+why = "Additions: must_use, a hint of a name, `static mut`, include_bytes!, processes."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "zimkk/rattle"
+commit = "00d369887499e93407c553dcafa02db8ff2a2400"
+patch_id = "bff5ea6081a4a4e58bb3cfd5cc33fe5acbe1c909"
+verdict = "later"
+why = "Additions: must_use, a hint of a name, `static mut`, include_bytes!, processes."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "zimkk/rattle"
+commit = "0f973a35b453bf4cee766cafc72c5e1ef52a6d97"
+patch_id = "8dd70daad29d961573bad5760a2c06b14ccca0c4"
+verdict = "later"
+why = "Additions: must_use, a hint of a name, `static mut`, include_bytes!, processes."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "zimkk/rattle"
+commit = "2014b657ecf3b21d4795fa35a378c9428a7c0845"
+patch_id = "efa091a2b404f38121062fabcbbb45297ad116a4"
+verdict = "later"
+why = "Additions: must_use, a hint of a name, `static mut`, include_bytes!, processes."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "zimkk/rattle"
+commit = "8e2e88a44c5d2481fbf47e623b1b4535fcfe9b13"
+patch_id = "86bcbf1df837a0be625509f0d1dc0e2b37bde817"
+verdict = "later"
+why = "Additions: must_use, a hint of a name, `static mut`, include_bytes!, processes."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "435e1a5115717bfc339110a59e1b8299a176260a"
+patch_id = "a20a93a9adcaa7a40f872f5af2a504a9e4c660c6"
+verdict = "later"
+why = "No confusion for indexed families, with the three corrections of it. An addition that must come whole."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "75bc6d370c0e3c4cd833aa0d787c270383e6c4ae"
+patch_id = "5cfdbd4c03fd41224d8e31fc2998b3e5e89b07f2"
+verdict = "later"
+why = "No confusion for indexed families, with the three corrections of it. An addition that must come whole."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "a607980de2873f243ea2f67beef34485ec01f6ef"
+patch_id = "9e04ff0234c6373cf04cbe03dfb607c288bf701f"
+verdict = "later"
+why = "No confusion for indexed families, with the three corrections of it. An addition that must come whole."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "747c98888e1a075770441ece8e9602dd960654e4"
+patch_id = "19739a5336794b657e4c65c56a6d1e937d3f28f7"
+verdict = "later"
+why = "No confusion for indexed families, with the three corrections of it. An addition that must come whole."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "09669ac56bdbcb76f0207a12bf6a9412ff8b01c6"
+patch_id = "d5f01cb10424a5b9e3c33c8b8b6593a8f8f52b3b"
+verdict = "later"
+why = "A byte order mark at the start of a source file. A series. Here such a file is refused."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "7afc3874059e7dca185872b6c8dbff37ef178bcd"
+patch_id = "97a33861c8cd03e6b172adac1c3b1ad37a89ffc0"
+verdict = "later"
+why = "A byte order mark at the start of a source file. A series. Here such a file is refused."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "9e56c03e7021a6ddd96c0d1ab77abf7d373fb1bf"
+patch_id = "d050498b4cfaa2b1d783b68168e9f422871e3a82"
+verdict = "later"
+why = "`type Bytes = [u8];`, as rustc takes it. An addition to the language."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "9a1bb63d4c5450b0deee1214a5dd2a42ed0f99d8"
+patch_id = "7adf05fcd703436c3cd80dee82a4dc4ef778e043"
+verdict = "later"
+why = "A thread that the system refuses becomes an error with a message. The files differ here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "d5e417e1164fe208a44eb9b5ca03067df7eb6be8"
+patch_id = "45d7e7b1641048d5ac277ebeb4c475987c67e4a4"
+verdict = "later"
+why = "An operator of 128 bits says its file and line when it fails. Take both or none."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "3b766cde374f306f4526017774c980e18612b108"
+patch_id = "ca4f7702a4d2ac11df139c5f70a34f11d3100105"
+verdict = "later"
+why = "An operator of 128 bits says its file and line when it fails. Take both or none."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "3d2cec673b60c088f9f56cfe34d52442f3cf6bd9"
+patch_id = "107cda9dd656aefb63514ee1e65254d189fdaa98"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "79eb99b7d900b00abd742eee68f048369a6e683f"
+patch_id = "0ccea1bb834b68d17c8d2479215d55c881ba56e7"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "ecd576025aa2848f1fc86ee6e399f39638c23332"
+patch_id = "5e1ede6de5ce67587c1386ee0385c3487bc9951e"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "6a6c9fe851c7bf6c94013e04fc0e7cea8969270d"
+patch_id = "2d294531e0588dff722e7a99b8bee90f6bd41723"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "04ad825709b71fdf714a2ad16eee20186816827b"
+patch_id = "7c7b667cfdf509d5f8bf7b516341c724e5ead6cd"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "51f999a175e8ffce29862a2e6a5032a8836c8982"
+patch_id = "5c35bcecba0c981a4895a7e427a5998366322672"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "03d68b379477fe3a26799635913ce92d6db5f826"
+patch_id = "4a7adcda6b023c5d3aba1b198f6e47547532b8cf"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "7f58f6196511ebfd9a7e217b35385d3e22948e00"
+patch_id = "1728d931a4f0528d029c664eae4e4b429e44f275"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "6be83a7641bdbec16ed1128020a47161c52f0b51"
+patch_id = "70bbfca52c27a379e5918340d0f743e2fca3d3c8"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "12cc6786b5a2919907dab5801be5ec950e47a1d4"
+patch_id = "3f7774ab03a93ccdbe5c99d51150403f03df28e8"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "def73730533dfd8e3c68f2107f483a181d4466fd"
+patch_id = "951153e7a58d27d58d9c20b3a2cff85b454fc896"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "8b6afa07cc1c8395567e8af9459de20d361ff940"
+patch_id = "5c7f3bb711331f81064ea8db1a2bae2fb40e350b"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "3f81c79267433479fa9ea375d80ebc2845af4d70"
+patch_id = "cd1b1d31caa17da0c182f09a43ec009e9636f740"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "c5e374a45c2ec09b752bd4f4885a7f1b5da3ff88"
+patch_id = "d06d032ef632fef0e30a26a08cb746ec9bcbd081"
+verdict = "later"
+why = "The right name for the first thread. The files differ here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "03d48d6e1bc780749875d30b6690c1614d87a9ba"
+patch_id = "31d6512b52e0f5bca582a26876014c1a1aa8f417"
+verdict = "later"
+why = "The right name for the first thread. The files differ here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "3f8539a7eb27880967fb392e89fa5919ab7816ba"
+patch_id = "1b823ddfcfaddcb8346fbc9b1d6a39e4b963bb98"
+verdict = "later"
+why = "The right name for the first thread. The files differ here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "a758924104b20caa11850a7644b7265d137a0b3d"
+patch_id = "3d414789e9dfdfc20d77fe9de55de39960dfb08f"
+verdict = "later"
+why = "A loop is total with its measure alone, and a hint says where its fact goes. Two of the three differ here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "c421729e4230fa339edfee79db5a8b1bb3c570fc"
+patch_id = "d65a3c523579df5b6a438ae0193d83c59e6767f6"
+verdict = "later"
+why = "A loop is total with its measure alone, and a hint says where its fact goes. Two of the three differ here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "b85b6c7786a0b2d2098c4ba3e644c40f4810a2db"
+patch_id = "5eafc7ff9b1972ec6907551e525fc251bc068e8a"
+verdict = "later"
+why = "A loop is total with its measure alone, and a hint says where its fact goes. Two of the three differ here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "c3323ea50b16337c76c2d1ff034d0d4a3c853d5b"
+patch_id = "b0ac7ac117365bdc7d43e3789b6ec193ed822ee2"
+verdict = "later"
+why = "Contracts of the library that were missing, and one function."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "bd3a344231b8cc7c29172e708e7b85e3bb02ba22"
+patch_id = "3f432bae160b17af97ed061fea04faee5f87f665"
+verdict = "later"
+why = "Contracts of the library that were missing, and one function."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "98f23518e2e771c07f2de61c40efc9a02dd70ea7"
+patch_id = "56e811313806621334437685dc1a65803876f8c1"
+verdict = "later"
+why = "Contracts of the library that were missing, and one function."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "f98099bd28e2980f95e746ac0089669bea23f29f"
+patch_id = "c1c46da2090364666a1663c1547e91bed162a6bd"
+verdict = "later"
+why = "Contracts of the library that were missing, and one function."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "37cb6f5cd9a1e459310167ac8df46df8b6562e1e"
+patch_id = "f3eeb9b55ce709eebfe999e9a7681500c17b8cc1"
+verdict = "later"
+why = "Contracts of the library that were missing, and one function."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "c74ff52d69980bcdce95158d7d2f6e5156215301"
+patch_id = "7a155bdf2b105c360a1277e2511b307e2dab2d8a"
+verdict = "later"
+why = "Contracts of the library that were missing, and one function."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "f915f6ad88b4086c2c9c10b6793bd2d137b8e554"
+patch_id = "590df42c1600778b0ff2da04dc83adca4e054edb"
+verdict = "later"
+why = "Stricter tests. Small."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "4419defe196124e429adabe2367c8ecc17a68266"
+patch_id = "2365e9bf23d0a9b6ebf5164dd62a1358e5ff05f8"
+verdict = "later"
+why = "Stricter tests. Small."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "d7af27268ba861acc4b142b24268ba5dea7aad14"
+patch_id = "992abac4d88a19508f560b418368f17d46078d05"
+verdict = "later"
+why = "Stricter tests. Small."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "4d01499759748b09dd2eeac56139d225f5b331be"
+patch_id = "99f498eaa98b0e813b491dee97b2d222c08363fc"
+verdict = "later"
+why = "Stricter tests. Small."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "6b7d177e83d8ba89b5c36e7983e9bc1d97a970fa"
+patch_id = "423a254fe8005881bbd4e5c4328d7e0ac14a142a"
+verdict = "later"
+why = "The name of the module `Con_` in Names.antt. Not checked here."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "5ff7945686ce06fa0c94df1e226ecef466ae1ccd"
+patch_id = "f6c3fc23099af21614f9d7e6453fec482f2a8a36"
+verdict = "later"
+why = "Tools: a space in a path, links of agda2antt, names in the check of Mathlib."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "dd3e09cb6de8c41fc900a7c82d129cd1f0acf3c9"
+patch_id = "11a9bf3b8957c3a55a9fe5d8e749c5ff5bfb11a4"
+verdict = "later"
+why = "Tools: a space in a path, links of agda2antt, names in the check of Mathlib."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "099ce748e81b17190712f5a35d2a7b6351438856"
+patch_id = "75c049b320b990116f4a00c323c0f17f40c76a38"
+verdict = "later"
+why = "Tools: a space in a path, links of agda2antt, names in the check of Mathlib."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "4f7eb1ba68460f59b3d89ca882ea7079db0adddd"
+patch_id = "8aecd018c71dad1699522a70db7c92f159639169"
+verdict = "later"
+why = "Tools: a space in a path, links of agda2antt, names in the check of Mathlib."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "cb5f3ab76a64bd09b60a093e203717de498e5374"
+patch_id = "2acb6e1a36d7195d854b2fd6a4ea0c6d31f71674"
+verdict = "later"
+why = "Types for a debugger. An addition that must come whole."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "88b14dd925e9172ca0418918dd0e78c0f4419334"
+patch_id = "d2afef9d9899dfdfc74c941c1b618ce9ad56a86e"
+verdict = "later"
+why = "Types for a debugger. An addition that must come whole."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "673ba738a91cb4ee0795370f787eb10ea9a59deb"
+patch_id = "852f4cdb4c8992aeee6d7b1f6719ccb61ce83abb"
+verdict = "later"
+why = "Types for a debugger. An addition that must come whole."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "40416ab20a6343531b8c81cf8bd5db1736082408"
+patch_id = "0df61961c4952cc947a50aa438857538acbf9637"
+verdict = "later"
+why = "An example of a Rattle function that Rust calls."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "Vizdumb2005/rattle"
+commit = "679e8d94b6f693d2bf95bf0aa2a269dcab24c34a"
+patch_id = "c6e6a49b2cea1d0709f7489f1e087dd465fd2a48"
+verdict = "later"
+why = "Messages of the compiler as data."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "cc28485c0e5ac24ac12053a420e8dc7e28b26c9b"
+patch_id = "a58f60a9f486c303237ee7ac4c1616359ac2b0d7"
+verdict = "declined"
+why = "It is here: the size of a declaration takes no plus sign."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "b1e3fe658834838316f72b785243e7e1cd707157"
+patch_id = "8c2ec4391d6093a74cd810ab2ab261e4b72023cd"
+verdict = "declined"
+why = "Fault E269 again. Correction E269 of this project refuses the same operator."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "c286a99f550b06cf63dfbf756ef7af5450cd6984"
+patch_id = "05e99a308b69269c3c12fbef2c6969b5a94660c7"
+verdict = "declined"
+why = "Fault E269 again. Correction E269 of this project refuses the same operator."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "3cc6281740bcadeb954aa9c8a05aa3bc97e9a874"
+patch_id = "4ece56b767f7266f19be7920a5a1694cbc431f96"
+verdict = "declined"
+why = "Fault E269 again. Correction E269 of this project refuses the same operator."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "246e46a5aa723efedfd4a3f1a0ac8ae69ebb4ebf"
+patch_id = "bf21bf8d58e172f943f9a4b23678524a6a3b0251"
+verdict = "later"
+why = "More contracts of the library: an array through a trait, and what the methods of Result drop."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "f03562c1ea9fdef09ac4af766ea03f0bf3e65de4"
+patch_id = "6e0855ddc4d52376ddb065242e74ffb92dbdb16c"
+verdict = "later"
+why = "More contracts of the library: an array through a trait, and what the methods of Result drop."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "f084d648edacf1b24a10a518216ec32974947054"
+patch_id = "4b14c68fc6c5231476d1ddcb87b6c49966671827"
+verdict = "later"
+why = "The heap lets large mappings merge under pressure. It changes proofs of the heap, so it needs its own runs."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "d0459b4adcfb5409a041dc3e16b965335ef1d37e"
+patch_id = "91ff213469e3520d28e61a9036f82470bb6654d9"
+verdict = "later"
+why = "A longer explanation of a pattern that might not match."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "b3dfeefb5f6afb9acbc68f3c172fe96ab9440da2"
+patch_id = "a0b4938df7417dbf6262a5d799fe8ec35eb2e7f9"
+verdict = "later"
+why = "`#![conditional]`, with which a Rattle file can use every condition. An addition to the language."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "78c5477522aaf0c00bca09db3868e225799474ab"
+patch_id = "f777158245967d1fa85913dd59dac2cc4e2bc9e7"
+verdict = "later"
+why = "`#![conditional]`, with which a Rattle file can use every condition. An addition to the language."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "0c4f630ab5920922482ed4de594744058ddba2b5"
+patch_id = "cfde35a1eb30511bb0f99baef6c57b807de516db"
+verdict = "later"
+why = "`rattle lint`. An addition."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "cykaan/rattle-tr"
+commit = "110759c57224eb50560bce0c786fb533146cd4e4"
+patch_id = "76b0b1b9be24d4c2258e96136fd5a0b67e564c1f"
+verdict = "later"
+why = "Smaller texts for the checker: what repeats is written once. It is for speed."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "cykaan/rattle-tr"
+commit = "e94a1541ee08444a4f4a30f73cb9b7783b559ed2"
+patch_id = "9ea16f79c0e0dfd79b75f241f3b82d0962e5dfaa"
+verdict = "later"
+why = "Smaller texts for the checker: what repeats is written once. It is for speed."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "cykaan/rattle-tr"
+commit = "3d4233109a8b2812901bc2d7fd288063a185cda9"
+patch_id = "8367840495cba12162e546dfe22ca23975b9ada0"
+verdict = "later"
+why = "Smaller texts for the checker: what repeats is written once. It is for speed."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "04ed3ec26acab059725ba6fe5bbfa0f433e1e509"
+patch_id = "253b9e81f6e03a8b3680fd20041317cc9e427898"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "rattle-foundation/rattle"
+commit = "4f571a7ed15dda2008df7836b14fbb6ad4de8ca3"
+patch_id = "d803a951263ba24b5fb9925dbe172a0e77cc2a2a"
+verdict = "later"
+why = "Tests that show where Rattle picks another method than rustc and says nothing."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "2118df2ca244ce2cd9e9e068dc221f0ede37af73"
+patch_id = "4aebeb2b102d05f81765b135d4a73be5b0b63fc6"
+verdict = "declined"
+why = "The tests of that fork change their file type. Nothing to correct."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "43b5711f00e442e9ecdfb2104e57675db5d5e88b"
+patch_id = "0b0abc36923ceb822d44686b482c194e057a5169"
+verdict = "declined"
+why = "The tests of that fork change their file type. Nothing to correct."
+read_on = "2026-12-27"
+
+[[left]]
+repo = "openrattleorg/rattle"
+commit = "3ddf3f1c37e5d593e6e03f511ba757b7274c4170"
+patch_id = "1d6789df57029d9b2681274ed906d43d04ad0241"
+verdict = "declined"
+why = "The tests of that fork change their file type. Nothing to correct."
+read_on = "2026-12-27"

@@ -1,0 +1,188 @@
+//! Drawing for terminal programs: a canvas of dots, pictures in colour, and the text that shows them.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod blocks;
+mod colour;
+mod columns;
+mod curve;
+mod dither;
+mod edit;
+mod frame;
+mod light;
+mod line;
+mod looks;
+mod picture;
+mod polygon;
+mod raw;
+mod screen;
+mod shape;
+
+pub use colour::Rgb;
+pub use columns::one_column;
+pub use frame::{Cell, Frame};
+pub use looks::ASCII_RAMP;
+pub use picture::Picture;
+pub use raw::{PixelFormat, RawPixels};
+pub use screen::Screen;
+
+use std::marker::Model;
+
+ghost { from Rattle.raisedot.specs.Frames use IsTopmost, symbol_at };
+
+/// Sizes are in character cells: a cell is 2 dots wide and 4 high. The dot (0, 0) is at the top left, and
+/// `y` grows down.
+#[derive(Drop)]
+pub struct Canvas {
+    columns: u16,
+    rows: u16,
+    // One byte for each cell, row by row. Bit `n` is Unicode's dot `n + 1`.
+    cells: Vec<u8>,
+    ghost sized: { length cells ≡ columns * rows },
+}
+
+impl Model for Canvas {
+    ghost Value = { specs.Image };
+    ghost Canvas = { λ columns rows cells. specs.image columns rows cells };
+}
+
+impl Canvas {
+    /// Aborts if the heap cannot hold `columns * rows` bytes.
+    pub fn new(columns: u16, rows: u16) -> Canvas
+        ensures { result ≡ specs.blank columns rows }
+    {
+        Canvas {
+            columns,
+            rows,
+            cells: vec![0; columns as usize * rows as usize],
+        }
+    }
+
+    /// The width in character cells, as given to `new`.
+    pub fn columns(&self) -> u16
+        ensures { result ≡ self.now.columns }
+    {
+        self.columns
+    }
+
+    /// The height in character cells, as given to `new`.
+    pub fn rows(&self) -> u16
+        ensures { result ≡ self.now.rows }
+    {
+        self.rows
+    }
+
+    /// The width in dots: `x` is on the canvas from 0 to `width() - 1`.
+    pub fn width(&self) -> i32
+        ensures { result ≡ pos (2 * self.now.columns) }
+    {
+        2 * self.columns as i32
+    }
+
+    /// The height in dots: `y` is on the canvas from 0 to `height() - 1`.
+    pub fn height(&self) -> i32
+        ensures { result ≡ pos (4 * self.now.rows) }
+    {
+        4 * self.rows as i32
+    }
+
+    /// Off the canvas it is `false`.
+    pub fn is_set(&self, x: i32, y: i32) -> bool
+        ensures { result ≡ specs.lit_at self.now x y }
+    {
+        match self.place(x, y) {
+            Some((index, mask)) => self.cells[index] & mask != 0,
+            None => false,
+        }
+    }
+
+    /// Off the canvas it does nothing.
+    pub fn set(&mut self, x: i32, y: i32)
+        ensures { specs.Draws (specs.dot x y) self.old self.new }
+    {
+        if let Some((index, mask)) = self.place(x, y) {
+            self.cells[index] |= mask;
+        }
+    }
+
+    /// The Braille character of one cell. Off the canvas it is the one without dots.
+    pub fn symbol(&self, column: u16, row: u16) -> char
+        ensures { result ≡ symbol_at self.now column row }
+    {
+        if column >= self.columns || row >= self.rows {
+            return symbol(0);
+        }
+        symbol(self.cells[row as usize * self.columns as usize + column as usize])
+    }
+
+    /// Adds one row of cells, with no line break, for programs that place each row themselves. The row must be one of the
+    /// canvas's (`row < rows()`), which the proofs of a caller show. A caller without proofs gets nothing for another row.
+    pub fn push_row(&self, row: u16, text: &mut String)
+        requires { row < self.now.rows }
+        ensures { text.new ≡ text.old ++ specs.row_text self.now row }
+    {
+        if row >= self.rows {
+            return;
+        }
+
+        let first = row as usize * self.columns as usize;
+        for column in 0..self.columns as usize {
+            text.push(symbol(self.cells[first + column]));
+        }
+    }
+
+    /// Every row, each with a line break after it.
+    pub fn render(&self) -> String
+        ensures { result ≡ specs.text self.now }
+        ensures length { length result ≡ self.now.rows * (3 * self.now.columns + 1) }
+    {
+        let mut text = String::with_capacity(self.rows as usize * (3 * self.columns as usize + 1));
+        for row in 0..self.rows {
+            self.push_row(row, &mut text);
+            text.push('\n');
+        }
+        text
+    }
+
+    /// The cell's index and the dot's mask, if the dot is on the canvas. The only place that clips a dot.
+    fn place(&self, x: i32, y: i32) -> Option<(usize, u8)>
+        ensures { specs.Places self.now x y result }
+    {
+        if x < 0 || y < 0 {
+            return None;
+        }
+
+        let (x, y) = (x as usize, y as usize);
+        if x >= 2 * self.columns as usize || y >= 4 * self.rows as usize {
+            return None;
+        }
+
+        // Unicode numbers the upper six dots column by column, and gave the lowest two later numbers.
+        let bit = if y % 4 == 3 { 6 + x % 2 } else { 3 * (x % 2) + y % 4 };
+        Some((y / 4 * self.columns as usize + x / 2, 1 << bit))
+    }
+}
+
+/// Which of several canvases, drawn over each other in this order, shows in a cell: the last one with a dot there.
+/// With one canvas for each object, that is the object under a click.
+pub fn topmost(layers: &[Canvas], column: u16, row: u16) -> Option<usize>
+    ensures { IsTopmost layers.now column row result }
+{
+    let mut found = None;
+    for i in 0..layers.len() {
+        if layers[i].symbol(column, row) as u32 != 0x2800 {
+            found = Some(i);
+        }
+    }
+    found
+}
+
+fn symbol(cell: u8) -> char
+    ensures { result ≡ 0x2800 + cell }
+{
+    match char::from_u32(0x2800 + cell as u32) {
+        Some(symbol) => symbol,
+        None => unreachable!(),
+    }
+}

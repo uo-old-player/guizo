@@ -1,0 +1,31 @@
+-- Lemmas about words and numbers.
+
+from Rattle.core.specs.Lemmas.Numbers.Decimal use value_grows
+from Rattle.core.specs.Numbers.Decimal use value_after
+from Rattle.formula.specs.Lemmas.Truth use both
+from Rattle.formula.specs.Text use are_digits, is_same, natural
+from RattleGenerated.Prelude use List, Some, [], eqb, length, refl, true, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from native.Bool use eqb-eq-true_iff
+
+pub natural_is : (word : List ℕ) (n : ℕ)
+    → length word ≢ 0 → are_digits word ≡ true → value_after 0 word ≡ n → natural word ≡ Some n
+natural_is [] _ not_empty _ _ = absurd (not_empty refl)
+natural_is (byte ∷ rest) n _ all is = grind_qf only (all, is)
+
+-- What the next digit gives is no more than the whole number.
+pub digit_grows : (word : List ℕ) (n value byte : ℕ) (rest : List ℕ)
+    → natural word ≡ Some n
+    → value_after value (byte ∷ rest) ≡ value_after 0 word
+    → value * 10 + (byte - 48) ≤ n
+digit_grows [] _ _ _ _ is _ = absurd (cc only is)
+digit_grows (first ∷ word) n value byte rest is same =
+    let whole : value_after 0 (first ∷ word) ≡ n = grind_qf only is in
+    omega only (value_grows (value * 10 + (byte - 48)) rest, same, whole)
+
+pub same_is : (a b : List ℕ) → is_same a b ≡ true → a ≡ b
+same_is [] [] _ = refl
+same_is [] (_ ∷ _) is = absurd (cc only is)
+same_is (_ ∷ _) [] is = absurd (cc only is)
+same_is (x ∷ a) (y ∷ b) is =
+    let (first, rest) = both (eqb x y) (is_same a b) is in
+    λ i. (eqb-eq-true_iff x y).0 first i ∷ same_is a b rest i

@@ -1,10 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: the corrections of Onyx Box, from OnyxBoxApp/rattle.
 // Parts follow Lean, Mathlib or other projects, whose authors NOTICE.md names.
 
 //! Lean's declarations, read from the dump that lean/Dump.lean writes. This is the first step: it also puts in the overrides of
 //! base/TrOv.lean and declares the twins (twin.rs). After that the declarations don't change, and all threads share them.
 //! Terms stay in the dump's format until a thread imports one into its own arena (term.rs).
+use crate::marks::{Mark, Sha};
 use crate::term::*;
 use crate::util::*;
 use std::sync::OnceLock;
@@ -93,6 +95,8 @@ pub struct Env {
     pub twin: Map<Name, (Name, Name)>,
     /// From a twin or its theorem back to the definition.
     pub twinned: Map<Name, Name>,
+    /// The constants whose names have a mark (own.rs), by the names that the project gave them.
+    pub own: Map<String, Name>,
 }
 /// The one instance that gets a twin, for proofs by decide over all its elements.
 pub const TWINNED_INSTANCE: &str = "ZMod.commRing";
@@ -101,6 +105,8 @@ pub fn env() -> &'static Env { ENV.get().unwrap() }
 pub fn decl(c: Name) -> &'static Decl { env().decls[c as usize].as_ref().unwrap_or_else(|| crate::fail!("missing", "{} isn't in the dump", show(c))) }
 pub fn ind(c: Name) -> &'static Ind { if let Kind::Ind(i) = &decl(c).kind { i } else { crate::fail!("ind", "{} isn't an inductive type", show(c)) } }
 pub fn find(s: &str) -> Option<Name> { env().ids.get(s).copied().filter(|&c| env().decls[c as usize].is_some()) }
+/// The constant that the project declares as s.
+pub fn asked(s: &str) -> Option<Name> { env().own.get(s).copied().or_else(|| find(s)) }
 pub fn named(s: &str) -> Name { find(s).unwrap_or_else(|| crate::fail!("missing", "{s} isn't in the dump")) }
 pub fn show(c: Name) -> &'static str { &env().names[c as usize] }
 
@@ -133,8 +139,9 @@ impl Words {
 
 impl Env {
     /// The dump, with the overrides of the dumps that TR_OV lists (paths, with : between).
-    pub fn load(path: &str) -> Env {
+    pub fn load(path: &str, base: &str) -> Env {
         let mut env = Env::read(path);
+        crate::own::mark(&mut env, base);
         let overrides: Vec<Env> = std::env::var("TR_OV").unwrap_or_default().split(':').filter(|p| !p.is_empty()).map(Env::read).collect();
         if !overrides.is_empty() { env.add_overrides(&overrides) }
         env.declare_twins();
@@ -218,6 +225,16 @@ impl Env {
         self.ids.insert(s.into(), self.names.len() as Name - 1);
         self.names.len() as Name - 1
     }
+    /// The constant of that name, if the dump declares it.
+    pub fn declared(&self, s: &str) -> Option<Name> { self.ids.get(s).copied().filter(|&c| self.decls[c as usize].is_some()) }
+    /// Gives c the name s, or s with more marks if that is taken.
+    pub fn rename(&mut self, c: Name, mut s: String) {
+        while self.ids.contains_key(&s) { s.push(crate::own::MARK) }
+        self.ids.insert(s.clone(), c);
+        let old = std::mem::replace(&mut self.names[c as usize], s);
+        self.ids.remove(&old);
+        if self.decls[c as usize].is_some() { self.own.insert(old, c); }
+    }
     /// Copies a term of another dump. map gives this dump's number for each name of the other, and levels renames level parameters.
     fn copy(&mut self, from: &Env, e: Raw, map: &[Name], levels: &[(Name, Name)]) -> Raw {
         let (s, at, mut i) = (from.segment(e), self.more.len(), 1);
@@ -254,7 +271,9 @@ impl Env {
                 let (Some(x), Some(_)) = (f.names[d.name as usize].strip_prefix("TrOv."), d.range) else { continue };
                 let x = x.replace(['«', '»'], "");
                 let public = self.ids.get(&x).copied().filter(|&c| known[c as usize]);
-                for c in public.into_iter().chain(private.get(&*x).into_iter().flatten().copied()) { if !over.iter().any(|o: &(usize, Name, Name)| o.2 == c) { over.push((k, d.name, c)) } }
+                // A wrong proof is refused, but a wrong body isn't. So a definition is overridden only under its public name, which own.rs has checked.
+                let proved = |c: &Name| !self.decls[*c as usize].as_ref().is_some_and(|d| matches!(d.kind, Kind::Def(..)));
+                for c in public.into_iter().chain(private.get(&*x).into_iter().flatten().copied().filter(proved)) { if !over.iter().any(|o: &(usize, Name, Name)| o.2 == c) { over.push((k, d.name, c)) } }
             }
         }
         let gone: Map<Name, Name> = over.iter().rev().map(|&(k, o, c)| (maps[k][o as usize], c)).collect();
@@ -271,6 +290,7 @@ impl Env {
             }
         }
         let mut index: Map<String, u32> = self.modules.iter().enumerate().map(|(i, m)| (m.name.clone(), i as u32)).collect();
+        let mut added = vec![];
         for (f, map) in files.iter().zip(&maps) {
             let mut mods: Vec<u32> = vec![];
             for m in &f.modules {
@@ -298,6 +318,7 @@ impl Env {
                     }),
                 };
                 let ty = cp(d.ty);
+                added.push(at(d.name));
                 self.decls[at(d.name) as usize] = Some(Decl {
                     name: at(d.name), module: mods[d.module as usize], levels: all(&d.levels), ty, kind,
                     proj: d.proj.map(|p| ProjFn { ctor: at(p.ctor), ..p }), ..*d
@@ -322,6 +343,13 @@ impl Env {
                 else if state[c as usize] == 0 { state[c as usize] = 2; out.push(c) }
             }
             self.modules[m].decls.extend(out);
+        }
+        // Where a project has its own constants under known names, the text may still name the known ones. So these get their places too.
+        if self.own.is_empty() { return }
+        for c in added {
+            let (m, mut out) = (self.decls[c as usize].as_ref().unwrap().module, vec![]);
+            self.place(c, m, m, &mut state, &mut out);
+            self.modules[m as usize].decls.extend(out);
         }
     }
     /// Puts c's block after what it uses, in module or an earlier one. out collects the constants of the module current.
@@ -358,7 +386,7 @@ impl Env {
             .chain((1..=ind(all[0]).nested).map(|k| format!("{}.rec_{k}", self.names[all[0] as usize])));
         all.iter().copied().chain(all.iter().flat_map(|&i| ind(i).ctors.clone())).chain(recs.map(|s| self.ids[&s])).collect()
     }
-    fn read(path: &str) -> Env {
+    pub fn read(path: &str) -> Env {
         use std::os::fd::AsRawFd;
         let file = std::fs::File::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
         let len = file.metadata().unwrap().len() as usize;
@@ -424,11 +452,123 @@ impl Env {
             let m = env.decls[c as usize].as_ref().unwrap().module;
             env.modules[m as usize].decls.push(c);
         }
+        let wrong: Vec<Name> = env.decls.iter().flatten().filter(|d| d.proj.as_ref().is_some_and(|p| !env.is_projection(d, p))).map(|d| d.name).collect();
+        for c in wrong {
+            eprintln!("{} isn't the projection that Lean's table says, so it is translated by its own value", env.names[c as usize]);
+            env.decls[c as usize].as_mut().unwrap().proj = None;
+        }
+        // Lean's table of structures may list too few fields or too many, or fields for a type that isn't a structure.
+        let count = |c: Name| match env.decls[c as usize].as_ref().map(|d| &d.kind) { Some(Kind::Ctor { fields, .. }) => Some(*fields), _ => None };
+        let wrong: Vec<Name> = env.decls.iter().flatten().filter(|d| matches!(&d.kind, Kind::Ind(i) if i.fields.as_ref().is_some_and(|f| i.ctors.len() != 1 || count(i.ctors[0]) != Some(f.len())))).map(|d| d.name).collect();
+        for c in wrong {
+            eprintln!("{} doesn't have the fields that Lean's table says, so they are named by its constructor", env.names[c as usize]);
+            if let Kind::Ind(i) = &mut env.decls[c as usize].as_mut().unwrap().kind { i.fields = None }
+        }
         env
+    }
+    /// Whether d's own value is a field of its last argument, as Lean writes a projection function, and the one that p says.
+    /// The table that p comes from takes any constant and any field, and a use of d is translated as that field.
+    fn is_projection(&self, d: &Decl, p: &ProjFn) -> bool {
+        let (Kind::Def(v, _) | Kind::Thm(v) | Kind::Opaque(v)) = &d.kind else { return false };
+        let Some(Kind::Ctor { ind, params, .. }) = self.decls[p.ctor as usize].as_ref().map(|c| &c.kind) else { return false };
+        let s = self.segment(*v);
+        let (mut i, mut binders) = (s[0][0] as usize, 0);
+        while split(s[i]).0 == LAM { i = s[i][1] as usize; binders += 1 }
+        let (tag, x) = split(s[i]);
+        *params == p.params && binders == p.params + 1
+            && tag == PROJ && s[i][1] == *ind && s[i + 1][0] as usize == p.index && split(s[x as usize]) == (VAR, 0)
     }
     #[inline] fn segment(&self, e: Raw) -> &[Cell] {
         let s = if (e as usize) < self.cells.len() { &self.cells[e as usize..] } else { &self.more[e as usize - self.cells.len()..] };
         &s[..s[0][1] as usize]
+    }
+    /// The constant of this name, if the dump declares one.
+    pub fn declared(&self, s: &str) -> Option<Name> { self.ids.get(s).copied().filter(|&c| self.decls[c as usize].is_some()) }
+    /// As block, but for any dump: something else may have the name of a recursor.
+    pub fn block_of(&self, c: Name) -> Vec<Name> {
+        let kind = |n: Name| self.decls[n as usize].as_ref().map(|d| &d.kind);
+        let ind = |n: Name| if let Some(Kind::Ind(i)) = kind(n) { Some(i) } else { None };
+        let all = match kind(c) {
+            Some(Kind::Ind(i)) => &i.all,
+            Some(Kind::Ctor { ind: t, .. }) if ind(*t).is_some() => &ind(*t).unwrap().all,
+            Some(Kind::Rec(r)) => &r.all,
+            _ => return vec![c],
+        };
+        let mut block = all.clone();
+        block.extend(all.iter().filter_map(|&t| ind(t)).flat_map(|i| i.ctors.iter().copied()));
+        let nested = all.iter().filter_map(|&t| ind(t)).map(|i| i.nested).max().unwrap_or(0);
+        let recs = all.iter().map(|&t| format!("{}.rec", self.names[t as usize])).chain((1..=nested).map(|k| format!("{}.rec_{k}", self.names[all[0] as usize])));
+        block.extend(recs.filter_map(|s| self.declared(&s)).filter(|&r| matches!(kind(r), Some(Kind::Rec(r)) if r.all == *all)));
+        if !block.contains(&c) { block.push(c) }
+        block
+    }
+    /// The constants that c's mark rests on. A theorem's proof isn't among its parts, since any two proofs are equal.
+    pub fn uses_in(&self, c: Name) -> Vec<Name> {
+        let Some(d) = &self.decls[c as usize] else { return vec![] };
+        let mut uses = self.constants(d.ty);
+        match &d.kind {
+            Kind::Def(v, _) | Kind::Opaque(v) => uses.extend(self.constants(*v)),
+            Kind::Rec(r) => for u in &r.rules { uses.extend(self.constants(u.rhs)) },
+            _ => {}
+        }
+        uses
+    }
+    /// Adds the meaning of c to a hash; `at` adds a constant in it. Names of binders and level parameters don't count.
+    pub fn digest(&self, c: Name, h: &mut Sha, at: &dyn Fn(&mut Sha, Name)) {
+        let Some(d) = &self.decls[c as usize] else { return h.word(u32::MAX) };
+        let term = |h: &mut Sha, e: Raw| h.bytes(&self.digest_term(e, &d.levels, at));
+        let words = |h: &mut Sha, ws: &[usize]| for &w in ws { h.word(w as u32) };
+        h.word(d.levels.len() as u32);
+        term(h, d.ty);
+        match &d.kind {
+            Kind::Axiom => h.word(0),
+            Kind::Quot => h.word(1),
+            Kind::Thm(_) => h.word(2),
+            Kind::Opaque(v) => { h.word(3); term(h, *v) }
+            Kind::Def(v, _) => { h.word(4); term(h, *v) }
+            Kind::Ind(i) => {
+                words(h, &[5, i.params, i.indices, i.all.len(), i.ctors.len(), i.nested, i.recursive as usize]);
+                for &k in &i.ctors { at(h, k) }
+                // The base has labels for these, by position.
+                for &f in i.fields.iter().flatten() { h.text(&self.names[f as usize]) }
+            }
+            Kind::Ctor { ind, params, fields } => { words(h, &[6, *params, *fields]); at(h, *ind) }
+            Kind::Rec(r) => {
+                words(h, &[7, r.params, r.indices, r.motives, r.minors, r.k as usize, r.rules.len()]);
+                at(h, r.ind);
+                for u in &r.rules { at(h, u.ctor); h.word(u.fields as u32); term(h, u.rhs) }
+            }
+        }
+    }
+    /// A node's hash is over those of its parts, so it doesn't depend on what the dump shares.
+    fn digest_term(&self, e: Raw, levels: &[Name], at: &dyn Fn(&mut Sha, Name)) -> Mark {
+        let s = self.segment(e);
+        let (mut done, mut i): (Vec<Mark>, usize) = (vec![[0; 32]; s.len()], 1);
+        while i < s.len() {
+            let ((tag, a), b) = (split(s[i]), s[i][1]);
+            let mut h = Sha::default();
+            h.word(tag);
+            let parts: &[u32] = match tag {
+                APP | LMAX | LIMAX | LAM | PI => &[a, b],
+                SORT | LSUCC => &[a],
+                LET => &[a, b, s[i + 1][0]],
+                CONST => { at(&mut h, a); &[b] }
+                PROJ => { at(&mut h, b); h.word(s[i + 1][0]); &[a] }
+                VAR => { h.word(a); &[] }
+                LPARAM => { h.word(levels.iter().position(|&u| u == a).unwrap() as u32); &[] }
+                LIST => { h.word(a); &flat(&s[i..])[1..=a as usize] }
+                NAT | STR => {
+                    h.word(a);
+                    for &w in &flat(&s[i..])[1..=if tag == STR { (a as usize).div_ceil(4) } else { a as usize }] { h.word(w) }
+                    &[]
+                }
+                _ => &[],
+            };
+            for &p in parts { h.bytes(&done[p as usize]) }
+            done[i] = h.end();
+            i += width(tag, a);
+        }
+        done[s[0][0] as usize]
     }
     /// About the number of nodes of a raw term.
     pub fn size(&self, e: Raw) -> usize { self.segment(e).len() }
@@ -441,6 +581,37 @@ impl Env {
             i += width(tag, a);
         }
         false
+    }
+    /// A hash of a raw term, whatever parts of it are shared. part gives that of a constant, and the levels of params count by position.
+    pub fn print(&self, e: Raw, params: &[Name], part: &mut dyn FnMut(Name) -> crate::own::Print) -> crate::own::Print {
+        use crate::own::{hash, number};
+        let s = self.segment(e);
+        let (mut memo, mut i) = (vec![[0; 32]; s.len()], 1);
+        while i < s.len() {
+            let (tag, a) = split(s[i]);
+            let b = s[i][1];
+            let m = |k: u32| &memo[k as usize][..];
+            memo[i] = match tag {
+                APP => hash("app", &[m(a), m(b)]),
+                VAR => hash("var", &[&number(a as usize)]),
+                CONST => hash("const", &[&part(a), m(b)]),
+                SORT => hash("sort", &[m(a)]),
+                LAM => hash("lam", &[m(a), m(b)]),
+                PI => hash("pi", &[m(a), m(b)]),
+                LET => hash("let", &[m(a), m(b), m(s[i + 1][0])]),
+                PROJ => hash("proj", &[&part(b), &number(s[i + 1][0] as usize), m(a)]),
+                NAT => hash("nat", &[&flat(&s[i..])[1..=a as usize].iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>()]),
+                STR => hash("str", &[&bytes(&flat(&s[i..])[1..])[..a as usize]]),
+                LZERO => hash("zero", &[]),
+                LSUCC => hash("succ", &[m(a)]),
+                LMAX => hash("max", &[m(a), m(b)]),
+                LIMAX => hash("imax", &[m(a), m(b)]),
+                LPARAM => match params.iter().position(|&p| p == a) { Some(k) => hash("param", &[&number(k)]), None => hash("free", &[self.names[a as usize].as_bytes()]) },
+                _ => hash("list", &flat(&s[i..])[1..=a as usize].iter().map(|&k| m(k)).collect::<Vec<_>>()),
+            };
+            i += width(tag, a);
+        }
+        memo[s[0][0] as usize]
     }
     /// The constants that a raw term names, each once, with the structures of its projections.
     fn constants(&self, e: Raw) -> Vec<Name> {

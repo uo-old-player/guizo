@@ -6,43 +6,24 @@ What has to be right for a claim to hold. There are two different kinds of claim
 
 Inherited from the base. Upstream lists what it trusts (DOCUMENTED UPSTREAM, `rattle/docs/THREAT_MODEL.md:19-41`, `README.md:68-77`):
 
-| Trusted part | Why it is trusted | Upstream's own caveat |
-|---|---|---|
-| AnTT: kernel, elaborator, cache and the interface to them | It decides whether a proof is accepted. | The kernel and elaborator are new, and no person has read the kernel line by line. |
-| The front end | Proofs are about MIR, so a bug in lowering source to MIR or in reading a contract means the wrong program or statement is verified. | Best effort. It silently miscompiles some programs (`rattle/docs/THREAT_MODEL.md:63`). |
-| The definitions | The semantics of MIR, the program logic's definitions and the statements of the theorems, the backend's included. | A statement can say less than it seems to. |
-| The standard library's contracts | They are what rule out heap overflows, use after free and double frees. | |
-| The machine model | The models of x86 and Linux. | The Lean version is tested, often on an emulated processor, and not proven to match real systems. The AnTT version is assumed to be equivalent. |
-| The driver | It invokes AnTT, acts on its answer and writes the executable. | |
-| The `rattle` executable | The backend's source is verified, but the executable that runs is not. | It links AnTT and musl, and its bootstrap is trusted. |
-| The build | Bazel, the build rules, their caches and SHA-256. | A forged or stale cache can make a false claim pass. |
-| Each foreign function's contract | It becomes an axiom. | One false axiom voids every guarantee. |
-| The machine at run time | An x86-64-v3 processor that the model covers, a kernel that behaves as Linux 6.18 intends, no debugger, no writes to the program's memory from outside. | Nothing checks these assumptions at run time. |
+<!-- A list, because a table of these cells is wider than the page. Each item starts with: Trusted part. -->
+
+- **AnTT: kernel, elaborator, cache and the interface to them**<br>**Why it is trusted:** It decides whether a proof is accepted.<br>**Upstream's own caveat:** The kernel and elaborator are new, and no person has read the kernel line by line.
+- **The front end**<br>**Why it is trusted:** Proofs are about MIR, so a bug in lowering source to MIR or in reading a contract means the wrong program or statement is verified.<br>**Upstream's own caveat:** Best effort. It silently miscompiles some programs (`rattle/docs/THREAT_MODEL.md:63`).
+- **The definitions**<br>**Why it is trusted:** The semantics of MIR, the program logic's definitions and the statements of the theorems, the backend's included.<br>**Upstream's own caveat:** A statement can say less than it seems to.
+- **The standard library's contracts**<br>**Why it is trusted:** They are what rule out heap overflows, use after free and double frees.
+- **The machine model**<br>**Why it is trusted:** The models of x86 and Linux.<br>**Upstream's own caveat:** The Lean version is tested, often on an emulated processor, and not proven to match real systems. The AnTT version is assumed to be equivalent.
+- **The driver**<br>**Why it is trusted:** It invokes AnTT, acts on its answer and writes the executable.
+- **The `rattle` executable**<br>**Why it is trusted:** The backend's source is verified, but the executable that runs is not.<br>**Upstream's own caveat:** It links AnTT and musl, and its bootstrap is trusted.
+- **The build**<br>**Why it is trusted:** Bazel, the build rules, their caches and SHA-256.<br>**Upstream's own caveat:** A forged or stale cache can make a false claim pass.
+- **Each foreign function's contract**<br>**Why it is trusted:** It becomes an axiom.<br>**Upstream's own caveat:** One false axiom voids every guarantee.
+- **The machine at run time**<br>**Why it is trusted:** An x86-64-v3 processor that the model covers, a kernel that behaves as Linux 6.18 intends, no debugger, no writes to the program's memory from outside.<br>**Upstream's own caveat:** Nothing checks these assumptions at run time.
 
 Not trusted, according to upstream: the borrow checker and the proof generator, because AnTT checks their output (`rattle/docs/THREAT_MODEL.md:29`).
 
 ### How large it is
 
-The lines of code of the parts above, counted in this tree, without comments and empty lines. A part that is not trusted is there for comparison: a mistake in it makes a proof fail, and lets no false one pass.
-
-<!-- Written by `python3 guizo/tools/run.py refresh` from guizo/registry/trusted-base.toml. -->
-| Part | Trusted | Files | Lines of code |
-|---|---|---|---|
-| AnTT: the kernel that decides | Yes | 31 | 17,552 |
-| AnTT: what reads the text of a statement, and the tactics | Yes | 692 | 434,988 |
-| The front end, from source to MIR | Yes | 810 | 202,991 |
-| What makes a statement of a contract | Yes | 182 | 48,187 |
-| The driver, the command line and the interface to AnTT | Yes | 186 | 36,930 |
-| What MIR means | Yes | 54 | 4,360 |
-| What a verdict claims, and how Linux's calls are described | Yes | 35 | 4,884 |
-| The contracts of the library | Yes | 393 | 29,280 |
-| The model of x86-64 and Linux | Yes | 492 | 71,736 |
-| The rules of the build | Yes | 21 | 1,454 |
-| The borrow checker | No | 82 | 25,216 |
-| What writes the proofs | No | 487 | 109,114 |
-| The backend, which has a theorem | No | 1,664 | 347,499 |
-| All that is trusted here | | 2,896 | 852,362 |
-<!-- End of what is written. -->
+[The site](https://guizo-lang.org/evidence/#trusted-base) counts the lines of code of the parts above at every merge, without comments and empty lines, from the files that [trusted-base.toml](../registry/trusted-base.toml) names. A part that is not trusted is there for comparison: a mistake in it makes a proof fail, and lets no false one pass.
 
 Read the sum with care:
 
@@ -80,14 +61,14 @@ Anyone can do the same: `rattle/bootstrap/antt.sh` takes about 12 minutes and pr
 
 Claims such as "no upstream notice was removed" or "the build of AnTT took this long" rest on a different base:
 
-| Trusted part | For which claim | State |
-|---|---|---|
-| The fork's tools in `guizo/tools` | Provenance, registry, leak scan, links. | Unit tested. Written in Python. Not reviewed by a second person. |
-| Git and the forge | That the base tag names upstream's commit, and that history was not rewritten. | Commits and tags are not signed yet. |
-| The hosted machines that run the workflows | Every measured number and every green check. | Trusted. Of what they built, only the compiler of the base was [built by others too](#the-compiler-of-the-base-built-by-other-people). |
-| The pinned actions | That a job does what the workflow says. | Pinned by commit hash. Their code has not been audited by the fork. |
-| The forge's licence detection | The licence column of the registry. | A pointer only. See [LICENSE_POLICY.md](LICENSE_POLICY.md). |
-| The maintainer's account | Everything. | One account. Its compromise is not mitigated. |
+<!-- A list, because a table of these cells is wider than the page. Each item starts with: Trusted part. -->
+
+- **The fork's tools in `guizo/tools`**<br>**For which claim:** Provenance, registry, leak scan, links.<br>**State:** Unit tested. Written in Python. Not reviewed by a second person.
+- **Git and the forge**<br>**For which claim:** That the base tag names upstream's commit, and that history was not rewritten.<br>**State:** Commits and tags are not signed yet.
+- **The hosted machines that run the workflows**<br>**For which claim:** Every measured number and every green check.<br>**State:** Trusted. Of what they built, only the compiler of the base was [built by others too](#the-compiler-of-the-base-built-by-other-people).
+- **The pinned actions**<br>**For which claim:** That a job does what the workflow says.<br>**State:** Pinned by commit hash. Their code has not been audited by the fork.
+- **The forge's licence detection**<br>**For which claim:** The licence column of the registry.<br>**State:** A pointer only. See [LICENSE_POLICY.md](LICENSE_POLICY.md).
+- **The maintainer's account**<br>**For which claim:** Everything.<br>**State:** One account. Its compromise is not mitigated.
 
 ## Rules
 

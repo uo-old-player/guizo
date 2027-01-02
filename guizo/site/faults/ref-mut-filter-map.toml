@@ -1,0 +1,12 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "`RefMut::filter_map` narrows the mutable borrow of a `RefCell` to a part that may not be there. By zimkk."
+files = [
+  "rattle/library/core/proofs/Lib.antt",
+  "rattle/library/core/proofs/Shared/RefMap.antt",
+  "rattle/library/third_party/rust/core/src/cell/ref_cell.rt",
+  "rattle/tests/library/values/filtered_borrows.rt",
+  "rattle/tests/library/values/filtered_borrows.stdout",
+]

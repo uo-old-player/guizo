@@ -14,6 +14,8 @@
 #             error, and so is one of KNOWN that passes.
 #   programs  builds each program of examples/ with both compilers, runs it under a limit of time, and
 #             compares what it prints with the file expected.txt beside it.
+#   guizo     does the same with the program of guizo/, with the compiler of Guizo only and in `build --unproved`:
+#             it starts programs, which the `link` step above refuses, and it uses what only Guizo's library has.
 #
 # Nothing here is proved: each of these builds is one without proofs.
 #
@@ -34,9 +36,10 @@ rattle=$home/bin/rattle
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 
-# What does not pass: "WHO TEST|REASON". WHO is guizo or rustc.
+# What does not pass: "WHO TEST|HOW|WHY". WHO is guizo or rustc. HOW is the one way in which it may end, such as
+# `panicked`: a test that ends in another way, or takes too long, is an error.
 KNOWN=(
-  "guizo runtime::tests::executor::a_panic_fails_only_its_task|A panic ends the whole program under Guizo, so catch_unwind catches none."
+  "guizo runtime::tests::executor::a_panic_fails_only_its_task|panicked|A panic ends the whole program under Guizo, so catch_unwind catches none."
 )
 
 layout() { sed -n "s/^$1=//p" "$home/toolchain/steps/layout"; }
@@ -101,13 +104,16 @@ log() { echo "$out/log/$1-${2//::/.}"; }
 
 # result WHO TEST REASON: a line of the table. An empty reason says that the test passed.
 result() {
-  local entry known=
+  local entry known='' how=''
   printf '%s\t%s\t%s\n' "$1" "$2" "${3:-ok}" >> "$out/results.tsv"
   for entry in ${KNOWN[@]+"${KNOWN[@]}"}; do
-    [ "${entry%%|*}" != "$1 $2" ] || known=${entry#*|}
+    if [ "${entry%%|*}" = "$1 $2" ]; then
+      known=${entry#*|}
+      how=${known%%|*}
+    fi
   done
-  if [ -n "$3" ] && [ -z "$known" ]; then
-    fail "$1: $2: $3"
+  if [ -n "$3" ] && [ "$3" != "$how" ]; then
+    fail "$1: $2: $3${known:+, and KNOWN only allows: $how}"
     tail -n 8 "$(log "$1" "$2")" 2> /dev/null || true
   elif [ -z "$3" ] && [ -n "$known" ]; then
     fail "$1: $2 passes now, and it is in KNOWN"
@@ -131,9 +137,12 @@ test_with_guizo() {
       continue
     fi
     status=0
-    timeout "$limit" "$work/programs/runtime_tests" "$id" < /dev/null > "$(log guizo "$name")" 2>&1 || status=$?
+    # plain.rt creates the file that its second word names once the test returns. A test that calls exit(50)
+    # leaves none.
+    rm -f "$work/returned"
+    timeout "$limit" "$work/programs/runtime_tests" "$id" "$work/returned" < /dev/null > "$(log guizo "$name")" 2>&1 || status=$?
     case $status in
-      50) reason= ;;
+      50) reason=; [ -e "$work/returned" ] || reason="ended with 50" ;;
       51) reason="returned an error" ;;
       124) reason="took more than $limit s" ;;
       132) reason=panicked ;;
@@ -171,7 +180,7 @@ run() {
   timeout "$limit" "$3" > "$out/log/$1-$2.out" 2> "$out/log/$1-$2.err" < /dev/null || status=$?
   if [ "$status" != 0 ]; then
     said="ended with $status"
-  elif ! cmp -s "$out/log/$1-$2.out" "$crate/examples/$2/expected.txt"; then
+  elif ! cmp -s "$out/log/$1-$2.out" "${4:-$crate/examples/$2/expected.txt}"; then
     said="did not print expected.txt"
   fi
   printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$said" "$(($(date +%s%3N) - began))" >> "$out/programs.tsv"
@@ -214,6 +223,11 @@ else
 fi
 test_with_rustc
 programs
+if build guizo-unproved env GUIZO_HOME="$home" "$root/guizo/stack/build.sh" "$crate/guizo/programs.rs" "$work/programs/unproved" runtime; then
+  run guizo unproved "$work/programs/unproved" "$crate/guizo/expected.txt"
+else
+  fail "guizo: the program of guizo/ does not build"
+fi
 
 # Every line of KNOWN has to be about a test that ran.
 for entry in ${KNOWN[@]+"${KNOWN[@]}"}; do

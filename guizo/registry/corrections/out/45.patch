@@ -1,0 +1,58 @@
+diff --git a/antt/crates/antt-lsp/src/position.rs b/antt/crates/antt-lsp/src/position.rs
+index 839129421..8c42c2abf 100644
+--- a/antt/crates/antt-lsp/src/position.rs
++++ b/antt/crates/antt-lsp/src/position.rs
+@@ -35,9 +35,8 @@ impl<'a> LineIndex<'a> {
+ 
+     fn build(text: Cow<'a, str>) -> Self {
+         let mut starts = vec![0];
+-        let bytes = text.as_bytes();
+-        for (i, &b) in bytes.iter().enumerate() {
+-            if b == b'\n' || (b == b'\r' && bytes.get(i + 1) != Some(&b'\n')) {
++        for (i, b) in text.bytes().enumerate() {
++            if b == b'\n' {
+                 starts.push(i + 1);
+             }
+         }
+@@ -85,8 +84,7 @@ impl<'a> LineIndex<'a> {
+             offset -= 1;
+         }
+         let line = self.line_of(offset);
+-        let (start, end) = self.line_span(line);
+-        let offset = offset.min(end);
++        let start = self.starts[line];
+         let (mut from, mut col) = (start, 0);
+         if offset - start > STEP {
+             let marks = self.marks();
+@@ -110,12 +108,6 @@ impl<'a> LineIndex<'a> {
+     }
+ 
+     pub fn range_json(&self, start: usize, end: usize) -> Value {
+-        // A diagnostic on the CR alone would otherwise shrink to an empty range.
+-        let end = if start < end && self.text.as_bytes().get(end - 1..=end) == Some(b"\r\n") {
+-            end + 1
+-        } else {
+-            end
+-        };
+         json!({"start": self.position_json(start), "end": self.position_json(end)})
+     }
+ 
+@@ -125,7 +117,8 @@ impl<'a> LineIndex<'a> {
+         if line >= self.starts.len() {
+             return self.text.len();
+         }
+-        let (start, end) = self.line_span(line);
++        let start = self.starts[line];
++        let end = self.starts.get(line + 1).map_or(self.text.len(), |&e| e);
+         let (mut from, mut units) = (start, 0);
+         if end - start > STEP {
+             let marks = self.marks();
+@@ -139,7 +132,7 @@ impl<'a> LineIndex<'a> {
+             }
+         }
+         for (i, c) in self.text[from..end].char_indices() {
+-            if units >= character as usize {
++            if units >= character as usize || c == '\n' {
+                 return from + i;
+             }
+             units += c.len_utf16();

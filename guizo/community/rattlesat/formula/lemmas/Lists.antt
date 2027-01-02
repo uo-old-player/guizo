@@ -1,0 +1,110 @@
+-- Small facts about lists, marks and sums, for all proofs.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, same_or_not, with_last
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], false, inl, inr, length, take, true, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use
+    get_elem?, get_elem?-eq-get_or, get_or, get_or-eq_default, get_or-set-ne, get_or-set_same, length-set, set
+from std.Path use ap, sym, ◌∙◌
+
+pub some_same : {A : Type 0} {one other : A} → Some one ≡ Some other → one ≡ other
+some_same same = cc
+
+pub get_elem?-get_or : {A : Type 0} (list : List A) (at : ℕ) (default : A) {it : A}
+    → get_elem? list at ≡ Some it
+    → get_or list at default ≡ it
+get_elem?-get_or list at default found =
+    some_same (sym (get_elem?-eq-get_or list default (at_bound list at found)) ∙ found)
+
+-- What a list has after adding one at the end.
+pub at_push : {A : Type 0} (front : List A) (last : A) (at : ℕ) {it : A}
+    → get_elem? (front ++ [ last ]) at ≡ Some it
+    → (get_elem? front at ≡ Some it) ⊎ (last ≡ it)
+at_push [] _ zero found = inr (some_same found)
+at_push [] _ (suc _) found = absurd (grind only found)
+at_push (_ ∷ _) _ zero found = inl found
+at_push (_ ∷ rest) last (suc at) found = at_push rest last at found
+
+-- What a part has, the list has.
+pub at_taken : {A : Type 0} (list : List A) (count at : ℕ) {it : A}
+    → get_elem? (take count list) at ≡ Some it
+    → (at < count) × (get_elem? list at ≡ Some it)
+at_taken _ zero _ found = absurd (grind only found)
+at_taken [] (suc _) _ found = absurd (grind only found)
+at_taken (_ ∷ _) (suc _) zero found = (omega, found)
+at_taken (_ ∷ rest) (suc count) (suc at) found =
+    let (within, is) = at_taken rest count at found in (omega only within, is)
+
+-- A place is in the list, or behind its end.
+pub below_or : (one other : ℕ) → (one < other) ⊎ (other ≤ one)
+below_or one other = omega
+
+-- ---- Marks
+
+-- What was marked still is.
+pub marks_more : (marks : List Bool) (literal : ℕ) → literal < length marks → (other : ℕ)
+    → get_or marks other false ≡ true → get_or (set marks literal true) other false ≡ true
+marks_more marks literal within other marked = elim (same_or_not literal other) [
+  | inl same ↦
+    ap (λ it. get_or (set marks literal true) it false) (sym same) ∙ get_or-set_same marks literal true false within
+  | inr differs ↦ get_or-set-ne marks literal other true false differs ∙ marked
+]
+
+pub marked_before : (marks : List Bool) (literal other : ℕ)
+    → get_or (set marks literal true) other false ≡ true
+    → (literal ≡ other) ⊎ (get_or marks other false ≡ true)
+marked_before marks literal other marked = elim (same_or_not literal other) [
+  | inl same ↦ inl same
+  | inr differs ↦ inr (sym (get_or-set-ne marks literal other true false differs) ∙ marked)
+]
+
+-- Only what is in the list is marked.
+marked_within : (marks : List Bool) (literal : ℕ)
+    → get_or (set marks literal false) literal false ≡ true → literal < length marks
+marked_within marks literal marked = elim (below_or literal (length marks)) [
+  | inl within ↦ within
+  | inr past ↦
+    let none : get_or (set marks literal false) literal false ≡ false =
+      get_or-eq_default (set marks literal false) false (omega only (past, length-set marks literal false)) in
+    absurd (grind only (none, marked))
+]
+
+pub still_marked : (marks : List Bool) (literal other : ℕ)
+    → get_or (set marks literal false) other false ≡ true
+    → (literal ≢ other) × (get_or marks other false ≡ true)
+still_marked marks literal other marked = elim (same_or_not literal other) [
+  | inl same ↦
+    let at_literal : get_or (set marks literal false) literal false ≡ true =
+      ap (λ it. get_or (set marks literal false) it false) same ∙ marked in
+    let within : literal < length marks = marked_within marks literal at_literal in
+    absurd (grind only (get_or-set_same marks literal false false within, at_literal))
+  | inr differs ↦ (differs, sym (get_or-set-ne marks literal other false false differs) ∙ marked)
+]
+
+-- ---- Sums
+
+-- How large all items are together, as `size` says of each.
+abbrev pub sum_of : {A : Type 0} (size : A → ℕ) (items : List A) → ℕ
+sum_of _ [] = 0
+sum_of size (item ∷ rest) = size item + sum_of size rest
+
+pub sum_append : {A : Type 0} (size : A → ℕ) (items : List A) (last : A)
+    → sum_of size (items ++ [ last ]) ≡ sum_of size items + size last
+sum_append _ [] _ = omega
+sum_append size (_ ∷ rest) last = grind only (sum_append size rest last)
+
+-- If one item changes, the sum changes by as much.
+pub sum_set : {A : Type 0} (size : A → ℕ) (items : List A) (at : ℕ) {before : A} (after : A)
+    → get_elem? items at ≡ Some before
+    → sum_of size (set items at after) + size before ≡ sum_of size items + size after
+sum_set _ [] _ _ found = absurd grind
+sum_set size (item ∷ rest) zero {before} after found = omega only (ap size (some_same found))
+sum_set size (item ∷ rest) (suc at) after found = omega only (sum_set size rest at after found)
+
+pub sum_last : {A : Type 0} (size : A → ℕ) (items : List A) {last : A}
+    → get_elem? items (length items - 1) ≡ Some last
+    → sum_of size (take (length items - 1) items) + size last ≡ sum_of size items
+sum_last size items {last} found =
+    let split = with_last items (length items - 1) omega found in
+    omega only (ap (sum_of size) split, sum_append size (take (length items - 1) items) last)

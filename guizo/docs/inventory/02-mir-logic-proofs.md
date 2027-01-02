@@ -21,47 +21,47 @@
 
 ## Inventory table
 
-| Capability | Status | Classification | Evidence | Notes |
-|---|---|---|---|---|
-| Formal syntax of MIR | exists | VERIFIED | `rattle/logic/semantics/language/src/Syntax.antt:41-150` | Expressions do not nest and control flow is structured (`Syntax.antt:6`). |
-| Formal semantics of the surface language | missing | DOCUMENTED UPSTREAM | `README.md:38`, `rattle/docs/THREAT_MODEL_DETAILS.md:7` | Lowering source to MIR is trusted and has known silent miscompilations (`rattle/docs/THREAT_MODEL.md:63`). |
-| Denotation of a function as a choice tree | exists | VERIFIED | `rattle/logic/semantics/trees/src/Node.antt:28-32`, `rattle/logic/semantics/denotation/src/Operations.antt:67-91` | Nodes are `ret`, `fault`, `choose`, `op`. A call is an open operation. |
-| Small-step machine for a whole program | exists | VERIFIED | `rattle/logic/semantics/machine/src/Machine.antt:79-165` | Scheduler picks any awake thread. Spurious wake-ups and idle steps are steps. |
-| Undefined behavior as an explicit outcome, excluded by the program theorem | exists | VERIFIED | `Machine.antt:39-43`, `rattle/logic/guarantees/src/Guarantee.antt:72` | `MayEndAs _ faulted _` is the empty type. |
-| Memory model: locals are values, memory is bytes with provenance, access only inside the pointer's block | exists | DOCUMENTED UPSTREAM | `rattle/logic/semantics/README.md:7`, `:15`, `:69` | `Memory.antt` is a link into `rattle/third_party/minirust`. It was not read for this file. |
-| Aliasing model (Stacked or Tree Borrows style) | missing | DOCUMENTED UPSTREAM | `rattle/logic/semantics/README.md:68` | "References are just pointers that aren't null." |
-| Weak memory: views, acquire/release messages, one global view for `SeqCst` | exists | VERIFIED | `rattle/logic/semantics/machine/src/History.antt:23-24`, `:58-70`, `:86-92`, `:134-145` | Follows RustBelt Meets Relaxed Memory (`rattle/RELATED_WORK.md:78`). |
-| `Relaxed` ordering in MIR | missing | VERIFIED | `Syntax.antt:143-144` | Only `acquire_release` and `seq_cst`. Library `Relaxed` behaves as acquire or release (`rattle/docs/GUIDE.md:252`). |
-| Data race freedom | exists | VERIFIED | `History.antt:107-118`, `Machine.antt:94-100`, `Guarantee.antt:72` | A racing access makes the step `undefined`, the machine halts as `faulted`, and `IsCorrect` forbids that outcome. |
-| x86-TSO | exists, on the backend side only | VERIFIED | `rattle/compiler/backend/refinement/threads/src/Buffers.antt:4`, `threads/src/Machine.antt:4` | MIR's own semantics is not TSO. The store-buffer machine sits between MIR's machine and the x86 model. |
-| Whole-program statement (`IsVerified`, `IsCorrect`) | exists | VERIFIED | `rattle/logic/guarantees/src/Verified.antt:50-58`, `Guarantee.antt:116-133` | Covers only `main`'s contract. |
-| Separation-logic triple | exists | VERIFIED | `rattle/logic/triples/src/Triple.antt:48-50` | A triple is a derivation. There is no weakest precondition (`rattle/logic/README.md:192`). |
-| Contracts (`requires`, `ensures`, starred clauses, `spec` rows) | exists | VERIFIED | `rattle/tests/programs/cat/src/main.rt:14-17`, `rattle/docs/BY_HAND.md:36` | Clauses are AnTT terms. |
-| Loop invariants and measures | exists | VERIFIED | `rattle/tests/programs/cat/proofs/Lib.antt:23`, `:31`, `rattle/compiler/proving/derivation/README.md:39-41` | The author supplies them in `proofs/Invariants.antt`. No tactic finds them. |
-| Type invariants and custom ownership (`impl Owns`) | exists | DOCUMENTED UPSTREAM | `rattle/docs/BY_HAND.md:352-386` | "No law constrains how one decodes a value" (`rattle/logic/README.md:71`). |
-| Ghost state | exists | DOCUMENTED UPSTREAM | `rattle/logic/README.md:35-37`, `:53` | Ghost names for `&mut` instead of prophecies. Stored formulas instead of step indexing. |
-| Termination (`#[total]`) | exists | VERIFIED | `rattle/logic/semantics/machine/src/Fairness.antt:78-100`, `Guarantee.antt:127-128` | Fair runs only. An abort counts as ending. Total code does no IO. |
-| Deadlock freedom | partial | VERIFIED | `Machine.antt:209-216`, `Guarantee.antt:102-110`, `:129-132` | Only under a total `main`, with leveled locks. Many limits (`rattle/logic/README.md:137-158`). |
-| Liveness beyond termination | missing | DOCUMENTED UPSTREAM | `README.md:84`, `rattle/logic/semantics/README.md:111` | No statement sees one stuck thread while others run. |
-| Effects: which system calls may be made | partial | VERIFIED | `rattle/logic/guarantees/src/Limit.antt:45-62`, `Guarantee.antt:48-49` | Covers system calls, panics and the heap's abort, not mapping, spawns or waits (`Limit.antt:6-7`). No unified effect system (`README.md:81`). |
-| Panic freedom | exists | VERIFIED | `Guarantee.antt:44`, `:68`, `rattle/tests/programs/cat/src/main.rt:6` | `#[never_panics]`, `panics_only_if`. |
-| Abort freedom for stack, tables and oversized types | missing | VERIFIED | `Guarantee.antt:69-71`, `Machine.antt:57-64` | Any such abort meets any claim. Only the heap's abort can be banned (`Limit.antt:52-54`). |
-| Generated proofs for safe code | exists | DOCUMENTED UPSTREAM | `rattle/compiler/proving/derivation/README.md:3`, `:203`, `rattle/logic/checker/README.md:3` | Completeness is "tested, and not proved". |
-| Tactic automation | exists | VERIFIED | `rattle/tests/programs/cat/proofs/Lib.antt:24-36`, `rattle/compiler/proving/derivation/README.md:61`, `:76` | `grind`, `grind_qf`, `omega`, `cc`. No tactic runs unless `proofs/` asks. |
-| Handwritten separation-logic proofs | exists | VERIFIED | `rattle/tests/programs/operations/proofs/Lib.antt:34-52` | Needed for raw pointers and a list of unsupported cases. |
-| Memory safety of safe and `unsafe` code | exists | DOCUMENTED UPSTREAM | `rattle/README.md:8`, `rattle/docs/THREAT_MODEL.md:11` | Only for proved builds without foreign code. |
-| Temporal safety of the heap (use after free, double free) | partial | DOCUMENTED UPSTREAM | `rattle/docs/THREAT_MODEL_DETAILS.md:19`, `rattle/logic/README.md:132` | Not undefined in MIR. Ruled out by the library's contracts and the logic, which are trusted definitions. |
-| Side channels and constant time | missing | DOCUMENTED UPSTREAM | `rattle/docs/THREAT_MODEL.md:17`, `rattle/docs/THREAT_MODEL_DETAILS.md:260`, `rattle/logic/assembly/README.md:77` | A search of the sources found no definition either (see section 13). |
-| Axioms inside the logic | none | ABSENT | Search of `rattle/logic` (section 14) | Upstream agrees (`rattle/logic/README.md:84`). |
-| Opt-in classical axioms for user crates | exists | DOCUMENTED UPSTREAM | `rattle/docs/REFERENCE.md:383-395` | Excluded middle and choice. Printed in the verdict. |
-| Foreign code | partial | DOCUMENTED UPSTREAM | `rattle/logic/foreign/README.md:3-9`, `rattle/docs/THREAT_MODEL.md:45` | Each contract is an axiom. No theorem covers the executable. |
-| Theorem from MIR to the x86-64 Linux executable | exists | VERIFIED | `rattle/compiler/backend/codegen/specs/Program.antt:78-88`, `rattle/compiler/backend/refinement/linux/specs/Executable.antt:4`, `:35-69` | Statement read. Its proof was not read. |
-| Machine code inside a program (`asm fn`) | exists | DOCUMENTED UPSTREAM | `rattle/logic/assembly/README.md:3`, `:20-23`, `rattle/logic/routines/README.md:3-11` | Pure computation on its arguments only. |
-| Async functions and coroutines | exists | DOCUMENTED UPSTREAM | `rattle/logic/README.md:16`, `rattle/logic/checker/README.md:38-46` | No contract says that a future ever becomes ready (`rattle/logic/README.md:187`). |
-| Contracts about IO | partial | DOCUMENTED UPSTREAM | `rattle/logic/README.md:122` | "A placeholder for a design that is still to come." |
-| Signal handlers, shared mappings, device memory, interrupts | missing | DOCUMENTED UPSTREAM | `rattle/logic/semantics/README.md:110`, `:113` | Signals are read from a descriptor instead (`rattle/logic/linux/calls/src/Calls.antt:561-565`). |
-| Bounds on time, memory and stack | missing | DOCUMENTED UPSTREAM | `rattle/docs/THREAT_MODEL_DETAILS.md:257`, `README.md:83` | |
-| Targets other than x86-64 Linux | missing | DOCUMENTED UPSTREAM | `rattle/logic/semantics/README.md:10`, `rattle/README.md:25` | The target is a parameter of the semantics (`rattle/logic/semantics/README.md:10`). How many `Target` values exist in the tree (tests and backend lemmas define some locally) was not counted. (UNKNOWN) |
+<!-- A list, because a table of these cells is wider than the page. Each item starts with: Capability. -->
+
+- **Formal syntax of MIR**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `rattle/logic/semantics/language/src/Syntax.antt:41-150`<br>**Notes:** Expressions do not nest and control flow is structured (`Syntax.antt:6`).
+- **Formal semantics of the surface language**<br>**Status:** missing · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `README.md:38`, `rattle/docs/THREAT_MODEL_DETAILS.md:7`<br>**Notes:** Lowering source to MIR is trusted and has known silent miscompilations (`rattle/docs/THREAT_MODEL.md:63`).
+- **Denotation of a function as a choice tree**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `rattle/logic/semantics/trees/src/Node.antt:28-32`, `rattle/logic/semantics/denotation/src/Operations.antt:67-91`<br>**Notes:** Nodes are `ret`, `fault`, `choose`, `op`. A call is an open operation.
+- **Small-step machine for a whole program**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `rattle/logic/semantics/machine/src/Machine.antt:79-165`<br>**Notes:** Scheduler picks any awake thread. Spurious wake-ups and idle steps are steps.
+- **Undefined behavior as an explicit outcome, excluded by the program theorem**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `Machine.antt:39-43`, `rattle/logic/guarantees/src/Guarantee.antt:72`<br>**Notes:** `MayEndAs _ faulted _` is the empty type.
+- Memory model: locals are values, memory is bytes with provenance, access only inside the pointer's block<br>**Status:** exists · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/logic/semantics/README.md:7`, `:15`, `:69`<br>**Notes:** `Memory.antt` is a link into `rattle/third_party/minirust`. It was not read for this file.
+- **Aliasing model (Stacked or Tree Borrows style)**<br>**Status:** missing · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/logic/semantics/README.md:68`<br>**Notes:** "References are just pointers that aren't null."
+- **Weak memory: views, acquire/release messages, one global view for `SeqCst`**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `rattle/logic/semantics/machine/src/History.antt:23-24`, `:58-70`, `:86-92`, `:134-145`<br>**Notes:** Follows RustBelt Meets Relaxed Memory (`rattle/RELATED_WORK.md:78`).
+- **`Relaxed` ordering in MIR**<br>**Status:** missing · **Classification:** VERIFIED · **Evidence:** `Syntax.antt:143-144`<br>**Notes:** Only `acquire_release` and `seq_cst`. Library `Relaxed` behaves as acquire or release (`rattle/docs/GUIDE.md:252`).
+- **Data race freedom**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `History.antt:107-118`, `Machine.antt:94-100`, `Guarantee.antt:72`<br>**Notes:** A racing access makes the step `undefined`, the machine halts as `faulted`, and `IsCorrect` forbids that outcome.
+- **x86-TSO**<br>**Status:** exists, on the backend side only<br>**Classification:** VERIFIED<br>**Evidence:** `rattle/compiler/backend/refinement/threads/src/Buffers.antt:4`, `threads/src/Machine.antt:4`<br>**Notes:** MIR's own semantics is not TSO. The store-buffer machine sits between MIR's machine and the x86 model.
+- **Whole-program statement (`IsVerified`, `IsCorrect`)**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `rattle/logic/guarantees/src/Verified.antt:50-58`, `Guarantee.antt:116-133`<br>**Notes:** Covers only `main`'s contract.
+- **Separation-logic triple**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `rattle/logic/triples/src/Triple.antt:48-50`<br>**Notes:** A triple is a derivation. There is no weakest precondition (`rattle/logic/README.md:192`).
+- **Contracts (`requires`, `ensures`, starred clauses, `spec` rows)**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `rattle/tests/programs/cat/src/main.rt:14-17`, `rattle/docs/BY_HAND.md:36`<br>**Notes:** Clauses are AnTT terms.
+- **Loop invariants and measures**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `rattle/tests/programs/cat/proofs/Lib.antt:23`, `:31`, `rattle/compiler/proving/derivation/README.md:39-41`<br>**Notes:** The author supplies them in `proofs/Invariants.antt`. No tactic finds them.
+- **Type invariants and custom ownership (`impl Owns`)**<br>**Status:** exists · **Classification:** DOCUMENTED UPSTREAM · **Evidence:** `rattle/docs/BY_HAND.md:352-386`<br>**Notes:** "No law constrains how one decodes a value" (`rattle/logic/README.md:71`).
+- **Ghost state**<br>**Status:** exists · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/logic/README.md:35-37`, `:53`<br>**Notes:** Ghost names for `&mut` instead of prophecies. Stored formulas instead of step indexing.
+- **Termination (`#[total]`)**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `rattle/logic/semantics/machine/src/Fairness.antt:78-100`, `Guarantee.antt:127-128`<br>**Notes:** Fair runs only. An abort counts as ending. Total code does no IO.
+- **Deadlock freedom**<br>**Status:** partial · **Classification:** VERIFIED<br>**Evidence:** `Machine.antt:209-216`, `Guarantee.antt:102-110`, `:129-132`<br>**Notes:** Only under a total `main`, with leveled locks. Many limits (`rattle/logic/README.md:137-158`).
+- **Liveness beyond termination**<br>**Status:** missing · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `README.md:84`, `rattle/logic/semantics/README.md:111`<br>**Notes:** No statement sees one stuck thread while others run.
+- **Effects: which system calls may be made**<br>**Status:** partial · **Classification:** VERIFIED<br>**Evidence:** `rattle/logic/guarantees/src/Limit.antt:45-62`, `Guarantee.antt:48-49`<br>**Notes:** Covers system calls, panics and the heap's abort, not mapping, spawns or waits (`Limit.antt:6-7`). No unified effect system (`README.md:81`).
+- **Panic freedom**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `Guarantee.antt:44`, `:68`, `rattle/tests/programs/cat/src/main.rt:6`<br>**Notes:** `#[never_panics]`, `panics_only_if`.
+- **Abort freedom for stack, tables and oversized types**<br>**Status:** missing · **Classification:** VERIFIED<br>**Evidence:** `Guarantee.antt:69-71`, `Machine.antt:57-64`<br>**Notes:** Any such abort meets any claim. Only the heap's abort can be banned (`Limit.antt:52-54`).
+- **Generated proofs for safe code**<br>**Status:** exists · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/compiler/proving/derivation/README.md:3`, `:203`, `rattle/logic/checker/README.md:3`<br>**Notes:** Completeness is "tested, and not proved".
+- **Tactic automation**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `rattle/tests/programs/cat/proofs/Lib.antt:24-36`, `rattle/compiler/proving/derivation/README.md:61`, `:76`<br>**Notes:** `grind`, `grind_qf`, `omega`, `cc`. No tactic runs unless `proofs/` asks.
+- **Handwritten separation-logic proofs**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `rattle/tests/programs/operations/proofs/Lib.antt:34-52`<br>**Notes:** Needed for raw pointers and a list of unsupported cases.
+- **Memory safety of safe and `unsafe` code**<br>**Status:** exists · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/README.md:8`, `rattle/docs/THREAT_MODEL.md:11`<br>**Notes:** Only for proved builds without foreign code.
+- **Temporal safety of the heap (use after free, double free)**<br>**Status:** partial · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/docs/THREAT_MODEL_DETAILS.md:19`, `rattle/logic/README.md:132`<br>**Notes:** Not undefined in MIR. Ruled out by the library's contracts and the logic, which are trusted definitions.
+- **Side channels and constant time**<br>**Status:** missing · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/docs/THREAT_MODEL.md:17`, `rattle/docs/THREAT_MODEL_DETAILS.md:260`, `rattle/logic/assembly/README.md:77`<br>**Notes:** A search of the sources found no definition either (see section 13).
+- **Axioms inside the logic**<br>**Status:** none · **Classification:** ABSENT<br>**Evidence:** Search of `rattle/logic` (section 14)<br>**Notes:** Upstream agrees (`rattle/logic/README.md:84`).
+- **Opt-in classical axioms for user crates**<br>**Status:** exists · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/docs/REFERENCE.md:383-395`<br>**Notes:** Excluded middle and choice. Printed in the verdict.
+- **Foreign code**<br>**Status:** partial · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/logic/foreign/README.md:3-9`, `rattle/docs/THREAT_MODEL.md:45`<br>**Notes:** Each contract is an axiom. No theorem covers the executable.
+- **Theorem from MIR to the x86-64 Linux executable**<br>**Status:** exists · **Classification:** VERIFIED<br>**Evidence:** `rattle/compiler/backend/codegen/specs/Program.antt:78-88`, `rattle/compiler/backend/refinement/linux/specs/Executable.antt:4`, `:35-69`<br>**Notes:** Statement read. Its proof was not read.
+- **Machine code inside a program (`asm fn`)**<br>**Status:** exists · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/logic/assembly/README.md:3`, `:20-23`, `rattle/logic/routines/README.md:3-11`<br>**Notes:** Pure computation on its arguments only.
+- **Async functions and coroutines**<br>**Status:** exists · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/logic/README.md:16`, `rattle/logic/checker/README.md:38-46`<br>**Notes:** No contract says that a future ever becomes ready (`rattle/logic/README.md:187`).
+- **Contracts about IO**<br>**Status:** partial · **Classification:** DOCUMENTED UPSTREAM · **Evidence:** `rattle/logic/README.md:122`<br>**Notes:** "A placeholder for a design that is still to come."
+- **Signal handlers, shared mappings, device memory, interrupts**<br>**Status:** missing · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/logic/semantics/README.md:110`, `:113`<br>**Notes:** Signals are read from a descriptor instead (`rattle/logic/linux/calls/src/Calls.antt:561-565`).
+- **Bounds on time, memory and stack**<br>**Status:** missing · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/docs/THREAT_MODEL_DETAILS.md:257`, `README.md:83`
+- **Targets other than x86-64 Linux**<br>**Status:** missing · **Classification:** DOCUMENTED UPSTREAM<br>**Evidence:** `rattle/logic/semantics/README.md:10`, `rattle/README.md:25`<br>**Notes:** The target is a parameter of the semantics (`rattle/logic/semantics/README.md:10`). How many `Target` values exist in the tree (tests and backend lemmas define some locally) was not counted. (UNKNOWN)
 
 ## Details per topic
 
@@ -254,13 +254,13 @@ A generated proof with author-answered goals, `rattle/tests/programs/cat`:
 
 Searches run over `rattle/logic` (all file types unless noted):
 
-| Words | Matches | Examples |
-|---|---|---|
-| `axiom` (case-insensitive) | 8 in 4 files, none of them an axiom declaration | `rattle/logic/README.md:84` ("with no axiom"), `rattle/logic/foreign/src/Linking.antt:142-143` (a parameter named `Axioms`), `rattle/logic/foreign/src/Verified.antt:6`, `:8`, `:61` (comments) |
-| `sorry`, `admit`, `admitted`, `Admitted`, `postulate` (whole words) | 0 | |
-| `TODO`, `FIXME`, `XXX`, `HACK` (whole words) | 2 | `rattle/logic/contracts/src/Objects.antt:92`, `rattle/logic/generated/src/Linking.antt:128` |
-| `trusted` (case-insensitive) | 49 matching lines in 42 files, 36 of those lines in 35 `.antt` files (the other 13 are in READMEs, `rattle/logic/generated/BUILD.bazel` and `rattle/logic/linux/generate.sh`) | 7 lines mark trusted definitions (section 1 and `rattle/logic/generated/src/Source.antt:4`), 28 lines mark `Proofs` modules as not trusted, 1 is a caveat in `Source.antt:7` |
-| Proof holes in `.antt`: `{!`, a line that is only `?`, the word `hole` (whole word, case-sensitive) | 0 holes | 10 matches of the word "hole", all about memory ranges or type patterns. Case-insensitive, 29 lines match, the extra ones being an assertion variable named `Hole` in `rattle/logic/types/src/Builtin/Nested.antt` (`rattle/logic/sep/src/State/Allocating.antt:378`, `rattle/logic/descriptions/src/Variance.antt:4`) |
+<!-- A list, because a table of these cells is wider than the page. Each item starts with: Words. -->
+
+- **`axiom` (case-insensitive)**<br>**Matches:** 8 in 4 files, none of them an axiom declaration<br>**Examples:** `rattle/logic/README.md:84` ("with no axiom"), `rattle/logic/foreign/src/Linking.antt:142-143` (a parameter named `Axioms`), `rattle/logic/foreign/src/Verified.antt:6`, `:8`, `:61` (comments)
+- **`sorry`, `admit`, `admitted`, `Admitted`, `postulate` (whole words)**<br>**Matches:** 0
+- **`TODO`, `FIXME`, `XXX`, `HACK` (whole words)**<br>**Matches:** 2<br>**Examples:** `rattle/logic/contracts/src/Objects.antt:92`, `rattle/logic/generated/src/Linking.antt:128`
+- **`trusted` (case-insensitive)**<br>**Matches:** 49 matching lines in 42 files, 36 of those lines in 35 `.antt` files (the other 13 are in READMEs, `rattle/logic/generated/BUILD.bazel` and `rattle/logic/linux/generate.sh`)<br>**Examples:** 7 lines mark trusted definitions (section 1 and `rattle/logic/generated/src/Source.antt:4`), 28 lines mark `Proofs` modules as not trusted, 1 is a caveat in `Source.antt:7`
+- Proof holes in `.antt`: `{!`, a line that is only `?`, the word `hole` (whole word, case-sensitive)<br>**Matches:** 0 holes<br>**Examples:** 10 matches of the word "hole", all about memory ranges or type patterns. Case-insensitive, 29 lines match, the extra ones being an assertion variable named `Hole` in `rattle/logic/types/src/Builtin/Nested.antt` (`rattle/logic/sep/src/State/Allocating.antt:378`, `rattle/logic/descriptions/src/Variance.antt:4`)
 
 (VERIFIED for every row)
 
@@ -367,22 +367,22 @@ What blocks it:
 
 Corrections made in this file:
 
-| Claim | Was | Now | Evidence |
-|---|---|---|---|
-| Number of libraries under `rattle/logic` (Summary 1, section 1) | 25 libraries | 24 libraries | `git ls-files rattle/logic`: 24 folders plus `README.md` |
-| Files per library (section 1) | Counts presented as `.antt` counts (sum 2,147, not 2,021) | `.antt` counts (`contracts` 593 ... `routines` 4, sum 2,021), with the all-file counts kept and labelled as such | `git ls-files rattle/logic`, filtered on `.antt` |
-| File counts per semantics sub-library (section 2) | `language` 57, `machine` 44, `denotation` 25, `ieee` 14, `trees` 12, `memory` 12, `integers` 7 as file counts | `.antt`: 53, 40, 21, 10, 8, 8, 5; the old figures are all tracked files | `git ls-files rattle/logic/semantics` |
-| Trust headers (section 1) | Six libraries say "This library is trusted" | Five say that phrase; `descriptions` says "and is trusted"; `semantics` declares trust in its README | `rattle/logic/descriptions/src/Lib.antt:4-5`, the five `src/Lib.antt:4` |
-| `IsCorrect` contents (Summary 3) | "every thread returns" unconditionally | Termination only if `total`; thread return only if `total` and not `detaches` | `rattle/logic/guarantees/src/Guarantee.antt:127-132` |
-| Search for `trusted` (section 14) | 46 in 42 files, 36 in `.antt` | 49 matching lines in 42 files; 36 lines in 35 `.antt` files | `git grep -i -c trusted` over `rattle/logic` |
-| Search for `hole` (section 14) | "10 matches of the word" (case unstated) | 10 case-sensitive; 29 lines case-insensitive, extras are a variable `Hole` | `rattle/logic/types/src/Builtin/Nested.antt:61-204` |
-| Script of `main-by_hand` (section 11) | 10 steps, "one per MIR statement" | The 13 steps as written, repeats included; the per-statement claim dropped | `rattle/tests/programs/operations/proofs/Lib.antt:39-52` |
-| Total code and IO (section 8) | "except to print a panic" cited to `REFERENCE.md:134` and `THREAT_MODEL.md:13` | That phrase cited to `THREAT_MODEL_DETAILS.md:17`; the foreign-function exception stays on `REFERENCE.md:134` | `rattle/docs/THREAT_MODEL_DETAILS.md:17`, `rattle/docs/REFERENCE.md:134` |
-| Loop measures (section 8) | Each loop of a total function needs a measure | Each loop but a `for`; in partial code only loops under a leveled lock | `rattle/compiler/proving/derivation/README.md:39` |
-| `encoding` crate (Relevance) | "described as an encoder and a decoder both proved against one reference parser" | A related-work entry naming EverParse and the idea taken; the crate's proofs were not read | `rattle/RELATED_WORK.md:3`, `:15` |
-| Cryptography via `asm fn` (Relevance) | Crypto correctness expressible "as the zlib example shows" | zlib is non-cryptographic; extension to crypto marked as inference; no AES, SHA or ADX in `asm fn` | `README.md:47`, `rattle/logic/assembly/README.md:71` |
-| Descriptor kinds for U1 (Relevance, TUN) | "no character device except" six named ones | The list also has terminals and block devices; still no TUN device | `x86-model/x86-user/docs/CLAIM.md:232-235` |
-| Targets (inventory table) | "with one instance" | Parameter confirmed; number of `Target` values not counted (UNKNOWN) | `rattle/logic/semantics/README.md:10`; several local `Target` values under `rattle/compiler/backend` |
+<!-- A list, because a table of these cells is wider than the page. Each item starts with: Claim. -->
+
+- **Number of libraries under `rattle/logic` (Summary 1, section 1)**<br>**Was:** 25 libraries · **Now:** 24 libraries<br>**Evidence:** `git ls-files rattle/logic`: 24 folders plus `README.md`
+- **Files per library (section 1)**<br>**Was:** Counts presented as `.antt` counts (sum 2,147, not 2,021)<br>**Now:** `.antt` counts (`contracts` 593 ... `routines` 4, sum 2,021), with the all-file counts kept and labelled as such<br>**Evidence:** `git ls-files rattle/logic`, filtered on `.antt`
+- **File counts per semantics sub-library (section 2)**<br>**Was:** `language` 57, `machine` 44, `denotation` 25, `ieee` 14, `trees` 12, `memory` 12, `integers` 7 as file counts<br>**Now:** `.antt`: 53, 40, 21, 10, 8, 8, 5; the old figures are all tracked files<br>**Evidence:** `git ls-files rattle/logic/semantics`
+- **Trust headers (section 1)**<br>**Was:** Six libraries say "This library is trusted"<br>**Now:** Five say that phrase; `descriptions` says "and is trusted"; `semantics` declares trust in its README<br>**Evidence:** `rattle/logic/descriptions/src/Lib.antt:4-5`, the five `src/Lib.antt:4`
+- **`IsCorrect` contents (Summary 3)**<br>**Was:** "every thread returns" unconditionally<br>**Now:** Termination only if `total`; thread return only if `total` and not `detaches`<br>**Evidence:** `rattle/logic/guarantees/src/Guarantee.antt:127-132`
+- **Search for `trusted` (section 14)**<br>**Was:** 46 in 42 files, 36 in `.antt`<br>**Now:** 49 matching lines in 42 files; 36 lines in 35 `.antt` files<br>**Evidence:** `git grep -i -c trusted` over `rattle/logic`
+- **Search for `hole` (section 14)**<br>**Was:** "10 matches of the word" (case unstated)<br>**Now:** 10 case-sensitive; 29 lines case-insensitive, extras are a variable `Hole`<br>**Evidence:** `rattle/logic/types/src/Builtin/Nested.antt:61-204`
+- **Script of `main-by_hand` (section 11)**<br>**Was:** 10 steps, "one per MIR statement"<br>**Now:** The 13 steps as written, repeats included; the per-statement claim dropped<br>**Evidence:** `rattle/tests/programs/operations/proofs/Lib.antt:39-52`
+- **Total code and IO (section 8)**<br>**Was:** "except to print a panic" cited to `REFERENCE.md:134` and `THREAT_MODEL.md:13`<br>**Now:** That phrase cited to `THREAT_MODEL_DETAILS.md:17`; the foreign-function exception stays on `REFERENCE.md:134`<br>**Evidence:** `rattle/docs/THREAT_MODEL_DETAILS.md:17`, `rattle/docs/REFERENCE.md:134`
+- **Loop measures (section 8)**<br>**Was:** Each loop of a total function needs a measure<br>**Now:** Each loop but a `for`; in partial code only loops under a leveled lock<br>**Evidence:** `rattle/compiler/proving/derivation/README.md:39`
+- **`encoding` crate (Relevance)**<br>**Was:** "described as an encoder and a decoder both proved against one reference parser"<br>**Now:** A related-work entry naming EverParse and the idea taken; the crate's proofs were not read<br>**Evidence:** `rattle/RELATED_WORK.md:3`, `:15`
+- **Cryptography via `asm fn` (Relevance)**<br>**Was:** Crypto correctness expressible "as the zlib example shows"<br>**Now:** zlib is non-cryptographic; extension to crypto marked as inference; no AES, SHA or ADX in `asm fn`<br>**Evidence:** `README.md:47`, `rattle/logic/assembly/README.md:71`
+- **Descriptor kinds for U1 (Relevance, TUN)**<br>**Was:** "no character device except" six named ones<br>**Now:** The list also has terminals and block devices; still no TUN device<br>**Evidence:** `x86-model/x86-user/docs/CLAIM.md:232-235`
+- **Targets (inventory table)**<br>**Was:** "with one instance"<br>**Now:** Parameter confirmed; number of `Target` values not counted (UNKNOWN)<br>**Evidence:** `rattle/logic/semantics/README.md:10`; several local `Target` values under `rattle/compiler/backend`
 
 Added by this review: the section 14 searches were repeated over the 37 link targets under `rattle/third_party`, with no axiom, hole or TODO found (section 14).
 

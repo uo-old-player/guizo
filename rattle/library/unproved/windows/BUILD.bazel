@@ -1,0 +1,11 @@
+# Copyright 2026 Guizo project
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+
+# It has no theorem: nothing models Windows. ../../../tests/windows/library builds it from its sources, and not this rule.
+rattle_library(
+    name = "windows",
+    proved = False,
+    tags = ["manual"],
+)

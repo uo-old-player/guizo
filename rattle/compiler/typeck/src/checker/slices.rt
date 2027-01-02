@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: an index of the user's own may pick one element of a slice.
 
 //! Indexing, and unsized places: `*vec` and `base[start..end]`.
 //!
@@ -377,7 +378,7 @@ impl<'src> Checker<'src> {
                 .cx
                 .add(ExprKind::Elements(base), slice, self.cx.span(base));
         }
-        Some(Operand::not_sized(self.subslice(span, whole, index)?))
+        self.subslice(span, whole, index)
     }
 
     /// Of an array or a slice. Text has none.
@@ -436,29 +437,48 @@ impl<'src> Checker<'src> {
     }
 
     /// The range has to cut each kind of slice that `whole` can lend.
-    fn subslice(&mut self, span: Span, whole: Expr, range: Expr) -> Option<Expr>
+    /// An index that lends an array of one picks an element, as `unsized_index` in std says.
+    fn subslice(&mut self, span: Span, whole: Expr, range: Expr) -> Option<Operand>
         requires { HasExpr self.old.cx whole × HasExpr self.old.cx range }
-        ensures { Grows self.old.cx self.new.cx × IfSome result (HasExpr self.new.cx) }
+        ensures { Grows self.old.cx self.new.cx × IfSome result (HasOperand self.new.cx) }
     {
         let (ty, trait_id) = (self.cx.ty(whole), self.cx.lang(LangItem::Subslice)?);
-        self.require_cut(span, trait_id, range, ty);
+        let picked = self.require_cut(span, trait_id, range, ty);
         if let Some((Access::Unique, element)) = self.cx.as_slice(ty)
             && !self.cx.has_reported()
         {
             let shared = self.wide_type(LangItem::RefSlice, element)?;
             self.require_cut(span, trait_id, range, shared);
         }
-        Some(self.cx.add(ExprKind::Subslice(whole, range), ty, span))
+        let part = self.cx.add(ExprKind::Subslice(whole, range), ty, span);
+        let Some(element) = picked else {
+            return Some(Operand::not_sized(part));
+        };
+        let word = self.scalar(Scalar::Int(IntTy::Usize));
+        let first = self.cx.add(ExprKind::Constant(0), word, span);
+        Some(Operand::sized(
+            self.cx.add(ExprKind::Index(part, first), element, span),
+        ))
     }
 
-    fn require_cut(&mut self, span: Span, trait_id: ItemId, range: Expr, slice: Ty)
+    /// It gives the element's type if that is what the index picks.
+    fn require_cut(&mut self, span: Span, trait_id: ItemId, range: Expr, slice: Ty) -> Option<Ty>
         requires {
             HasTrait self.old.cx trait_id × HasExpr self.old.cx range × HasTy self.old.cx slice
         }
-        ensures { Grows self.old.cx self.new.cx }
+        ensures { Grows self.old.cx self.new.cx × IfSome result (HasTy self.new.cx) }
     {
         let output = self.require_output(span, trait_id, &[self.cx.ty(range), slice]);
+        if let Some((access, element)) = self.cx.as_slice(slice) {
+            let array = self.array_of(element, 1);
+            let lent = self.cx.reference(access, array);
+            if self.head(output) == self.head(lent) && self.cx.may_unify(output, lent) {
+                self.expect(span, output, lent);
+                return Some(element);
+            }
+        }
         self.expect(span, output, slice);
+        None
     }
 
     /// Requires a trait, and gives its associated type.

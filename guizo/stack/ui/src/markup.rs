@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/ui/src/markup.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
 // Modified by the Guizo project: this note was added, and nothing else changed.
 
 //! The `markup!` macro: write an element tree the way HTML reads.
@@ -38,6 +38,9 @@
 //! `..attrs` spreads a component's caller-given [`crate::props::Attrs`]
 //! onto the tag: the tag's own attributes win, and `class` joins both.
 //!
+//! `island: ...` makes the tag an island ([`crate::island`]): the one part of
+//! a static page that the browser gets code for.
+//!
 //! Names that are Rust keywords are written raw: `r#type`, `r#for`,
 //! `r#loop`, `r#async`, `r#use`. Names with a dash use `_` (`aria_label`,
 //! `http_equiv`). Any other name, such as `data-id`, is written as a string,
@@ -48,6 +51,7 @@
 //! that reaches the recursion limit needs `#![recursion_limit = "256"]`.
 
 use crate::element::{BuildError, Element, Node};
+use crate::island::Island;
 
 /// The tags `markup!` accepts. Each constant is the name the node gets.
 #[allow(non_upper_case_globals)]
@@ -291,12 +295,13 @@ pub struct Builder {
     attrs: Vec<(String, String)>,
     spread: Vec<(String, String)>,
     children: Vec<Element>,
+    island: Option<String>,
     error: Option<BuildError>,
 }
 
 impl Builder {
     pub fn new(tag: &'static str) -> Builder {
-        Builder { tag, key: None, attrs: Vec::new(), spread: Vec::new(), children: Vec::new(), error: None }
+        Builder { tag, key: None, attrs: Vec::new(), spread: Vec::new(), children: Vec::new(), island: None, error: None }
     }
 
     pub fn key(&mut self, key: impl std::fmt::Display) {
@@ -326,11 +331,34 @@ impl Builder {
         }
     }
 
+    /// Makes this tag an island (`island: ...`): the island's attributes, and
+    /// its view as the only child.
+    pub fn island(&mut self, island: Result<Island, BuildError>) {
+        match island {
+            Ok(island) => {
+                self.island = Some(island.name().to_owned());
+                let (attrs, view) = island.into_parts();
+                self.attrs.extend(attrs);
+                self.children.push(view);
+            }
+            Err(error) => {
+                self.error.get_or_insert(error);
+            }
+        }
+    }
+
     /// The node, built with the same checks as by hand: names, repeated
     /// attributes, children of void tags and repeated keys.
     pub fn finish(mut self) -> Result<Element, BuildError> {
         if let Some(error) = self.error {
             return Err(error);
+        }
+        if let Some(name) = &self.island
+            && self.children.len() != 1
+        {
+            return Err(BuildError::Island(format!(
+                "the tag of island `{name}` holds other children: draw them in the island's view, or beside that tag"
+            )));
         }
         for (name, value) in std::mem::take(&mut self.spread) {
             match self.attrs.iter_mut().find(|(have, _)| *have == name) {
@@ -369,6 +397,10 @@ macro_rules! markup {
     };
     (@body $b:ident; key : $value:expr $(, $($rest:tt)*)?) => {
         $b.key($value);
+        $crate::markup!(@body $b; $($($rest)*)?);
+    };
+    (@body $b:ident; island : $value:expr $(, $($rest:tt)*)?) => {
+        $b.island($value);
         $crate::markup!(@body $b; $($($rest)*)?);
     };
     (@body $b:ident; $name:ident : $value:expr $(, $($rest:tt)*)?) => {

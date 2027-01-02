@@ -1,0 +1,19 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "lsp-hover-format"
+fault = "The commit that corrected it in rattlelang (rattlelang/rattle 6834591a836af922612726a2b98eea52d4b458f0)."
+title = "A hover in the wrong format"
+anchor = "lsp-hover-format"
+part = "The language server"
+base = "An editor says in which format it wants the text of a hover. The server always sent Markdown."
+here = "It sends the format that the editor lists first."
+credit = "The correction is by kanishcancode, of the fork rattlelang/rattle. Open Rattle has it too, and the test is as it is there."
+author = "kanishcancode"
+from = ["https://github.com/rattlelang/rattle/commit/6834591a836af922612726a2b98eea52d4b458f0"]
+patch_ids = ["d6e829d537b5de6273c18f4229724fe445d80725"]
+commit = "e1c718dae3ccffffbab37eb2c2912e87ec053d09"
+taken_out_by = "guizo/registry/corrections/out/lsp-hover-format.patch"
+tests = "-p antt-lsp --lib -- tests::hover_uses_the_first_format"
+fails = ["tests::hover_uses_the_first_format_the_client_and_server_share"]

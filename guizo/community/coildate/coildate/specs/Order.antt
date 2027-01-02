@@ -1,0 +1,9 @@
+-- The order of dates: by the year, then by the month, then by the day. `in-order` proves that it is that of their
+-- numbers.
+
+from Rattle.coildate.types use date-Date as Date
+from Rattle.core.specs.Traits.Cmp use Ordering, and_then, nat_cmp
+
+abbrev pub compare : Date → Date → Ordering
+compare x y =
+    and_then (nat_cmp x.year y.year) (and_then (nat_cmp x.month y.month) (nat_cmp x.day y.day))

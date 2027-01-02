@@ -1,0 +1,43 @@
+//! Each reader gets only the bytes left in its enclosing section.
+
+use crate::DecodeError;
+use integers::{VarintError, decode_varint};
+ghost { use Rattle.format.specs.Reader as twin };
+
+pub fn byte(input: &mut &[u8]) -> Result<u8, DecodeError>
+    ensures exact { twin.leaving result input.new.now ≡ twin.byte input.old.now }
+    ensures step { (n : ℕ) → result ≡ Ok n → length input.new.now < length input.old.now }
+{
+    let [b, rest @ ..] = *input else {
+        return Err(DecodeError::Truncated);
+    };
+    *input = rest;
+    Ok(*b)
+}
+
+pub fn number(input: &mut &[u8]) -> Result<usize, DecodeError>
+    ensures exact { twin.leaving result input.new.now ≡ twin.integer input.old.now }
+    ensures bound { (n : ℕ) → result ≡ Ok n → n ≤ 4294967295 }
+    ensures left { length input.new.now ≤ length input.old.now }
+{
+    match decode_varint(*input, 0) {
+        Ok(n) => {
+            *input = input.split_at(n.next_offset).1;
+            Ok(n.value as usize)
+        }
+        Err(VarintError::Truncated) => Err(DecodeError::TruncatedVarint),
+        Err(VarintError::Overflow) => Err(DecodeError::IntegerOverflow),
+    }
+}
+
+pub fn piece<'a>(input: &mut &'a [u8], n: usize) -> Result<&'a [u8], DecodeError>
+    ensures exact { (elim result [ Ok s ↦ Ok (s.now, input.new.now) | Err e ↦ Err e ]) ≡ twin.piece n input.old.now }
+    ensures left { length input.new.now ≤ length input.old.now }
+{
+    if n > input.len() {
+        return Err(DecodeError::Truncated);
+    }
+    let (head, rest) = input.split_at(n);
+    *input = rest;
+    Ok(head)
+}

@@ -1,0 +1,24 @@
+# Copyright 2026 Qubitpage
+# SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project: the crate has only the link for ARM64 Linux.
+
+load("//bazel:rules.bzl", "rattle_library")
+
+# Nothing in this crate is proved, and no proved crate or program may use it (see src/lib.rt).
+rattle_library(
+    name = "linux_arm64",
+    proved = False,
+    deps = [
+        "//compiler/backend/abi/tables",
+        "//compiler/backend/arm64",
+        "//compiler/backend/codegen",
+        "//compiler/backend/link",
+        "//compiler/backend/link/prune:link_prune",
+        "//compiler/backend/object",
+        "//compiler/backend/runtime",
+        "//compiler/base",
+        "//compiler/limits",
+        "//compiler/pool",
+        "//library/std",
+    ],
+)

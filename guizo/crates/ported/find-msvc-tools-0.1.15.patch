@@ -1,0 +1,23 @@
+find-msvc-tools 0.1.15, MIT OR Apache-2.0, https://github.com/rust-lang/cc-rs
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/find_tools.rs
++++ b/src/find_tools.rs
+@@ -65,7 +65,7 @@
+ #[non_exhaustive]
+ pub enum Env {
+     Owned(OsString),
+-    Arced(Arc<OsStr>),
++    Arced(Arc<OsString>),
+ }
+ 
+ impl AsRef<OsStr> for Env {
+@@ -75,7 +75,7 @@
+ }
+ 
+ impl Deref for Env {
+-    type Target = OsStr;
++    type Target = OsString;
+ 
+     fn deref(&self) -> &Self::Target {
+         match self {

@@ -1,0 +1,34 @@
+regex-syntax 0.8.12, MIT OR Apache-2.0, https://github.com/rust-lang/regex
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/hir/print.rs
++++ b/src/hir/print.rs
+@@ -315,7 +315,7 @@
+ 
+     fn write_literal_byte(&mut self, b: u8) -> fmt::Result {
+         if b <= 0x7F && !b.is_ascii_control() && !b.is_ascii_whitespace() {
+-            self.write_literal_char(char::try_from(b).unwrap())
++            self.write_literal_char(char::from(b))
+         } else {
+             write!(self.wtr, "(?-u:\\x{b:02X})")
+         }
+@@ -323,7 +323,7 @@
+ 
+     fn write_literal_class_byte(&mut self, b: u8) -> fmt::Result {
+         if b <= 0x7F && !b.is_ascii_control() && !b.is_ascii_whitespace() {
+-            self.write_literal_char(char::try_from(b).unwrap())
++            self.write_literal_char(char::from(b))
+         } else {
+             write!(self.wtr, "\\x{b:02X}")
+         }
+--- a/src/hir/translate.rs
++++ b/src/hir/translate.rs
+@@ -830,7 +830,7 @@
+             Some(byte) => byte,
+         };
+         if byte <= 0x7F {
+-            return Ok(Either::Left(char::try_from(byte).unwrap()));
++            return Ok(Either::Left(char::from(byte)));
+         }
+         if self.trans().utf8 {
+             return Err(self.error(lit.span, ErrorKind::InvalidUtf8));

@@ -1,0 +1,13 @@
+Rattle VCDIFF
+Copyright 2026 Rattle VCDIFF contributors
+
+The Linux executables include code from Anthropic's Rattle libraries.
+The release archive contains the Rattle license, notices and third-party
+attributions under notices/. UPSTREAM.lock identifies the compiler revision.
+
+This is an independent project. The other decoders named in the benchmark
+reports are separate projects. The archive does not distribute those tools.
+
+The Linux 0.2 checksum code adapts Anthropic's Rattle zlib example and
+the adler2 code by Jonas Schievink, modified by Anthropic. See
+notices/checksum/ in the binary archive and checksum/ in the source tree.

@@ -1,0 +1,36 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "What turns the x86-64 code of a program into that of ARM64, and what writes the file of the program. By Qubitpage, in [commit 7ba930c0](https://github.com/lambda-world-zen/rattle-zen/commit/7ba930c0da791bd5e48c6f04a87bb947c404acfa) of their fork. Here it translates a system call of x86-64 too, so that the runtime needs no change. No recorded run has tried it on ARM64 yet."
+files = [
+  "rattle/compiler/backend/arm64/BUILD.bazel",
+  "rattle/compiler/backend/arm64/asm/build.sh",
+  "rattle/compiler/backend/arm64/asm/emu.c",
+  "rattle/compiler/backend/arm64/asm/entry.S",
+  "rattle/compiler/backend/arm64/src/blob.rt",
+  "rattle/compiler/backend/arm64/src/decode.rt",
+  "rattle/compiler/backend/arm64/src/emit.rt",
+  "rattle/compiler/backend/arm64/src/lib.rt",
+  "rattle/compiler/backend/arm64/src/vectors.rt",
+  "rattle/compiler/backend/linux_arm64/src/elf.rt",
+]
+
+[[tests]]
+text = "The program `link_arm64`, which makes a program for Linux on ARM64 from the objects of one for x86-64, and what builds and runs test programs with it. Nothing about them is proved."
+files = [
+  "rattle/compiler/backend/linux_arm64/BUILD.bazel",
+  "rattle/compiler/backend/linux_arm64/src/lib.rt",
+  "rattle/compiler/cli/link_arm64/BUILD.bazel",
+  "rattle/compiler/cli/link_arm64/src/main.rt",
+  "rattle/tests/arm64/differences.py",
+  "rattle/tests/arm64/run.py",
+  "rattle/tests/windows/programs/build.py",
+]
+
+[[tests]]
+text = "The test `other_layouts` makes the system calls of Linux that ARM64 lacks or lays out otherwise: `select`, `getdents`, `utimes`, `utime`, `futimesat`, `mknod`, and `pipe2` and `openat2` with their flags."
+files = [
+  "rattle/tests/programs/linux/other_layouts/BUILD.bazel",
+  "rattle/tests/programs/linux/other_layouts/src/main.rt",
+]

@@ -1,0 +1,8 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Only `asm!` writes the text of the function that it becomes.
+#[assembled = "() {}"]
+unsafe extern "C" {
+    fn mine(words: *mut u64);
+}

@@ -1,0 +1,7 @@
+# Copyright 2026 Bhavay Garg
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/examples/zlib/benchmark/run.sh"
+kind = "modified"
+reason = "The report reads the CPU model under its English label. The benchmark captures that summary in the C locale, and its extended diagnostics keep the caller's locale. Port of cddef9d252a87674139b8f9f93e3316f2b16b49b from bhavaygrg/rattle, with a test of the runner."

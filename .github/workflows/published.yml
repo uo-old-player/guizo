@@ -27,6 +27,7 @@ jobs:
     outputs:
       version: ${{ steps.record.outputs.version }}
       address: ${{ steps.record.outputs.address }}
+      signed_in: ${{ steps.record.outputs.signed_in }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,6 +43,9 @@ jobs:
           record=$(sed -n 's/^record = "\(.*\)"$/\1/p' guizo/toolchain/released.toml)
           version=$(jq -er .build_info.version "guizo/measurements/$record")
           echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+          # The repository that packed and signed it. The forge does not rename that when the project moves.
+          signed_in=$(jq -er '.build_info.packed_by | capture("^https://github.com/(?<it>[^/]+/[^/]+)/actions/runs/") | .it' "guizo/measurements/$record")
+          echo "signed_in=$signed_in" | tee -a "$GITHUB_OUTPUT"
           address=$(sed -n 's/^ADDRESS = "\(.*\)"$/\1/p' guizo/site/build.py)
           echo "address=${address:?}" | tee -a "$GITHUB_OUTPUT"
 
@@ -94,15 +98,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.offered.outputs.version }}
           ADDRESS: ${{ needs.offered.outputs.address }}
+          SIGNED_IN: ${{ needs.offered.outputs.signed_in }}
         shell: bash
         run: |
           gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern '*.tar.zst' --pattern SHA256SUMS --pattern install.sh
           # What the compiler is made of, which the first three versions did not say.
           if grep -q 'cdx.json$' SHA256SUMS; then
             gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern '*.cdx.json'
-            gh attestation verify ./*.tar.zst --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/toolchain.yml" \
+            gh attestation verify ./*.tar.zst --owner "${SIGNED_IN%/*}" --signer-workflow "$SIGNED_IN/.github/workflows/toolchain.yml" \
               --predicate-type https://cyclonedx.org/bom
           fi
           sha256sum --check --ignore-missing SHA256SUMS
-          gh attestation verify ./*.tar.zst --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/toolchain.yml"
+          gh attestation verify ./*.tar.zst --owner "${SIGNED_IN%/*}" --signer-workflow "$SIGNED_IN/.github/workflows/toolchain.yml"
           curl -fsSL "${ADDRESS}install.sh" | cmp - install.sh

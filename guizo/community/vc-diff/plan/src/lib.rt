@@ -1,0 +1,408 @@
+//! Plan file I/O from lengths and patch bytes alone. No reads of the dictionary.
+#![targets("x86_64-linux")]
+#![total]
+
+use addresses::Cache;
+use format::{DecodeError, header};
+use format::code::Op;
+use format::reader::{byte, number, piece};
+use instructions::lookup;
+
+ghost { from Rattle.format.specs.Reader use Bytes };
+ghost { use Rattle.format.specs.Instructions as inst };
+ghost { use Rattle.format.specs.Window as twin };
+ghost { from Rattle.addresses.specs use view };
+
+#[derive(Clone, Copy)]
+pub enum Part<'a> {
+    Read(usize, usize),
+    Literal(&'a [u8]),
+    Fill(u8, usize),
+    Back(usize, usize),
+    Tile(&'a [u8], usize),
+}
+
+// A range of prior output known to repeat the given literal from its first byte.
+#[derive(Clone, Copy)]
+struct Pattern<'a> {
+    start: usize,
+    count: usize,
+    literal: &'a [u8],
+}
+
+#[derive(Drop)]
+pub struct Window<'a> {
+    pub offset: usize,
+    pub length: usize,
+    pub size: usize,
+    pub parts: Vec<Part<'a>>,
+}
+
+fn push<'a>(
+    op: Op, dictionary: usize, size: usize, end: usize,
+    data: &mut &'a [u8], codes: &mut &[u8], addrs: &mut &[u8],
+    cache: &mut Cache, parts: &mut Vec<Part<'a>>, last: &mut Pattern<'a>,
+) -> Result<usize, DecodeError>
+    ghost src: { Bytes }
+    requires bounds { dictionary ≤ 4294967295 × size ≤ 4294967295 × end ≤ size }
+    requires source { length src ≡ dictionary }
+    requires written { length (specs.render src parts.old) ≡ end }
+    requires safe { specs.Ready src [] parts.old }
+    ensures safe { (n : ℕ) → result ≡ Ok n → specs.Ready src [] parts.new }
+    requires known { specs.Known last.old (specs.render src parts.old) }
+    ensures track { (n : ℕ) → result ≡ Ok n → specs.Known last.new (specs.render src parts.new) }
+    ensures in_bounds { (n : ℕ) → result ≡ Ok n → n ≤ size }
+    ensures left { length codes.new.now ≤ length codes.old.now }
+    ensures produced {
+        (n : ℕ) → result ≡ Ok n → length (specs.render src parts.new) ≡ n
+    }
+    ensures exact {
+        (elim result [
+          Ok n ↦ Ok (inst.state data.new.now codes.new.now addrs.new.now (view cache.new) (specs.render src parts.new))
+          | Err e ↦ Err e ])
+        ≡ inst.apply op src size
+            (inst.state data.old.now codes.old.now addrs.old.now (view cache.old) (specs.render src parts.old))
+    }
+{
+    let fixed = match op {
+        Op::Nop => return Ok(end),
+        Op::Run => 0,
+        Op::Add(n) => n,
+        Op::Copy(n, _) => n,
+    };
+    let n = if fixed == 0 { number(codes)? } else { fixed };
+    if n > size - end {
+        return Err(DecodeError::SizeMismatch);
+    }
+    match op {
+        Op::Nop => return Ok(end),
+        Op::Add(_) => {
+            let literal = piece(data, n)?;
+            *last = Pattern { start: end, count: n, literal };
+            parts.push(Part::Literal(literal));
+        }
+        Op::Run => {
+            parts.push(Part::Fill(byte(data)?, n));
+            *last = Pattern { start: 0, count: 0, literal: b"" };
+        }
+        Op::Copy(_, mode) => {
+            let a = addresses::read(cache, mode, dictionary + end, addrs)?;
+            if a < dictionary {
+                if n > dictionary - a {
+                    return Err(DecodeError::CrossSegmentCopy);
+                }
+                parts.push(Part::Read(a, n));
+            } else {
+                let start = a - dictionary;
+                let distance = end - start;
+                // Reuse a whole seed, or any prefix of a known periodic range.
+                // Anything more general still has the usual byte-copy semantics.
+                if start == last.start && last.literal.len() != 0
+                    && n.min(distance) <= last.count
+                    && (n <= distance || distance == last.literal.len()) {
+                    parts.push(Part::Tile(last.literal, n));
+                    last.start = end;
+                    last.count = n;
+                } else {
+                    parts.push(Part::Back(distance, n));
+                    *last = Pattern { start: 0, count: 0, literal: b"" };
+                }
+            }
+        }
+    }
+    Ok(end + n)
+}
+
+fn execute<'a>(
+    offset: usize, dictionary: usize, size: usize,
+    mut data: &'a [u8], mut codes: &[u8], mut addrs: &[u8],
+) -> Result<Window<'a>, DecodeError>
+    ghost source: { Bytes }
+    requires bounds { dictionary ≤ 4294967295 × size ≤ 4294967295 }
+    requires source { length (take dictionary (drop offset source)) ≡ dictionary }
+    ensures safe { (w : _) → result ≡ Ok w → specs.Ready (take dictionary (drop offset source)) [] w.parts }
+    ensures frame {
+        (w : _) → result ≡ Ok w →
+        (w.offset ≡ offset) × (w.length ≡ dictionary) × (w.size ≡ size)
+        × (length (specs.render (take dictionary (drop offset source)) w.parts) ≡ size)
+    }
+    ensures exact {
+        (elim result [ Ok w ↦ Ok (specs.render (take dictionary (drop offset source)) w.parts) | Err e ↦ Err e ])
+        ≡ inst.execute (take dictionary (drop offset source)) size data.now codes.now addrs.now
+    }
+{
+    if codes.len() > 1 && data.len() == size && addrs.len() == 0 && instructions::literals(data, codes) {
+        let mut parts = Vec::new();
+        parts.push(Part::Literal(data));
+        return Ok(Window { offset, length: dictionary, size, parts });
+    }
+    let mut cache = addresses::empty();
+    let mut last = Pattern { start: 0, count: 0, literal: &b""[..] };
+    let mut parts = Vec::with_capacity(codes.len().min(4096));
+    let mut end = 0;
+    let mut left = codes.len();
+    while left > 0 {
+        if codes.len() == 0 {
+            break;
+        }
+        left -= 1;
+        let (first, second) = lookup(byte(&mut codes)?);
+        end = push(first, dictionary, size, end, &mut data, &mut codes, &mut addrs, &mut cache, &mut parts, &mut last)?;
+        if let Op::Nop = second {
+            continue;
+        }
+        end = push(second, dictionary, size, end, &mut data, &mut codes, &mut addrs, &mut cache, &mut parts, &mut last)?;
+    }
+    if end != size {
+        return Err(DecodeError::SizeMismatch);
+    }
+    if data.len() != 0 || addrs.len() != 0 {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    Ok(Window { offset, length: dictionary, size, parts })
+}
+
+fn window<'a>(source_len: usize, patch: &mut &'a [u8], written: usize, limit: usize, budget: &mut usize)
+    -> Result<Option<Window<'a>>, DecodeError>
+    ghost src: { Bytes }
+    requires { length src ≡ source_len × written ≤ limit }
+    ensures exact {
+        (prior : Bytes) → length prior ≡ written →
+        (elim result [
+            Ok w ↦ elim w [
+                Some win ↦ Ok (specs.bytes src win, patch.new.now)
+                | None ↦ twin.window (Some limit) src prior patch.old.now ]
+            | Err e ↦ Err e ])
+        ≡ twin.window (Some limit) src prior patch.old.now
+    }
+    ensures safe { (w : _) → result ≡ Ok (Some w) → specs.Valid src w }
+    ensures progress {
+        (w : _) → result ≡ Ok (Some w) →
+          (written + w.size ≤ limit) × (length (specs.bytes src w) ≡ w.size)
+          × (length patch.new.now < length patch.old.now)
+    }
+{
+    let flag = byte(patch)?;
+    // A checksum depends on actual dictionary bytes. A source length alone
+    // cannot certify it or decide an error in a later window.
+    if flag > 3 {
+        return Ok(None);
+    }
+    if flag == 3 {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    // A previous target as dictionary needs the general in-memory decoder.
+    if flag == 2 {
+        return Ok(None);
+    }
+    let (dictionary, offset) = if flag == 0 { (0, 0) } else {
+        (number(patch)?, number(patch)?)
+    };
+    if offset + dictionary > source_len {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    let len = number(patch)?;
+    let mut delta = piece(patch, len)?;
+    let target = number(&mut delta)?;
+    if byte(&mut delta)? != 0 {
+        return Err(DecodeError::UnsupportedFeature);
+    }
+    let data_len = number(&mut delta)?;
+    let inst_len = number(&mut delta)?;
+    let addr_len = number(&mut delta)?;
+    if data_len + inst_len + addr_len != delta.len() {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    if target > limit - written {
+        return Err(DecodeError::OutputTooSmall);
+    }
+    // A long address stream often means many short, scattered reads.
+    // Skip the extra plan when the window repays reading a medium source.
+    // Either path checks every instruction against the same reference.
+    let dense = target / 16 <= inst_len
+        || (data_len >= inst_len / 8 && target / 128 <= inst_len);
+    let scattered = source_len >= 2 * 1024 * 1024 && source_len <= 64 * 1024 * 1024
+        && target >= source_len / 8 && target / 768 <= addr_len;
+    if addr_len != 0 && inst_len >= 4096 && (scattered || (source_len <= 16 * 1024 * 1024 && dense)) {
+        return Ok(None);
+    }
+    if inst_len > *budget {
+        return Ok(None);
+    }
+    *budget -= inst_len;
+    let (data, rest) = delta.split_at(data_len);
+    let (codes, addrs) = rest.split_at(inst_len);
+    Ok(Some(execute(offset, dictionary, target, data, codes, addrs)?))
+}
+
+/// Limit extra planning to small patches on large files. Dense patches
+/// usually exhaust the budget before the plan can be used.
+pub fn small_update(source_len: usize, patch_len: usize) -> bool {
+    source_len >= 128 * 1024 * 1024 && patch_len <= source_len / 64
+}
+
+// Each instruction byte can schedule at most two operations. A large
+// literal stays borrowed from the patch and costs only one entry.
+fn instruction_budget(source_len: usize, patch_len: usize) -> usize
+    ensures { (131072 ≤ result) × (result ≤ 2097152) }
+{
+    if small_update(source_len, patch_len) {
+        (source_len / 1024).max(131072).min(2097152)
+    } else {
+        131072
+    }
+}
+
+/// Compile file operations for an arbitrary source of this length. None asks
+/// the caller to use the existing decoder before touching the output.
+pub fn compile<'a>(source_len: usize, patch: &'a [u8], limit: usize)
+    -> Result<Option<Vec<Window<'a>>>, DecodeError>
+    ghost src: { Bytes }
+    requires { length src ≡ source_len }
+    ensures safe { (ws : _) → result ≡ Ok (Some ws) → specs.Safe src ws }
+    ensures bounded {
+        (ws : _) → result ≡ Ok (Some ws) → length (specs.windows src [] ws) ≤ limit
+    }
+    ensures exact {
+        (elim result [
+          Ok plan ↦ elim plan [
+            Some ws ↦ Ok (specs.windows src [] ws)
+            | None ↦ twin.decode_bounded src patch.now limit ]
+          | Err e ↦ Err e ])
+        ≡ twin.decode_bounded src patch.now limit
+    }
+{
+    let mut rest = header(patch)?;
+    let mut written = 0;
+    let mut left = rest.len();
+    let mut budget = instruction_budget(source_len, patch.len());
+    let mut plan = Vec::new();
+    while left > 0 {
+        if rest.len() == 0 {
+            break;
+        }
+        left -= 1;
+        if plan.len() >= 4096 {
+            return Ok(None);
+        }
+        let Some(w) = window(source_len, &mut rest, written, limit, &mut budget)? else {
+            return Ok(None);
+        };
+        written += w.size;
+        plan.push(w);
+    }
+    Ok(Some(plan))
+}
+
+/// Materialize a finite prefix of a periodic literal in a caller-owned slice.
+pub fn fill_tile(out: &mut [u8], seed: &[u8])
+    requires { 1 ≤ length seed.now }
+    ensures exact { out.new ≡ specs.tile seed.now (length out.old) }
+{
+    let n = out.len();
+    if n < seed.len() {
+        out.copy_from_slice(seed.split_at(n).0);
+    } else {
+        instructions::add(out, 0, seed);
+        bulk::extend(out, seed.len(), n - seed.len(), seed.len());
+    }
+}
+
+// Validate a single operation without building a list of file reads.
+fn advance(op: Op, dictionary: usize, size: usize, end: usize,
+           data: &mut &[u8], codes: &mut &[u8], addrs: &mut &[u8],
+           cache: &mut Cache) -> Result<usize, DecodeError>
+    requires bounds { dictionary ≤ 4294967295 × size ≤ 4294967295 × end ≤ size }
+    ensures in_bounds { (n : ℕ) → result ≡ Ok n → n ≤ size }
+    ensures left { length codes.new.now ≤ length codes.old.now }
+    ensures step {
+        (n : ℕ) → result ≡ Ok n →
+        (dict prior : Bytes) → length dict ≡ dictionary → length prior ≡ end →
+        let r = inst.apply op dict size
+            (inst.state data.old.now codes.old.now addrs.old.now (view cache.old) prior) in
+        (length (specs.prefix r) ≡ n)
+        × (r ≡ Ok (inst.state data.new.now codes.new.now addrs.new.now (view cache.new) (specs.prefix r)))
+    }
+{
+    let fixed = match op {
+        Op::Nop => return Ok(end),
+        Op::Run => 0,
+        Op::Add(n) => n,
+        Op::Copy(n, _) => n,
+    };
+    let n = if fixed == 0 { number(codes)? } else { fixed };
+    if n > size - end { return Err(DecodeError::SizeMismatch); }
+    match op {
+        Op::Nop => return Ok(end),
+        Op::Add(_) => { piece(data, n)?; }
+        Op::Run => { byte(data)?; }
+        Op::Copy(_, mode) => {
+            let a = addresses::read(cache, mode, dictionary + end, addrs)?;
+            if a < dictionary && n > dictionary - a {
+                return Err(DecodeError::CrossSegmentCopy);
+            }
+        }
+    }
+    Ok(end + n)
+}
+
+fn scan(offset: usize, dictionary: usize, size: usize,
+        mut data: &[u8], mut codes: &[u8], mut addrs: &[u8]) -> Result<(), DecodeError>
+    ghost source: { Bytes }
+    requires bounds { dictionary ≤ 4294967295 × size ≤ 4294967295 }
+    requires source { length (take dictionary (drop offset source)) ≡ dictionary }
+    ensures exact {
+        result ≡ Ok tt →
+        let r = inst.execute (take dictionary (drop offset source)) size data.now codes.now addrs.now in
+        (r ≡ Ok (specs.produced r)) × (length (specs.produced r) ≡ size)
+    }
+{
+    let mut cache = addresses::empty();
+    let mut end = 0;
+    let mut left = codes.len();
+    while left > 0 {
+        if codes.len() == 0 { break; }
+        left -= 1;
+        let (first, second) = lookup(byte(&mut codes)?);
+        end = advance(first, dictionary, size, end, &mut data, &mut codes, &mut addrs, &mut cache)?;
+        if let Op::Nop = second { continue; }
+        end = advance(second, dictionary, size, end, &mut data, &mut codes, &mut addrs, &mut cache)?;
+    }
+    if end != size { return Err(DecodeError::SizeMismatch); }
+    if !data.is_empty() || !addrs.is_empty() { return Err(DecodeError::InvalidWindowBounds); }
+    Ok(())
+}
+
+/// Certify one independent window without reading the source or building
+/// an operation list. Errors here request a retry by the ordinary decoder.
+pub fn validate_window(source_len: usize, mut input: &[u8], size: usize) -> Result<(), DecodeError>
+    ghost src: { Bytes }
+    requires { length src ≡ source_len }
+    ensures exact {
+        result ≡ Ok tt →
+        let r = twin.window (Some size) src [] input.now in
+        (r ≡ Ok (specs.output r, [])) × (length (specs.output r) ≡ size)
+    }
+{
+    let flag = byte(&mut input)?;
+    if flag > 1 { return Err(DecodeError::UnsupportedFeature); }
+    let (dictionary, offset) = if flag == 0 { (0, 0) } else {
+        (number(&mut input)?, number(&mut input)?)
+    };
+    if offset + dictionary > source_len { return Err(DecodeError::InvalidWindowBounds); }
+    let len = number(&mut input)?;
+    let mut delta = piece(&mut input, len)?;
+    if !input.is_empty() { return Err(DecodeError::InvalidWindowBounds); }
+    let target = number(&mut delta)?;
+    if target != size { return Err(DecodeError::SizeMismatch); }
+    if byte(&mut delta)? != 0 { return Err(DecodeError::UnsupportedFeature); }
+    let data_len = number(&mut delta)?;
+    let inst_len = number(&mut delta)?;
+    let addr_len = number(&mut delta)?;
+    if data_len + inst_len + addr_len != delta.len() {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    let (data, rest) = delta.split_at(data_len);
+    let (codes, addrs) = rest.split_at(inst_len);
+    scan(offset, dictionary, target, data, codes, addrs)
+}

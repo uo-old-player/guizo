@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: `asm!`.
 
 //! Expands `macro_rules!` and `cfg`. This crate is proved safe. It has no spec but
 //! `SavedToken`'s format, and is tested on programs.
@@ -15,7 +16,7 @@
 //! These can decide which rule matches: a fragment ends where the parser's grammar ends it, a derive
 //! sees no `#[derive]` or ghost field, and a variable named by a keyword has no mark.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total(derives)]
 #![never_panics]
 
@@ -30,6 +31,8 @@ mod docs;
 mod erase;
 mod fragment;
 mod matcher;
+mod older_text;
+mod platform;
 mod print;
 mod program;
 mod rs_text;
@@ -46,6 +49,7 @@ pub use contracts::{Binding, Constant};
 pub use derive::{Projection, projections_in};
 pub use erase::{ErasedFile, erase_in_file};
 use limits::Limit;
+pub use platform::Platform;
 pub use rs_text::{find_forbidden_in_rs, rs_tokens};
 pub use rules::Macro;
 pub use saved::SavedMacro;
@@ -89,6 +93,60 @@ pub enum Error {
     MisplacedCondition,
     MisplacedTest,
     ErasedBesideContract,
+    Assembly(AssemblyError),
+}
+
+/// What is wrong with an `asm!`, or not supported in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssemblyError {
+    Malformed,
+    NoTemplate,
+    Operand,
+    Register,
+    ReservedRegister,
+    OtherRegister,
+    NamedRegister,
+    Constant,
+    Place,
+    Option,
+    UnlikeOptions,
+    Hole,
+    Modifier,
+    Unused,
+}
+
+impl AssemblyError {
+    fn message(self) -> &'static str {
+        match self {
+            AssemblyError::Malformed =>
+                "this `asm!` is malformed: an operand is like `in(reg) value`, `name = out(\"eax\") place` or `inout(reg) value => place`, and no two have one name",
+            AssemblyError::NoTemplate =>
+                "an `asm!` starts with its text, as one or more string literals, which can't come from a macro yet",
+            AssemblyError::Operand =>
+                "not supported yet: an operand of `asm!` that isn't `in`, `out`, `lateout`, `inout`, `inlateout` or `const`, such as `sym` or `label`",
+            AssemblyError::Register =>
+                "`asm!` has no such register or class for an operand; it takes `reg`, `reg_abcd`, `reg_byte` and names like `\"eax\"`",
+            AssemblyError::ReservedRegister =>
+                "`asm!` can't have the registers `rsp`, `rbp`, `rbx` and `rip` as operands, as in Rust; to use `rbx`, save it in the text and restore it",
+            AssemblyError::OtherRegister =>
+                "not supported yet: a value of `asm!` in a vector, mask or x87 register; `out(\"xmm0\") _` says that one is overwritten",
+            AssemblyError::NamedRegister =>
+                "an operand of `asm!` in a register like `\"eax\"` can't have a name, since the text names the register",
+            AssemblyError::Constant =>
+                "not supported yet: a `const` operand of `asm!` that isn't an integer literal of up to 64 bits",
+            AssemblyError::Place =>
+                "not supported yet: an output of `asm!` that isn't a variable or a field of one; use a variable, and then move its value",
+            AssemblyError::Option =>
+                "not supported yet: an option of `asm!` other than `pure`, `nomem`, `readonly`, `preserves_flags`, `nostack` and `att_syntax`, or a `clobber_abi` other than \"C\", \"system\" and \"sysv64\"",
+            AssemblyError::UnlikeOptions =>
+                "`asm!` can't be both `nomem` and `readonly`, and a `pure` one is one of them and has an output",
+            AssemblyError::Hole =>
+                "the text of this `asm!` has a `{}` with no operand, or for one in a register like `\"eax\"`; a brace is written `{{` or `}}`",
+            AssemblyError::Modifier =>
+                "the text of this `asm!` has a `{:x}` whose letter doesn't fit the operand: `reg` takes `l`, `x`, `e` and `r`, `reg_abcd` also `h`, and the others none",
+            AssemblyError::Unused => "the text of this `asm!` doesn't use one of its operands",
+        }
+    }
 }
 
 impl Error {
@@ -114,9 +172,9 @@ impl Error {
             Error::LocalAndWaiting =>
                 "not supported yet: a body's own macro, in an item that also calls a macro that a macro defines",
             Error::NeedsSource =>
-                "not supported yet: `line!`, `column!`, `file!` or `include_str!` in a body, from a macro that is renamed or that a macro names",
+                "not supported yet: `line!`, `column!`, `file!`, `include_str!` or `include_bytes!` in a body, from a macro that is renamed or that a macro names",
             Error::NotIncluded =>
-                "`include_str!` needs a UTF-8 file inside the folder of the crate's root, and can't get its path from a macro",
+                "`include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root, or the one that `--source-folder` gives; neither can get its path from a macro",
             Error::NoVariable => "the build gives no variable of this name, as with `--env`",
             Error::Requested => "this expands to a `compile_error!`",
             Error::CannotConcatenate =>
@@ -127,13 +185,15 @@ impl Error {
                 "a format's named arguments come last, and each name once",
             Error::MissingFormatArgument => "this format string has a hole with no argument",
             Error::UnusedFormatArgument => "this format string doesn't use one of its arguments",
-            Error::OtherCondition => "outside a `.rs` file, the only condition is `cfg(test)`",
+            Error::OtherCondition => 
+                "in a `.rt` file the only condition is `cfg(test)`, unless the file starts with `#![conditional]`",
             Error::MalformedCondition => "this condition is malformed",
             Error::MalformedAttribute => "something follows the end of this attribute",
             Error::MisplacedCondition => "a `cfg` can't leave this out",
             Error::MisplacedTest => "`#[test]` goes before a function of a module",
             Error::ErasedBesideContract =>
                 "not supported yet: a test or a `cfg` in a rule that writes a contract",
+            Error::Assembly(error) => error.message(),
         }
     }
 }

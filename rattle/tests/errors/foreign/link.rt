@@ -1,0 +1,74 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: a `#[link(name = "..")]` on a block of C functions names a library for the linker.
+
+// What `#[link(..)]` may say, and where. The first five blocks are right.
+
+#[link(name = "kernel32")]
+unsafe extern "win64" {
+    fn CloseHandle(handle: usize) -> i32;
+}
+
+#[link(name = "bcryptprimitives", kind = "raw-dylib")]
+unsafe extern "win64" {
+    #[link_name = "ProcessPrng"]
+    fn random(data: *mut u8, bytes: usize) -> i32;
+}
+
+#[link(kind = "dylib", name = "ws2_32")]
+unsafe extern "win64" {}
+
+// The linker that makes the image looks for these. For Linux, `"system"` is `"C"`.
+#[link(name = "z")]
+unsafe extern "C" {
+    safe fn zlibVersion() -> *const u8;
+}
+
+#[link(name = "stdc++", kind = "dylib")]
+unsafe extern "system" {}
+
+// Another library has the first function, and the list has no second one.
+#[link(name = "kernel32")]
+unsafe extern "win64" {
+    fn WSAStartup(version: u16, data: *mut u8) -> i32;
+    fn NotInTheList();
+}
+
+#[link(name = "kernel32.dll")]
+unsafe extern "win64" {}
+
+// It would have to be put into the program.
+#[link(name = "kernel32", kind = "static")]
+unsafe extern "win64" {}
+
+#[link(name = "kernel32", modifiers = "+verbatim")]
+unsafe extern "win64" {}
+
+#[link(name = "kernel32", name = "ws2_32")]
+unsafe extern "win64" {}
+
+// No library.
+#[link(kind = "dylib")]
+unsafe extern "win64" {}
+
+#[link = "kernel32"]
+unsafe extern "win64" {}
+
+#[link(kernel32)]
+unsafe extern "win64" {}
+
+// It would be another word for the linker.
+#[link(name = "z -T script")]
+unsafe extern "C" {}
+
+#[link(name = "")]
+unsafe extern "C" {}
+
+#[link(name = "z", kind = "static")]
+unsafe extern "C" {}
+
+#[link(name = "kernel32")]
+unsafe extern "Rattle" {}
+
+#[link(name = "kernel32")]
+fn not_a_block() {}

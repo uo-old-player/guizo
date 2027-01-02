@@ -1,0 +1,735 @@
+clap_builder 4.6.7, MIT OR Apache-2.0, https://github.com/clap-rs/clap
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/builder/arg.rs
++++ b/src/builder/arg.rs
+@@ -4213,7 +4213,8 @@
+     pub fn get_help_heading(&self) -> Option<&str> {
+         self.help_heading
+             .as_ref()
+-            .map(|s| s.as_deref())
++            
++            .map(|s| s.as_ref().map(|s| s.as_str()))
+             .unwrap_or_default()
+     }
+ 
+@@ -4262,7 +4263,7 @@
+     /// Get the long option name for this argument, if any
+     #[inline]
+     pub fn get_long(&self) -> Option<&str> {
+-        self.long.as_deref()
++        self.long.as_ref().map(|s| s.as_str())
+     }
+ 
+     /// Get visible aliases for this argument, if any
+--- a/src/builder/command.rs
++++ b/src/builder/command.rs
+@@ -333,7 +333,7 @@
+         let index = self
+             .groups
+             .iter()
+-            .position(|g| g.get_id() == id)
++            .position(|g| g.get_id().as_str() == id)
+             .unwrap_or_else(|| panic!("Group `{id}` is undefined"));
+         let a = self.groups.remove(index);
+ 
+@@ -3773,13 +3773,13 @@
+     /// Get the version of the cmd.
+     #[inline]
+     pub fn get_version(&self) -> Option<&str> {
+-        self.version.as_deref()
++        self.version.as_ref().map(|s| s.as_str())
+     }
+ 
+     /// Get the long version of the cmd.
+     #[inline]
+     pub fn get_long_version(&self) -> Option<&str> {
+-        self.long_version.as_deref()
++        self.long_version.as_ref().map(|s| s.as_str())
+     }
+ 
+     /// Get the placement within help
+@@ -3791,7 +3791,7 @@
+     /// Get the authors of the cmd.
+     #[inline]
+     pub fn get_author(&self) -> Option<&str> {
+-        self.author.as_deref()
++        self.author.as_ref().map(|s| s.as_str())
+     }
+ 
+     /// Get the short flag of the subcommand.
+@@ -3803,7 +3803,7 @@
+     /// Get the long flag of the subcommand.
+     #[inline]
+     pub fn get_long_flag(&self) -> Option<&str> {
+-        self.long_flag.as_deref()
++        self.long_flag.as_ref().map(|s| s.as_str())
+     }
+ 
+     /// Get the help message specified via [`Command::about`].
+@@ -3839,7 +3839,7 @@
+     /// Get the custom section heading specified via [`Command::next_help_heading`].
+     #[inline]
+     pub fn get_next_help_heading(&self) -> Option<&str> {
+-        self.current_help_heading.as_deref()
++        self.current_help_heading.as_ref().map(|s| s.as_str())
+     }
+ 
+     /// Iterate through the *visible* aliases for this subcommand.
+@@ -3948,13 +3948,13 @@
+     /// Returns the help heading for listing subcommands.
+     #[inline]
+     pub fn get_subcommand_help_heading(&self) -> Option<&str> {
+-        self.subcommand_heading.as_deref()
++        self.subcommand_heading.as_ref().map(|s| s.as_str())
+     }
+ 
+     /// Returns the subcommand value name.
+     #[inline]
+     pub fn get_subcommand_value_name(&self) -> Option<&str> {
+-        self.subcommand_value_name.as_deref()
++        self.subcommand_value_name.as_ref().map(|s| s.as_str())
+     }
+ 
+     /// Returns the help heading for listing subcommands.
+@@ -4897,13 +4897,15 @@
+ 
+         let ver = if use_long {
+             self.long_version
+-                .as_deref()
+-                .or(self.version.as_deref())
++                .as_ref()
++                .or(self.version.as_ref())
++                .map(|s| s.as_str())
+                 .unwrap_or_default()
+         } else {
+             self.version
+-                .as_deref()
+-                .or(self.long_version.as_deref())
++                .as_ref()
++                .or(self.long_version.as_ref())
++                .map(|s| s.as_str())
+                 .unwrap_or_default()
+         };
+         let display_name = self.get_display_name().unwrap_or_else(|| self.get_name());
+@@ -5001,7 +5003,7 @@
+     pub(crate) fn long_flag_aliases_to(&self, flag: &str) -> bool {
+         match self.long_flag.as_ref() {
+             Some(long_flag) => {
+-                long_flag == flag || self.get_all_long_flag_aliases().any(|alias| alias == flag)
++                long_flag.as_str() == flag || self.get_all_long_flag_aliases().any(|alias| alias == flag)
+             }
+             None => self.get_all_long_flag_aliases().any(|alias| alias == flag),
+         }
+--- a/src/builder/debug_asserts.rs
++++ b/src/builder/debug_asserts.rs
+@@ -27,7 +27,7 @@
+         let version_needed = cmd
+             .get_arguments()
+             .filter(|x| matches!(x.get_action(), ArgAction::Version))
+-            .map(|x| x.get_id())
++            .map(|x| x.get_id().as_str())
+             .collect::<Vec<_>>();
+ 
+         assert_eq!(
+@@ -398,11 +398,11 @@
+ 
+ fn duplicate_tip(cmd: &Command, first: &Arg, second: &Arg) -> &'static str {
+     if !cmd.is_disable_help_flag_set()
+-        && (first.get_id() == Id::HELP || second.get_id() == Id::HELP)
++        && (first.get_id().as_str() == Id::HELP || second.get_id().as_str() == Id::HELP)
+     {
+         " (call `cmd.disable_help_flag(true)` to remove the auto-generated `--help`)"
+     } else if !cmd.is_disable_version_flag_set()
+-        && (first.get_id() == Id::VERSION || second.get_id() == Id::VERSION)
++        && (first.get_id().as_str() == Id::VERSION || second.get_id().as_str() == Id::VERSION)
+     {
+         " (call `cmd.disable_version_flag(true)` to remove the auto-generated `--version`)"
+     } else {
+@@ -748,9 +748,9 @@
+             "Argument '{}' is positional and it must take a value but action is {:?}{}",
+             arg.get_id(),
+             arg.get_action(),
+-            if arg.get_id() == Id::HELP {
++            if arg.get_id().as_str() == Id::HELP {
+                 " (`mut_arg` no longer works with implicit `--help`)"
+-            } else if arg.get_id() == Id::VERSION {
++            } else if arg.get_id().as_str() == Id::VERSION {
+                 " (`mut_arg` no longer works with implicit `--version`)"
+             } else {
+                 ""
+--- a/src/builder/os_str.rs
++++ b/src/builder/os_str.rs
+@@ -118,13 +118,13 @@
+ 
+ impl From<&'static str> for OsStr {
+     fn from(name: &'static str) -> Self {
+-        Self::from_static_ref(name.as_ref())
++        Self::from_static_ref(std::ffi::OsStr::new(name))
+     }
+ }
+ 
+ impl From<&'_ &'static str> for OsStr {
+     fn from(name: &'_ &'static str) -> Self {
+-        Self::from_static_ref((*name).as_ref())
++        Self::from_static_ref(std::ffi::OsStr::new(*name))
+     }
+ }
+ 
+@@ -157,15 +157,6 @@
+     }
+ }
+ 
+-impl std::ops::Deref for OsStr {
+-    type Target = std::ffi::OsStr;
+-
+-    #[inline]
+-    fn deref(&self) -> &std::ffi::OsStr {
+-        self.as_os_str()
+-    }
+-}
+-
+ impl AsRef<std::ffi::OsStr> for OsStr {
+     #[inline]
+     fn as_ref(&self) -> &std::ffi::OsStr {
+@@ -180,75 +171,55 @@
+     }
+ }
+ 
+-impl std::borrow::Borrow<std::ffi::OsStr> for OsStr {
+-    #[inline]
+-    fn borrow(&self) -> &std::ffi::OsStr {
+-        self.as_os_str()
+-    }
+-}
+-
+-impl PartialEq<str> for OsStr {
+-    #[inline]
+-    fn eq(&self, other: &str) -> bool {
+-        PartialEq::eq(self.as_os_str(), other)
+-    }
+-}
+-impl PartialEq<OsStr> for str {
+-    #[inline]
+-    fn eq(&self, other: &OsStr) -> bool {
+-        PartialEq::eq(self, other.as_os_str())
+-    }
+-}
+-
+ impl PartialEq<&'_ str> for OsStr {
+     #[inline]
+     fn eq(&self, other: &&str) -> bool {
+-        PartialEq::eq(self.as_os_str(), *other)
++        self.as_os_str().as_encoded_bytes() == other.as_bytes()
+     }
+ }
+ impl PartialEq<OsStr> for &'_ str {
+     #[inline]
+     fn eq(&self, other: &OsStr) -> bool {
+-        PartialEq::eq(*self, other.as_os_str())
++        self.as_bytes() == other.as_os_str().as_encoded_bytes()
+     }
+ }
+ 
+ impl PartialEq<&'_ std::ffi::OsStr> for OsStr {
+     #[inline]
+     fn eq(&self, other: &&std::ffi::OsStr) -> bool {
+-        PartialEq::eq(self.as_os_str(), *other)
++        self.as_os_str().as_encoded_bytes() == other.as_bytes()
+     }
+ }
+ impl PartialEq<OsStr> for &'_ std::ffi::OsStr {
+     #[inline]
+     fn eq(&self, other: &OsStr) -> bool {
+-        PartialEq::eq(*self, other.as_os_str())
++        self.as_bytes() == other.as_os_str().as_encoded_bytes()
+     }
+ }
+ 
+ impl PartialEq<String> for OsStr {
+     #[inline]
+     fn eq(&self, other: &String) -> bool {
+-        PartialEq::eq(self.as_os_str(), other.as_str())
++        self.as_os_str().as_encoded_bytes() == other.as_str().as_bytes()
+     }
+ }
+ impl PartialEq<OsStr> for String {
+     #[inline]
+     fn eq(&self, other: &OsStr) -> bool {
+-        PartialEq::eq(self.as_str(), other.as_os_str())
++        self.as_str().as_bytes() == other.as_os_str().as_encoded_bytes()
+     }
+ }
+ 
+ impl PartialEq<std::ffi::OsString> for OsStr {
+     #[inline]
+     fn eq(&self, other: &std::ffi::OsString) -> bool {
+-        PartialEq::eq(self.as_os_str(), other.as_os_str())
++        self.as_os_str() == other.as_os_str()
+     }
+ }
+ impl PartialEq<OsStr> for std::ffi::OsString {
+     #[inline]
+     fn eq(&self, other: &OsStr) -> bool {
+-        PartialEq::eq(self.as_os_str(), other.as_os_str())
++        self.as_os_str() == other.as_os_str()
+     }
+ }
+ 
+--- a/src/builder/str.rs
++++ b/src/builder/str.rs
+@@ -151,7 +151,7 @@
+ impl AsRef<std::ffi::OsStr> for Str {
+     #[inline]
+     fn as_ref(&self) -> &std::ffi::OsStr {
+-        (**self).as_ref()
++        std::ffi::OsStr::new(self.as_str())
+     }
+ }
+ 
+@@ -169,68 +169,42 @@
+     }
+ }
+ 
+-impl PartialEq<str> for Str {
+-    #[inline]
+-    fn eq(&self, other: &str) -> bool {
+-        PartialEq::eq(self.as_str(), other)
+-    }
+-}
+-impl PartialEq<Str> for str {
+-    #[inline]
+-    fn eq(&self, other: &Str) -> bool {
+-        PartialEq::eq(self, other.as_str())
+-    }
+-}
+-
+ impl PartialEq<&'_ str> for Str {
+     #[inline]
+     fn eq(&self, other: &&str) -> bool {
+-        PartialEq::eq(self.as_str(), *other)
++        self.as_str() == *other
+     }
+ }
+ impl PartialEq<Str> for &'_ str {
+     #[inline]
+     fn eq(&self, other: &Str) -> bool {
+-        PartialEq::eq(*self, other.as_str())
+-    }
+-}
+-
+-impl PartialEq<std::ffi::OsStr> for Str {
+-    #[inline]
+-    fn eq(&self, other: &std::ffi::OsStr) -> bool {
+-        PartialEq::eq(self.as_str(), other)
+-    }
+-}
+-impl PartialEq<Str> for std::ffi::OsStr {
+-    #[inline]
+-    fn eq(&self, other: &Str) -> bool {
+-        PartialEq::eq(self, other.as_str())
++        *self == other.as_str()
+     }
+ }
+ 
+ impl PartialEq<&'_ std::ffi::OsStr> for Str {
+     #[inline]
+     fn eq(&self, other: &&std::ffi::OsStr) -> bool {
+-        PartialEq::eq(self.as_str(), *other)
++        self.as_str() == *other
+     }
+ }
+ impl PartialEq<Str> for &'_ std::ffi::OsStr {
+     #[inline]
+     fn eq(&self, other: &Str) -> bool {
+-        PartialEq::eq(*self, other.as_str())
++        *self == other.as_str()
+     }
+ }
+ 
+ impl PartialEq<String> for Str {
+     #[inline]
+     fn eq(&self, other: &String) -> bool {
+-        PartialEq::eq(self.as_str(), other.as_str())
++        self.as_str() == other.as_str()
+     }
+ }
+ impl PartialEq<Str> for String {
+     #[inline]
+     fn eq(&self, other: &Str) -> bool {
+-        PartialEq::eq(self.as_str(), other.as_str())
++        self.as_str() == other.as_str()
+     }
+ }
+ 
+--- a/src/builder/value_parser.rs
++++ b/src/builder/value_parser.rs
+@@ -112,6 +112,7 @@
+     pub fn new<P>(other: P) -> Self
+     where
+         P: TypedValueParser,
++        P::Value: std::any::Any,
+     {
+         Self(ValueParserInner::Other(Box::new(other)))
+     }
+@@ -294,6 +295,7 @@
+ impl<P> From<P> for ValueParser
+ where
+     P: TypedValueParser + Send + Sync + 'static,
++    P::Value: std::any::Any,
+ {
+     fn from(p: P) -> Self {
+         Self::new(p)
+@@ -649,7 +651,7 @@
+     fn possible_values(
+         &self,
+     ) -> Option<Box<dyn Iterator<Item = crate::builder::PossibleValue> + '_>> {
+-        P::possible_values(self)
++        TypedValueParser::possible_values(self)
+     }
+ 
+     fn clone_any(&self) -> Box<dyn AnyValueParser> {
+@@ -2301,12 +2303,6 @@
+         ValueParser::os_string() // Default `clap_derive` to optimized implementation
+     }
+ }
+-impl ValueParserFactory for Box<std::ffi::OsStr> {
+-    type Parser = MapValueParser<OsStringValueParser, fn(std::ffi::OsString) -> Self>;
+-    fn value_parser() -> Self::Parser {
+-        OsStringValueParser::new().map(std::ffi::OsString::into_boxed_os_str)
+-    }
+-}
+ impl ValueParserFactory for std::path::PathBuf {
+     type Parser = ValueParser;
+     fn value_parser() -> Self::Parser {
+--- a/src/mkeymap.rs
++++ b/src/mkeymap.rs
+@@ -52,15 +52,6 @@
+     }
+ }
+ 
+-impl PartialEq<str> for KeyType {
+-    fn eq(&self, rhs: &str) -> bool {
+-        match self {
+-            Self::Long(l) => l == rhs,
+-            _ => false,
+-        }
+-    }
+-}
+-
+ impl PartialEq<OsStr> for KeyType {
+     fn eq(&self, rhs: &OsStr) -> bool {
+         match self {
+@@ -98,7 +89,14 @@
+     /// Find the arg have corresponding key in this map, we can search the key
+     /// with `u64` (for positional argument), `char` (for short flag), `&str` and
+     /// `OsString` (for long flag)
+-    pub(crate) fn get<K: ?Sized>(&self, key: &K) -> Option<&Arg>
++    pub(crate) fn get_long(&self, key: &std::ffi::OsStr) -> Option<&Arg> {
++        self.keys
++            .iter()
++            .find(|k| matches!(&k.key, KeyType::Long(l) if l.as_os_str() == key))
++            .map(|k| &self.args[k.index])
++    }
++
++    pub(crate) fn get<K>(&self, key: &K) -> Option<&Arg>
+     where
+         KeyType: PartialEq<K>,
+     {
+--- a/src/output/help_template.rs
++++ b/src/output/help_template.rs
+@@ -780,7 +780,7 @@
+                 };
+                 let env_info = format!(
+                     "{ctx}[env: {ctx:#}{ctx_val}{}{}{ctx_val:#}{ctx}]{ctx:#}",
+-                    env.0.to_string_lossy(),
++                    std::path::Path::new(&env.0).display(),
+                     env_val
+                 );
+                 spec_vals.push(env_info);
+@@ -795,7 +795,7 @@
+             let dvs = a
+                 .default_vals
+                 .iter()
+-                .map(|dv| dv.to_string_lossy())
++                .map(|dv| String::from_utf8_lossy(dv.as_os_str().as_encoded_bytes()))
+                 .map(|dv| match Escape(dv.as_ref()).to_cow() {
+                     Cow::Borrowed(_) => dv,
+                     Cow::Owned(escaped) => Cow::Owned(escaped),
+--- a/src/parser/features/suggestions.rs
++++ b/src/parser/features/suggestions.rs
+@@ -68,7 +68,7 @@
+ 
+                 let longs = subcommand.get_keymap().keys().filter_map(|a| {
+                     if let KeyType::Long(v) = a {
+-                        Some(v.to_string_lossy().into_owned())
++                        Some(String::from_utf8_lossy(v.as_os_str().as_encoded_bytes()).into_owned())
+                     } else {
+                         None
+                     }
+--- a/src/parser/matches/arg_matches.rs
++++ b/src/parser/matches/arg_matches.rs
+@@ -1427,7 +1427,7 @@
+ #[derive(Clone, Debug)]
+ pub struct Values<T> {
+     #[allow(clippy::type_complexity)]
+-    iter: Map<Flatten<std::vec::IntoIter<Vec<AnyValue>>>, fn(AnyValue) -> T>,
++    iter: Map<Flatten<std::vec::IntoIter<Vec<AnyValue>>, std::vec::IntoIter<AnyValue>>, fn(AnyValue) -> T>,
+     len: usize,
+ }
+ 
+@@ -1495,7 +1495,7 @@
+ #[derive(Clone, Debug)]
+ pub struct ValuesRef<'a, T> {
+     #[allow(clippy::type_complexity)]
+-    iter: Map<Flatten<Iter<'a, Vec<AnyValue>>>, fn(&AnyValue) -> &T>,
++    iter: Map<Flatten<Iter<'a, Vec<AnyValue>>, Iter<'a, AnyValue>>, fn(&AnyValue) -> &T>,
+     len: usize,
+ }
+ 
+@@ -1568,7 +1568,7 @@
+ #[derive(Clone, Debug)]
+ pub struct RawValues<'a> {
+     #[allow(clippy::type_complexity)]
+-    iter: Map<Flatten<Iter<'a, Vec<OsString>>>, fn(&OsString) -> &OsStr>,
++    iter: Map<Flatten<Iter<'a, Vec<OsString>>, Iter<'a, OsString>>, fn(&OsString) -> &OsStr>,
+     len: usize,
+ }
+ 
+--- a/src/parser/matches/matched_arg.rs
++++ b/src/parser/matches/matched_arg.rs
+@@ -83,11 +83,11 @@
+         self.vals
+     }
+ 
+-    pub(crate) fn vals_flatten(&self) -> Flatten<Iter<'_, Vec<AnyValue>>> {
++    pub(crate) fn vals_flatten(&self) -> Flatten<Iter<'_, Vec<AnyValue>>, Iter<'_, AnyValue>> {
+         self.vals.iter().flatten()
+     }
+ 
+-    pub(crate) fn into_vals_flatten(self) -> Flatten<std::vec::IntoIter<Vec<AnyValue>>> {
++    pub(crate) fn into_vals_flatten(self) -> Flatten<std::vec::IntoIter<Vec<AnyValue>>, std::vec::IntoIter<AnyValue>> {
+         self.vals.into_iter().flatten()
+     }
+ 
+@@ -95,7 +95,7 @@
+         self.raw_vals.iter()
+     }
+ 
+-    pub(crate) fn raw_vals_flatten(&self) -> Flatten<Iter<'_, Vec<OsString>>> {
++    pub(crate) fn raw_vals_flatten(&self) -> Flatten<Iter<'_, Vec<OsString>>, Iter<'_, OsString>> {
+         self.raw_vals.iter().flatten()
+     }
+ 
+@@ -141,7 +141,7 @@
+             ArgPredicate::Equals(val) => self.raw_vals_flatten().any(|v| {
+                 if self.ignore_case {
+                     // If `v` isn't utf8, it can't match `val`, so `OsStr::to_str` should be fine
+-                    eq_ignore_case(&v.to_string_lossy(), &val.to_string_lossy())
++                    eq_ignore_case(&String::from_utf8_lossy(v.as_os_str().as_encoded_bytes()), &String::from_utf8_lossy(val.as_os_str().as_encoded_bytes()))
+                 } else {
+                     OsString::as_os_str(v) == OsStr::new(val)
+                 }
+--- a/src/parser/parser.rs
++++ b/src/parser/parser.rs
+@@ -796,7 +796,7 @@
+             );
+         }
+ 
+-        let arg = if let Some(arg) = self.cmd.get_keymap().get(long_arg) {
++        let arg = if let Some(arg) = self.cmd.get_keymap().get_long(std::ffi::OsStr::new(long_arg)) {
+             debug!("Parser::parse_long_arg: Found valid arg or flag '{arg}'");
+             Some((long_arg, arg))
+         } else if self.cmd.is_infer_long_args_set() {
+@@ -1566,7 +1566,7 @@
+             .get_keymap()
+             .keys()
+             .filter_map(|x| match x {
+-                KeyType::Long(l) => Some(l.to_string_lossy().into_owned()),
++                KeyType::Long(l) => Some(String::from_utf8_lossy(l.as_os_str().as_encoded_bytes()).into_owned()),
+                 _ => None,
+             })
+             .collect::<Vec<_>>();
+--- a/src/util/any_value.rs
++++ b/src/util/any_value.rs
+@@ -46,7 +46,7 @@
+ }
+ 
+ impl AnyValueId {
+-    pub(crate) fn of<A: ?Sized + 'static>() -> Self {
++    pub(crate) fn of<A: std::any::Any>() -> Self {
+         Self {
+             type_id: std::any::TypeId::of::<A>(),
+             #[cfg(debug_assertions)]
+@@ -100,7 +100,7 @@
+     }
+ }
+ 
+-impl<'a, A: ?Sized + 'static> From<&'a A> for AnyValueId {
++impl<'a, A: std::any::Any> From<&'a A> for AnyValueId {
+     fn from(_: &'a A) -> Self {
+         Self::of::<A>()
+     }
+--- a/src/util/flat_map.rs
++++ b/src/util/flat_map.rs
+@@ -1,6 +1,21 @@
+ #![allow(dead_code)]
+ 
+-use std::borrow::Borrow;
++/// What a map with keys `K` can be asked with. The dialect takes no `str` as a type parameter, so this stands for `Borrow`.
++pub(crate) trait Lookup<K> {
++    fn is(&self, key: &K) -> bool;
++}
++
++impl<K: PartialEq> Lookup<K> for &K {
++    fn is(&self, key: &K) -> bool {
++        key == *self
++    }
++}
++
++impl Lookup<crate::util::Id> for &str {
++    fn is(&self, key: &crate::util::Id) -> bool {
++        key.as_str() == *self
++    }
++}
+ 
+ /// Flat (Vec) backed map
+ ///
+@@ -39,37 +54,28 @@
+         }
+     }
+ 
+-    pub(crate) fn contains_key<Q: ?Sized>(&self, key: &Q) -> bool
+-    where
+-        K: Borrow<Q>,
+-        Q: Eq,
++    pub(crate) fn contains_key<Q: Lookup<K> + Copy>(&self, key: Q) -> bool
+     {
+         for existing in &self.keys {
+-            if existing.borrow() == key {
++            if key.is(existing) {
+                 return true;
+             }
+         }
+         false
+     }
+ 
+-    pub(crate) fn remove<Q: ?Sized>(&mut self, key: &Q) -> Option<V>
+-    where
+-        K: Borrow<Q>,
+-        Q: std::hash::Hash + Eq,
++    pub(crate) fn remove<Q: Lookup<K> + Copy>(&mut self, key: Q) -> Option<V>
+     {
+         self.remove_entry(key).map(|(_, v)| v)
+     }
+ 
+-    pub(crate) fn remove_entry<Q: ?Sized>(&mut self, key: &Q) -> Option<(K, V)>
+-    where
+-        K: Borrow<Q>,
+-        Q: std::hash::Hash + Eq,
++    pub(crate) fn remove_entry<Q: Lookup<K> + Copy>(&mut self, key: Q) -> Option<(K, V)>
+     {
+         let index = some!(
+             self.keys
+                 .iter()
+                 .enumerate()
+-                .find_map(|(i, k)| (k.borrow() == key).then_some(i))
++                .find_map(|(i, k)| key.is(k).then_some(i))
+         );
+         let key = self.keys.remove(index);
+         let value = self.values.remove(index);
+@@ -89,26 +95,20 @@
+         Entry::Vacant(VacantEntry { v: self, key })
+     }
+ 
+-    pub(crate) fn get<Q: ?Sized>(&self, k: &Q) -> Option<&V>
+-    where
+-        K: Borrow<Q>,
+-        Q: Eq,
++    pub(crate) fn get<Q: Lookup<K> + Copy>(&self, k: Q) -> Option<&V>
+     {
+         for (index, existing) in self.keys.iter().enumerate() {
+-            if existing.borrow() == k {
++            if k.is(existing) {
+                 return Some(&self.values[index]);
+             }
+         }
+         None
+     }
+ 
+-    pub(crate) fn get_mut<Q: ?Sized>(&mut self, k: &Q) -> Option<&mut V>
+-    where
+-        K: Borrow<Q>,
+-        Q: Eq,
++    pub(crate) fn get_mut<Q: Lookup<K> + Copy>(&mut self, k: Q) -> Option<&mut V>
+     {
+         for (index, existing) in self.keys.iter().enumerate() {
+-            if existing.borrow() == k {
++            if k.is(existing) {
+                 return Some(&mut self.values[index]);
+             }
+         }
+--- a/src/util/id.rs
++++ b/src/util/id.rs
+@@ -120,55 +120,42 @@
+     }
+ }
+ 
+-impl PartialEq<str> for Id {
+-    #[inline]
+-    fn eq(&self, other: &str) -> bool {
+-        PartialEq::eq(self.as_str(), other)
+-    }
+-}
+-impl PartialEq<Id> for str {
+-    #[inline]
+-    fn eq(&self, other: &Id) -> bool {
+-        PartialEq::eq(self, other.as_str())
+-    }
+-}
+-
+ impl PartialEq<&'_ str> for Id {
+     #[inline]
+     fn eq(&self, other: &&str) -> bool {
+-        PartialEq::eq(self.as_str(), *other)
++        self.as_str() == *other
+     }
+ }
+ impl PartialEq<Id> for &'_ str {
+     #[inline]
+     fn eq(&self, other: &Id) -> bool {
+-        PartialEq::eq(*self, other.as_str())
++        *self == other.as_str()
+     }
+ }
+ 
+ impl PartialEq<Str> for Id {
+     #[inline]
+     fn eq(&self, other: &Str) -> bool {
+-        PartialEq::eq(self.as_str(), other.as_str())
++        self.as_str() == other.as_str()
+     }
+ }
+ impl PartialEq<Id> for Str {
+     #[inline]
+     fn eq(&self, other: &Id) -> bool {
+-        PartialEq::eq(self.as_str(), other.as_str())
++        self.as_str() == other.as_str()
+     }
+ }
+ 
+ impl PartialEq<String> for Id {
+     #[inline]
+     fn eq(&self, other: &String) -> bool {
+-        PartialEq::eq(self.as_str(), other.as_str())
++        self.as_str() == other.as_str()
+     }
+ }
+ impl PartialEq<Id> for String {
+     #[inline]
+     fn eq(&self, other: &Id) -> bool {
+-        PartialEq::eq(other, self)
++        other == self
+     }
+ }
+ 

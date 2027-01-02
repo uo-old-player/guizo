@@ -1,0 +1,187 @@
+-- The goals of the tests of points against segments and triangles: each branch of the code against the geometry.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Regions ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from Rattle.cocircle.crate.needs use
+    regions-in_triangle-returns-goal, regions-on_segment-returns-goal,
+    regions-segments_meet-returns-goal
+from Rattle.cocircle.specs.Lemmas.Meeting use common, ends-meet, opposite-meet
+from Rattle.cocircle.specs.Lemmas.Segments use between-x, between-y, on-line, on-segment
+from Rattle.cocircle.specs.Lemmas.Triangles use flat, in-by-signs, not-opposite, on-side, turned
+from Rattle.cocircle.specs use sign
+from Rattle.cocircle.types use Sign, Zero
+from RattleGenerated.Prelude use Bool, false, true, ◌↔◌
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from std.Bool use not
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+holds : {P : Type 0} (answer : Bool) → answer ≡ true → P → (answer ≡ true) ↔ P
+holds answer is it = (λ _. it, λ _. is)
+
+fails : {P : Type 0} (answer : Bool) → answer ≡ false → ¬ P → (answer ≡ true) ↔ P
+fails answer is never = (λ yes. absurd (cc (is, yes)), λ it. absurd (never it))
+
+refuted : {P : Type 0} (answer : Bool) → (answer ≡ true) ↔ P → answer ≡ false → ¬ P
+refuted answer means is it = cc (is, means.1 it)
+
+pub regions-on_segment-returns {𝓁} : regions-on_segment-returns-goal {𝓁}
+regions-on_segment-returns known =
+    let p = known.args.p in
+    let a = known.args.a in
+    let b = known.args.b in
+    elim known.after-if-collinear.branch [
+      | inl way ↦
+          holds _ way.value-is
+            (on-segment p a b (known.collinear.ensures.value.0 way.if-collinear.is)
+              (way.between.ensures.value.0 way.if-between.is)
+              (way.between-then-between.ensures.value.0 way.if-between-then-between.is))
+      | inr way ↦
+          fails _ way.value-is λ on.
+            elim way.not-then-collinear.branch [
+              | inl off ↦
+                  refuted _ known.collinear.ensures.value off.if-collinear.is (on-line p a b on)
+              | inr (inl off) ↦
+                  refuted _ off.between.ensures.value off.if-between.is (between-x p a b on)
+              | inr (inr off) ↦
+                  refuted _ off.between-then-between.ensures.value off.if-between-then-between.is
+                    (between-y p a b on)
+            ]
+    ]
+
+pub regions-segments_meet-returns {𝓁} : regions-segments_meet-returns-goal {𝓁}
+regions-segments_meet-returns known =
+    let a = known.args.a in
+    let b = known.args.b in
+    let c = known.args.c in
+    let d = known.args.d in
+    elim known.after-if-cross_inside.branch [
+      | inl way ↦
+          holds _ way.value-is (
+            elim way.after-if-cross_inside-2.branch [
+              | inr last ↦
+                  ends-meet a b c d (inr (inr (inr (
+                    last.on_segment-else-on_segment-3.ensures.value.0
+                      last.if-on_segment-else-on_segment-3.is))))
+              | inl earlier ↦ elim earlier.after-if-cross_inside-3.branch [
+                  | inr third ↦
+                      ends-meet a b c d (inr (inr (inl (
+                        third.on_segment-else-on_segment-2.ensures.value.0
+                          third.if-on_segment-else-on_segment-2.is))))
+                  | inl first ↦ elim first.after-if-cross_inside-4.branch [
+                      | inr second ↦
+                          ends-meet a b c d (inr (inl (
+                            second.on_segment-else-on_segment.ensures.value.0
+                              second.if-on_segment-else-on_segment.is)))
+                      | inl start ↦ elim start.after-if-cross_inside-5.branch [
+                          | inr on ↦
+                              ends-meet a b c d
+                                (inl (on.on_segment.ensures.value.0 on.if-on_segment.is))
+                          | inl inside ↦
+                              let sides =
+                                known.cross_inside.ensures.value.0 inside.if-cross_inside.is in
+                              opposite-meet a b c d sides.0 sides.1
+                        ]
+                    ]
+                ]
+            ])
+      | inr way ↦
+          fails _ way.value-is λ meet.
+            elim (common a b c d meet) [
+              | inl sides ↦ refuted _ known.cross_inside.ensures.value way.if-cross_inside.is sides
+              | inr (inl on) ↦ refuted _ way.on_segment.ensures.value way.if-on_segment.is on
+              | inr (inr (inl on)) ↦
+                  refuted _ way.on_segment-else-on_segment.ensures.value
+                    way.if-on_segment-else-on_segment.is on
+              | inr (inr (inr (inl on))) ↦
+                  refuted _ way.on_segment-else-on_segment-2.ensures.value
+                    way.if-on_segment-else-on_segment-2.is on
+              | inr (inr (inr (inr on))) ↦
+                  refuted _ way.on_segment-else-on_segment-3.ensures.value
+                    way.if-on_segment-else-on_segment-3.is on
+            ]
+    ]
+
+at-zero : (s : Sign) (n : ℤ) → s ≡ sign n → s ≡ Zero → n ≡ pos 0
+at-zero s (pos zero) _ _ = refl
+at-zero s (pos (suc n)) is none = absurd (cc (is, none))
+at-zero s (negsuc n) is none = absurd (cc (is, none))
+
+pub regions-in_triangle-returns {𝓁} : regions-in_triangle-returns-goal {𝓁}
+regions-in_triangle-returns known =
+    let p = known.args.p in
+    let a = known.args.a in
+    let b = known.args.b in
+    let c = known.args.c in
+    let is_ab = known.orientation.ensures.value in
+    let is_bc = known.orientation-2.ensures.value in
+    let is_ca = known.orientation-3.ensures.value in
+    elim known.after-match.branch [
+      | inl way ↦
+          let ab = at-zero _ _ is_ab way.in-Zero.is in
+          let bc = at-zero _ _ is_bc way.in-Zero-2.is in
+          let ca = at-zero _ _ is_ca way.in-Zero-3.is in
+          elim way.after-if-on_segment.branch [
+            | inl on ↦
+                holds _ (way.value-is ∙ on.value-is) (
+                  elim on.after-if-on_segment-in-Zero.branch [
+                    | inr last ↦
+                        turned p b c a (turned p c a b
+                          (on-side p c a b (last.on_segment-else-on_segment-2.ensures.value.0
+                            last.if-on_segment-else-on_segment-2.is)))
+                    | inl first ↦ elim first.after-if-on_segment-in-Zero-2.branch [
+                        | inl start ↦
+                            on-side p a b c (way.on_segment.ensures.value.0 start.if-on_segment.is)
+                        | inr second ↦
+                            turned p b c a
+                              (on-side p b c a (second.on_segment-else-on_segment.ensures.value.0
+                                second.if-on_segment-else-on_segment.is))
+                      ]
+                  ])
+            | inr off ↦
+                fails _ (way.value-is ∙ off.value-is) λ inside.
+                  elim (flat p a b c ab bc ca inside) [
+                    | inl on ↦ refuted _ way.on_segment.ensures.value off.if-on_segment.is on
+                    | inr (inl on) ↦
+                        refuted _ off.on_segment-else-on_segment.ensures.value
+                          off.if-on_segment-else-on_segment.is on
+                    | inr (inr on) ↦
+                        refuted _ off.on_segment-else-on_segment-2.ensures.value
+                          off.if-on_segment-else-on_segment-2.is on
+                  ]
+          ]
+      | inr way ↦
+          elim way.after-if-opposite-else.branch [
+            | inl mixed ↦
+                fails _ (way.value-is ∙ ap not mixed.value-is) λ inside.
+                  elim mixed.after-if-opposite-else-2.branch [
+                    | inr last ↦
+                        not-opposite p c a b (turned p a b c inside)
+                          ((last.opposite-else-opposite-2.ensures.value _ _ is_ca is_ab).0
+                            last.if-opposite-else-opposite-2.is)
+                    | inl first ↦ elim first.after-if-opposite-else-3.branch [
+                        | inl start ↦
+                            not-opposite p a b c inside
+                              ((way.opposite.ensures.value _ _ is_ab is_bc).0 start.if-opposite.is)
+                        | inr second ↦
+                            not-opposite p b c a (turned p c a b (turned p a b c inside))
+                              ((second.opposite-else-opposite.ensures.value _ _ is_bc is_ca).0
+                                second.if-opposite-else-opposite.is)
+                      ]
+                  ]
+            | inr alike_signs ↦
+                holds _ (way.value-is ∙ ap not alike_signs.value-is)
+                  (in-by-signs p a b c
+                    (refuted _ (way.opposite.ensures.value _ _ is_ab is_bc) alike_signs.if-opposite.is)
+                    (refuted _ (alike_signs.opposite-else-opposite.ensures.value _ _ is_bc is_ca)
+                      alike_signs.if-opposite-else-opposite.is)
+                    (refuted _ (alike_signs.opposite-else-opposite-2.ensures.value _ _ is_ca is_ab)
+                      alike_signs.if-opposite-else-opposite-2.is)
+                    λ none.
+                      let ab = is_ab ∙ ap sign none.0 in
+                      let bc = is_bc ∙ ap sign none.1 in
+                      let ca = is_ca ∙ ap sign none.2 in
+                      grind_qf only (ab, bc, ca, way.not-in-Zero.branch))
+          ]
+    ]

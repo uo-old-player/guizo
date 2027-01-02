@@ -1,0 +1,153 @@
+// Copyright 2026
+// SPDX-License-Identifier: Apache-2.0
+
+//! Ordering versions, per the semver.org precedence rules: major, then minor,
+//! then patch; a prerelease sorts below its release; build metadata is
+//! ignored.
+
+use core::cmp::Ordering;
+
+use crate::version::Version;
+
+/// The total order of two versions.
+pub fn compare(a: &Version, b: &Version) -> Ordering {
+    if a.major < b.major {
+        return Ordering::Less;
+    }
+    if a.major > b.major {
+        return Ordering::Greater;
+    }
+    if a.minor < b.minor {
+        return Ordering::Less;
+    }
+    if a.minor > b.minor {
+        return Ordering::Greater;
+    }
+    if a.patch < b.patch {
+        return Ordering::Less;
+    }
+    if a.patch > b.patch {
+        return Ordering::Greater;
+    }
+    if a.prerelease.is_none() {
+        if b.prerelease.is_none() {
+            return Ordering::Equal;
+        }
+        // A release outranks its own prereleases.
+        return Ordering::Greater;
+    }
+    if b.prerelease.is_none() {
+        return Ordering::Less;
+    }
+    // Both sides have a prerelease list; compare them identifier by
+    // identifier. The `is_none` checks above already ruled out `None`.
+    if let Some(xs) = &a.prerelease {
+        if let Some(ys) = &b.prerelease {
+            return compare_prerelease(xs, ys);
+        }
+    }
+    Ordering::Equal
+}
+
+/// Two prerelease lists, identifier by identifier. When all the shared
+/// identifiers match, the shorter list is the smaller.
+fn compare_prerelease(a: &Vec<String>, b: &Vec<String>) -> Ordering {
+    let n = if a.len() < b.len() { a.len() } else { b.len() };
+    let mut i = 0;
+    while i < n {
+        let order = compare_ids(&a[i], &b[i]);
+        if !order.is_eq() {
+            return order;
+        }
+        i += 1;
+    }
+    if a.len() < b.len() {
+        Ordering::Less
+    } else if a.len() > b.len() {
+        Ordering::Greater
+    } else {
+        // Every identifier matched and the lists are the same length: equal.
+        Ordering::Equal
+    }
+}
+
+/// Two prerelease identifiers. An all-digit identifier compares numerically
+/// and sorts below any alphanumeric one; the rest compare byte by byte.
+fn compare_ids(x: &String, y: &String) -> Ordering {
+    let xb = x.as_bytes();
+    let yb = y.as_bytes();
+    if all_digits(xb) {
+        if all_digits(yb) {
+            return compare_digits(xb, yb);
+        }
+        return Ordering::Less;
+    }
+    if all_digits(yb) {
+        return Ordering::Greater;
+    }
+    lex(xb, yb)
+}
+
+/// Every byte a digit?
+fn all_digits(xs: &[u8]) -> bool {
+    let mut i = 0;
+    while i < xs.len() {
+        if xs[i] < b'0' || xs[i] > b'9' {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The numeric order of two digit strings, leading zeros ignored: the longer
+/// stripped string is the larger, and strings of equal length compare byte by
+/// byte.
+fn compare_digits(a: &[u8], b: &[u8]) -> Ordering {
+    let mut ai = 0;
+    while ai + 1 < a.len() && a[ai] == b'0' {
+        ai += 1;
+    }
+    let mut bi = 0;
+    while bi + 1 < b.len() && b[bi] == b'0' {
+        bi += 1;
+    }
+    let al = a.len() - ai;
+    let bl = b.len() - bi;
+    if al < bl {
+        return Ordering::Less;
+    }
+    if al > bl {
+        return Ordering::Greater;
+    }
+    lex_at(a, ai, b, bi)
+}
+
+/// The byte-wise lexicographic order of two byte strings from two offsets.
+/// The offsets must sit inside their strings; `compare_digits` computes them
+/// by stripping leading zeros (so they are in bounds) and `lex` passes `0`.
+fn lex_at(a: &[u8], a0: usize, b: &[u8], b0: usize) -> Ordering
+    requires { a0 ≤ length a.now × b0 ≤ length b.now }
+{
+    let mut i = 0;
+    while a0 + i < a.len() && b0 + i < b.len() {
+        if a[a0 + i] < b[b0 + i] {
+            return Ordering::Less;
+        }
+        if a[a0 + i] > b[b0 + i] {
+            return Ordering::Greater;
+        }
+        i += 1;
+    }
+    if a.len() - a0 < b.len() - b0 {
+        Ordering::Less
+    } else if a.len() - a0 > b.len() - b0 {
+        Ordering::Greater
+    } else {
+        Ordering::Equal
+    }
+}
+
+fn lex(a: &[u8], b: &[u8]) -> Ordering {
+    lex_at(a, 0, b, 0)
+}

@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/ui-charts/src/tests.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
 // Modified by the Guizo project: this note was added, and nothing else changed.
 
 //! Each chart is read twice: its drawing by the parts and their places, and
 //! its table through `ui::a11y`, the tree a screen reader gets.
 
+mod area;
 mod bar;
+mod histogram;
 mod line;
 mod pie;
 mod scale;
+mod sparkline;
 mod table;
 
 use crate::{Chart, Words};
@@ -20,13 +23,7 @@ static NUMBER: fn(f64) -> String = |number| format!("{number}");
 static PERCENT: fn(f64) -> String = |share| format!("{}%", (share * 100.0).round());
 
 fn words() -> Words<'static> {
-    Words {
-        number: &NUMBER,
-        percent: &PERCENT,
-        label: "Month",
-        share: "Share",
-        missing: "No data",
-    }
+    Words { number: &NUMBER, percent: &PERCENT, label: "Month", share: "Share", missing: "No data" }
 }
 
 /// Four months, with these numbers for each series.

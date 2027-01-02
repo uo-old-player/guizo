@@ -1,0 +1,51 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! `io::Error` with the error that it was made from, as Rust has it.
+//!
+//! `io::Error::new` of `io/error.rt` keeps only the texts of an error, since a drop of an `io::Error` has to end, and
+//! nothing says so of a drop of a `dyn`. This one keeps the error too, and a drop of the `io::Error` does not drop it. So
+//! it stays until the program ends, unless `into_inner` or `downcast` takes it out.
+//!
+//! Not here: `get_mut`. The texts are those that the error had at the start, so a change would not show.
+
+mod unproved;
+
+use core::mem::ManuallyDrop;
+use crate::boxed::Box;
+use crate::error;
+use crate::io::{Error, ErrorKind, Kept};
+
+impl Error {
+    #[partial]
+    pub fn new<E: Into<Box<dyn error::Error + Drop + Send + Sync>>>(kind: ErrorKind, error: E) -> Error {
+        made_from(kind, error.into())
+    }
+
+    #[partial]
+    pub fn other<E: Into<Box<dyn error::Error + Drop + Send + Sync>>>(error: E) -> Error {
+        made_from(ErrorKind::Other, error.into())
+    }
+
+    /// The error that `new` or `other` got, or `None` for an error of the system or of a kind alone.
+    #[partial]
+    pub fn get_ref(&self) -> Option<&(dyn error::Error + Drop + Send + Sync + 'static)> {
+        inside(self)
+    }
+}
+
+#[partial]
+fn inside(error: &Error) -> Option<&(dyn error::Error + Drop + Send + Sync + 'static)> {
+    let custom = error.custom()?;
+    match custom.kept() {
+        Some(kept) => Some(&**kept.error),
+        // One that the library made, whose own type nobody can name.
+        None => Some(custom),
+    }
+}
+
+#[partial]
+fn made_from(kind: ErrorKind, error: Box<dyn error::Error + Drop + Send + Sync>) -> Error {
+    let texts = Error::new(kind, &error);
+    texts.keeping(Box::leak(Box::new(Kept { error: ManuallyDrop::new(error) })))
+}

@@ -1,0 +1,29 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Sorts 5,000,000 numbers with the unstable sort of the library. Prints a checksum of the order.
+namespace speed.sort
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let n: u64 = 5_000_000
+    let v: Vec<u64> = Vec.with_capacity(n)
+    let x: u64 = 88172645463325252
+    for _ in 0..n {
+        x = x ^ (x << 13)
+        x = x ^ (x >> 7)
+        x = x ^ (x << 17)
+        v.push(x)
+    }
+    v.sort_unstable()
+    let sum: u64 = 0
+    let last: u64 = 0
+    for i in 0..n {
+        if v[i] < last {
+            std.sys.Stdio.write_out("not sorted\n")?
+            return
+        }
+        last = v[i]
+        sum = sum.wrapping_mul(31).wrapping_add(last)
+    }
+    std.sys.Stdio.write_out("$sum\n")?
+}

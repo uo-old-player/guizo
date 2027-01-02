@@ -1,0 +1,18 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/library/std/tests/system/dns/BUILD.bazel",
+  "rattle/library/third_party/rust/std/src/net/lookup.rt",
+]
+kind = "modified"
+reason = "By Arif Esat Güngör, in a fork of Rattle, commit 24b2c5e0c12db308507047c3bc9b29aeff6f16f9 of this history: a name under localhost is never asked of a name server."
+
+[[divergence]]
+paths = [
+  "rattle/library/std/tests/system/dns/localhost.rt",
+  "rattle/library/std/tests/system/dns/localhost.txt",
+]
+kind = "added"
+reason = "The test of the same commit."

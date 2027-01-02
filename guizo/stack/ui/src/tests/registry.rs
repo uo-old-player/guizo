@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/ui/src/tests/registry.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
 // Modified by the Guizo project: this note was added, and nothing else changed.
 
 //! The local component registry and its fixture.
@@ -152,36 +152,4 @@ fn a_destination_link_outside_the_project_is_refused() {
     assert!(error.to_string().contains("outside"), "{error}");
     assert!(!outside.join("card.rs").exists());
     let _ = fs::remove_dir_all(&work);
-}
-
-#[test]
-#[cfg(panic = "unwind")]
-fn an_installed_fixture_compiles_and_renders() {
-    let dir = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
-    let rlib = dir.join("libui.rlib");
-    assert!(rlib.exists(), "no {}: run through stack/test.sh", rlib.display());
-    let work = folder("compile");
-    let registry = work.join("registry");
-    let project = work.join("project");
-    fixture(&registry);
-    fs::create_dir(&project).unwrap();
-    install(&registry, "card", &project).unwrap();
-    let program = "#[path = \"components/card.rs\"]\nmod card;\n\nfn main() {\n    let page = card::card(\"Hello\").unwrap();\n    println!(\"{}\", ui::render::render_to_string(&page));\n}\n";
-    let source = project.join("main.rs");
-    fs::write(&source, program).unwrap();
-    let built = std::process::Command::new("rustc")
-        .args(["--edition", "2024", "-D", "warnings", "-L"])
-        .arg(&dir)
-        .arg("--extern")
-        .arg(format!("ui={}", rlib.display()))
-        .arg(&source)
-        .arg("-o")
-        .arg(work.join("check"))
-        .output()
-        .unwrap();
-    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
-    let ran = std::process::Command::new(work.join("check")).output().unwrap();
-    assert!(ran.status.success());
-    assert_eq!(String::from_utf8(ran.stdout).unwrap(), "<section class=\"card\">Hello</section>\n");
-    fs::remove_dir_all(&work).unwrap();
 }

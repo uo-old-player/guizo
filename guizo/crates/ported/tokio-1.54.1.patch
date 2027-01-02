@@ -1,0 +1,2540 @@
+tokio 1.54.1, MIT, https://github.com/tokio-rs/tokio
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/fs/write.rs
++++ b/src/fs/write.rs
+@@ -103,5 +103,5 @@
+ 
+ async fn write_spawn_blocking(path: &Path, contents: OwnedBuf) -> io::Result<()> {
+     let path = path.to_owned();
+-    asyncify(move || std::fs::write(path, contents)).await
++    asyncify(move || std::fs::write(path, contents.as_ref())).await
+ }
+--- a/src/future/maybe_done.rs
++++ b/src/future/maybe_done.rs
+@@ -10,7 +10,6 @@
+     #[derive(Debug)]
+     #[project = MaybeDoneProj]
+     #[project_replace = MaybeDoneProjReplace]
+-    #[repr(C)] // https://github.com/rust-lang/miri/issues/3780
+     pub enum MaybeDone<Fut: Future> {
+         /// A not-yet-completed future.
+         Future { #[pin] future: Fut },
+@@ -107,7 +106,7 @@
+         let fut = async move { ThingAdder { thing: &mut thing }.await };
+ 
+         let mut fut = maybe_done(fut);
+-        let mut fut = unsafe { Pin::new_unchecked(&mut fut) };
++        let mut fut = unsafe { pin_project_lite::__private::new_unchecked(&mut fut) };
+ 
+         let waker = Arc::new(DummyWaker).into();
+         let mut ctx = Context::from_waker(&waker);
+--- a/src/io/async_buf_read.rs
++++ b/src/io/async_buf_read.rs
+@@ -82,20 +82,6 @@
+     deref_async_buf_read!();
+ }
+ 
+-impl<P> AsyncBufRead for Pin<P>
+-where
+-    P: DerefMut,
+-    P::Target: AsyncBufRead,
+-{
+-    fn poll_fill_buf(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<&[u8]>> {
+-        self.as_deref_mut().poll_fill_buf(cx)
+-    }
+-
+-    fn consume(self: Pin<&mut Self>, amt: usize) {
+-        self.as_deref_mut().consume(amt);
+-    }
+-}
+-
+ impl AsyncBufRead for &[u8] {
+     #[inline]
+     fn poll_fill_buf(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<&[u8]>> {
+--- a/src/io/async_read.rs
++++ b/src/io/async_read.rs
+@@ -79,20 +79,6 @@
+     deref_async_read!();
+ }
+ 
+-impl<P> AsyncRead for Pin<P>
+-where
+-    P: DerefMut,
+-    P::Target: AsyncRead,
+-{
+-    fn poll_read(
+-        self: Pin<&mut Self>,
+-        cx: &mut Context<'_>,
+-        buf: &mut ReadBuf<'_>,
+-    ) -> Poll<io::Result<()>> {
+-        self.as_deref_mut().poll_read(cx, buf)
+-    }
+-}
+-
+ impl AsyncRead for &[u8] {
+     #[inline]
+     fn poll_read(
+--- a/src/io/async_seek.rs
++++ b/src/io/async_seek.rs
+@@ -72,20 +72,6 @@
+     deref_async_seek!();
+ }
+ 
+-impl<P> AsyncSeek for Pin<P>
+-where
+-    P: DerefMut,
+-    P::Target: AsyncSeek,
+-{
+-    fn start_seek(self: Pin<&mut Self>, pos: SeekFrom) -> io::Result<()> {
+-        self.as_deref_mut().start_seek(pos)
+-    }
+-
+-    fn poll_complete(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<u64>> {
+-        self.as_deref_mut().poll_complete(cx)
+-    }
+-}
+-
+ impl<T: AsRef<[u8]> + Unpin> AsyncSeek for io::Cursor<T> {
+     #[inline]
+     fn start_seek(mut self: Pin<&mut Self>, pos: SeekFrom) -> io::Result<()> {
+--- a/src/io/async_write.rs
++++ b/src/io/async_write.rs
+@@ -216,40 +216,6 @@
+     deref_async_write!();
+ }
+ 
+-impl<P> AsyncWrite for Pin<P>
+-where
+-    P: DerefMut,
+-    P::Target: AsyncWrite,
+-{
+-    fn poll_write(
+-        self: Pin<&mut Self>,
+-        cx: &mut Context<'_>,
+-        buf: &[u8],
+-    ) -> Poll<io::Result<usize>> {
+-        self.as_deref_mut().poll_write(cx, buf)
+-    }
+-
+-    fn poll_write_vectored(
+-        self: Pin<&mut Self>,
+-        cx: &mut Context<'_>,
+-        bufs: &[IoSlice<'_>],
+-    ) -> Poll<io::Result<usize>> {
+-        self.as_deref_mut().poll_write_vectored(cx, bufs)
+-    }
+-
+-    fn is_write_vectored(&self) -> bool {
+-        (**self).is_write_vectored()
+-    }
+-
+-    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+-        self.as_deref_mut().poll_flush(cx)
+-    }
+-
+-    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+-        self.as_deref_mut().poll_shutdown(cx)
+-    }
+-}
+-
+ impl AsyncWrite for Vec<u8> {
+     #[inline]
+     fn poll_write(
+@@ -391,37 +357,3 @@
+     }
+ }
+ 
+-impl AsyncWrite for io::Cursor<Box<[u8]>> {
+-    #[inline]
+-    fn poll_write(
+-        mut self: Pin<&mut Self>,
+-        _: &mut Context<'_>,
+-        buf: &[u8],
+-    ) -> Poll<io::Result<usize>> {
+-        Poll::Ready(io::Write::write(&mut *self, buf))
+-    }
+-
+-    #[inline]
+-    fn poll_write_vectored(
+-        mut self: Pin<&mut Self>,
+-        _: &mut Context<'_>,
+-        bufs: &[IoSlice<'_>],
+-    ) -> Poll<io::Result<usize>> {
+-        Poll::Ready(io::Write::write_vectored(&mut *self, bufs))
+-    }
+-
+-    #[inline]
+-    fn is_write_vectored(&self) -> bool {
+-        true
+-    }
+-
+-    #[inline]
+-    fn poll_flush(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+-        Poll::Ready(io::Write::flush(&mut *self))
+-    }
+-
+-    #[inline]
+-    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+-        self.poll_flush(cx)
+-    }
+-}
+--- a/src/io/blocking.rs
++++ b/src/io/blocking.rs
+@@ -309,7 +309,7 @@
+ 
+         let buf = &mut self.buf.spare_capacity_mut()[..max_buf_size];
+         // SAFETY: The memory may be uninitialized, but `rd.read` will only write to the buffer.
+-        let buf = unsafe { &mut *(buf as *mut [MaybeUninit<u8>] as *mut [u8]) };
++        let buf = unsafe { std::slice::from_raw_parts_mut(buf.as_mut_ptr().cast::<u8>(), buf.len()) };
+         let res = uninterruptibly!(rd.read(buf));
+ 
+         if let Ok(n) = res {
+--- a/src/io/read_buf.rs
++++ b/src/io/read_buf.rs
+@@ -320,7 +320,7 @@
+ unsafe fn slice_to_uninit_mut(slice: &mut [u8]) -> &mut [MaybeUninit<u8>] {
+     // SAFETY: `MaybeUninit<u8>` has the same memory layout as u8, and the caller
+     // promises to not write uninitialized bytes to the returned slice.
+-    unsafe { &mut *(slice as *mut [u8] as *mut [MaybeUninit<u8>]) }
++    unsafe { std::slice::from_raw_parts_mut(slice.as_mut_ptr().cast::<MaybeUninit<u8>>(), slice.len()) }
+ }
+ 
+ /// # Safety
+@@ -330,7 +330,7 @@
+ unsafe fn slice_assume_init(slice: &[MaybeUninit<u8>]) -> &[u8] {
+     // SAFETY: `MaybeUninit<u8>` has the same memory layout as u8, and the caller
+     // promises that `slice` is fully initialized.
+-    unsafe { &*(slice as *const [MaybeUninit<u8>] as *const [u8]) }
++    unsafe { std::slice::from_raw_parts(slice.as_ptr().cast::<u8>(), slice.len()) }
+ }
+ 
+ /// # Safety
+@@ -340,5 +340,5 @@
+ unsafe fn slice_assume_init_mut(slice: &mut [MaybeUninit<u8>]) -> &mut [u8] {
+     // SAFETY: `MaybeUninit<u8>` has the same memory layout as `u8`, and the caller
+     // promises that `slice` is fully initialized.
+-    unsafe { &mut *(slice as *mut [MaybeUninit<u8>] as *mut [u8]) }
++    unsafe { std::slice::from_raw_parts_mut(slice.as_mut_ptr().cast::<u8>(), slice.len()) }
+ }
+--- a/src/io/split.rs
++++ b/src/io/split.rs
+@@ -60,7 +60,7 @@
+         let mut guard = self.stream.lock().unwrap();
+ 
+         // safety: we do not move the stream.
+-        let stream = unsafe { Pin::new_unchecked(&mut *guard) };
++        let stream = unsafe { pin_project_lite::__private::new_unchecked(&mut *guard) };
+ 
+         f(stream)
+     }
+--- a/src/macros/join.rs
++++ b/src/macros/join.rs
+@@ -146,7 +146,7 @@
+         // Each time the future created by poll_fn is polled, if not using biased mode,
+         // a different future is polled first to ensure every future passed to join!
+         // can make progress even if one of the futures consumes the whole budget.
+-        let mut rotator = <$rotator_select as $crate::macros::support::RotatorSelect>::Rotator::<{$($total)*}>::default();
++        let mut rotator = <$rotator_select as $crate::macros::support::RotatorSelect>::Rotator::default();
+ 
+         $crate::macros::support::poll_fn(move |cx| {
+             const COUNT: u32 = $($total)*;
+@@ -155,7 +155,7 @@
+             let mut to_run = COUNT;
+ 
+             // The number of futures that will be skipped in the first loop iteration.
+-            let mut skip = rotator.num_skip();
++            let mut skip = rotator.num_skip(COUNT);
+ 
+             // This loop runs twice and the first `skip` futures
+             // are not polled in the first iteration.
+@@ -173,7 +173,7 @@
+ 
+                     // Safety: future is stored on the stack above
+                     // and never moved.
+-                    let mut fut = unsafe { $crate::macros::support::Pin::new_unchecked(fut) };
++                    let mut fut = unsafe { $crate::macros::support::new_unchecked(fut) };
+ 
+                     // Try polling
+                     if $crate::macros::support::Future::poll(fut.as_mut(), cx).is_pending() {
+@@ -198,7 +198,7 @@
+ 
+                         // Safety: future is stored on the stack above
+                         // and never moved.
+-                        let mut fut = unsafe { $crate::macros::support::Pin::new_unchecked(fut) };
++                        let mut fut = unsafe { $crate::macros::support::new_unchecked(fut) };
+ 
+                         fut.take_output().expect("expected completed future")
+                     },)*))
+@@ -231,7 +231,7 @@
+ // We need this to allow specifying a const generic without
+ // colliding with caller const names due to macro hygiene.
+ pub trait RotatorSelect {
+-    type Rotator<const COUNT: u32>: Default;
++    type Rotator: Default;
+ }
+ 
+ /// Marker type indicating that the starting branch should
+@@ -244,26 +244,26 @@
+ pub struct SelectBiased;
+ 
+ impl RotatorSelect for SelectNormal {
+-    type Rotator<const COUNT: u32> = Rotator<COUNT>;
++    type Rotator = Rotator;
+ }
+ 
+ impl RotatorSelect for SelectBiased {
+-    type Rotator<const COUNT: u32> = BiasedRotator;
++    type Rotator = BiasedRotator;
+ }
+ 
+ /// Rotates by one each [`Self::num_skip`] call up to COUNT - 1.
+ #[derive(Default, Debug)]
+-pub struct Rotator<const COUNT: u32> {
++pub struct Rotator {
+     next: u32,
+ }
+ 
+-impl<const COUNT: u32> Rotator<COUNT> {
++impl Rotator {
+     /// Rotates by one each [`Self::num_skip`] call up to COUNT - 1
+     #[inline]
+-    pub fn num_skip(&mut self) -> u32 {
++    pub fn num_skip(&mut self, count: u32) -> u32 {
+         let num_skip = self.next;
+         self.next += 1;
+-        if self.next == COUNT {
++        if self.next == count {
+             self.next = 0;
+         }
+         num_skip
+@@ -277,7 +277,7 @@
+ impl BiasedRotator {
+     /// Always returns 0.
+     #[inline]
+-    pub fn num_skip(&mut self) -> u32 {
++    pub fn num_skip(&mut self, _count: u32) -> u32 {
+         0
+     }
+ }
+--- a/src/macros/pin.rs
++++ b/src/macros/pin.rs
+@@ -130,7 +130,7 @@
+         // ever again.
+         #[allow(unused_mut)]
+         let mut $x = unsafe {
+-            $crate::macros::support::Pin::new_unchecked(&mut $x)
++            $crate::macros::support::new_unchecked(&mut $x)
+         };
+     )* };
+     ($(
+--- a/src/macros/select.rs
++++ b/src/macros/select.rs
+@@ -555,6 +555,46 @@
+     };
+ }
+ 
++// The dialect takes no module that a macro makes, and a macro of macros inside `macro_rules!` is not run,
++// so the output enum of `select!` is written here, for up to 8 branches.
++#[macro_export]
++#[doc(hidden)]
++macro_rules! __select_output_enum {
++    ( (_) ) => {
++        enum __SelectOut<T0> { _0(T0), Disabled }
++    };
++    ( (_ _) ) => {
++        enum __SelectOut<T0, T1> { _0(T0), _1(T1), Disabled }
++    };
++    ( (_ _ _) ) => {
++        enum __SelectOut<T0, T1, T2> { _0(T0), _1(T1), _2(T2), Disabled }
++    };
++    ( (_ _ _ _) ) => {
++        enum __SelectOut<T0, T1, T2, T3> { _0(T0), _1(T1), _2(T2), _3(T3), Disabled }
++    };
++    ( (_ _ _ _ _) ) => {
++        enum __SelectOut<T0, T1, T2, T3, T4> { _0(T0), _1(T1), _2(T2), _3(T3), _4(T4), Disabled }
++    };
++    ( (_ _ _ _ _ _) ) => {
++        enum __SelectOut<T0, T1, T2, T3, T4, T5> { _0(T0), _1(T1), _2(T2), _3(T3), _4(T4), _5(T5), Disabled }
++    };
++    ( (_ _ _ _ _ _ _) ) => {
++        enum __SelectOut<T0, T1, T2, T3, T4, T5, T6> { _0(T0), _1(T1), _2(T2), _3(T3), _4(T4), _5(T5), _6(T6), Disabled }
++    };
++    ( (_ _ _ _ _ _ _ _) ) => {
++        enum __SelectOut<T0, T1, T2, T3, T4, T5, T6, T7> { _0(T0), _1(T1), _2(T2), _3(T3), _4(T4), _5(T5), _6(T6), _7(T7), Disabled }
++    };
++}
++
++#[macro_export]
++#[doc(hidden)]
++macro_rules! __select_clean_pattern {
++    (mut $i:ident) => { $i };
++    (ref mut $i:ident) => { $i };
++    (ref $i:ident) => { $i };
++    ($p:pat) => { $p };
++}
++
+ #[cfg(doc)]
+ doc! {macro_rules! select {
+     {
+@@ -613,10 +653,7 @@
+         // This module is defined within a scope and should not leak out of this
+         // macro.
+         #[doc(hidden)]
+-        mod __tokio_select_util {
+-            // Generate an enum with one variant per select branch
+-            $crate::select_priv_declare_output_enum!( ( $($count)* ) );
+-        }
++        $crate::__select_output_enum!( ( $($count)* ) );
+ 
+         // `tokio::macros::support` is a public, but doc(hidden) module
+         // including a re-export of all types needed by this macro.
+@@ -624,13 +661,13 @@
+ 
+         const BRANCHES: u32 = $crate::count!( $($count)* );
+ 
+-        let mut disabled: __tokio_select_util::Mask = Default::default();
++        let mut disabled: u8 = Default::default();
+ 
+         // First, invoke all the pre-conditions. For any that return true,
+         // set the appropriate bit in `disabled`.
+         $(
+             if !$c {
+-                let mask: __tokio_select_util::Mask = 1 << $crate::count!( $($skip)* );
++                let mask: u8 = 1 << $crate::count!( $($skip)* );
+                 disabled |= mask;
+             }
+         )*
+@@ -704,7 +741,7 @@
+ 
+                                 // Safety: future is stored on the stack above
+                                 // and never moved.
+-                                let mut fut = unsafe { $crate::macros::support::Pin::new_unchecked(fut) };
++                                let mut fut = unsafe { $crate::macros::support::new_unchecked(fut) };
+ 
+                                 // Try polling it
+                                 let out = match $crate::macros::support::Future::poll(fut, cx) {
+@@ -725,12 +762,12 @@
+                                 #[allow(unused_variables)]
+                                 #[allow(unused_mut)]
+                                 match &out {
+-                                    $crate::select_priv_clean_pattern!($bind) => {}
++                                    $crate::__select_clean_pattern!($bind) => {}
+                                     _ => continue,
+                                 }
+ 
+                                 // The select is complete, return the value
+-                                return $crate::macros::support::Poll::Ready($crate::select_variant!(__tokio_select_util::Out, ($($skip)*))(out));
++                                return $crate::macros::support::Poll::Ready($crate::select_variant!(__SelectOut, ($($skip)*))(out));
+                             }
+                         )*
+                         _ => unreachable!("reaching this means there probably is an off by one bug"),
+@@ -741,16 +778,16 @@
+                     $crate::macros::support::Poll::Pending
+                 } else {
+                     // All branches have been disabled.
+-                    $crate::macros::support::Poll::Ready(__tokio_select_util::Out::Disabled)
++                    $crate::macros::support::Poll::Ready(__SelectOut::Disabled)
+                 }
+             }).await
+         };
+ 
+         match output {
+             $(
+-                $crate::select_variant!(__tokio_select_util::Out, ($($skip)*) ($bind)) => $handle,
++                $crate::select_variant!(__SelectOut, ($($skip)*) ($bind)) => $handle,
+             )*
+-            __tokio_select_util::Out::Disabled => $else,
++            __SelectOut::Disabled => $else,
+             _ => unreachable!("failed to match bind"),
+         }
+     }};
+--- a/src/macros/support.rs
++++ b/src/macros/support.rs
+@@ -29,5 +29,6 @@
+ 
+ pub use std::future::{Future, IntoFuture};
+ pub use std::pin::Pin;
++pub use pin_project_lite::__private::new_unchecked;
+ pub use std::result::Result;
+ pub use std::task::{ready, Context, Poll};
+--- a/src/macros/try_join.rs
++++ b/src/macros/try_join.rs
+@@ -196,7 +196,7 @@
+         // Each time the future created by poll_fn is polled, if not using biased mode,
+         // a different future is polled first to ensure every future passed to try_join!
+         // can make progress even if one of the futures consumes the whole budget.
+-        let mut rotator = <$rotator_select as $crate::macros::support::RotatorSelect>::Rotator::<{$($total)*}>::default();
++        let mut rotator = <$rotator_select as $crate::macros::support::RotatorSelect>::Rotator::default();
+ 
+         $crate::macros::support::poll_fn(move |cx| {
+             const COUNT: u32 = $($total)*;
+@@ -205,7 +205,7 @@
+             let mut to_run = COUNT;
+ 
+             // The number of futures that will be skipped in the first loop iteration.
+-            let mut skip = rotator.num_skip();
++            let mut skip = rotator.num_skip(COUNT);
+ 
+             // This loop runs twice and the first `skip` futures
+             // are not polled in the first iteration.
+@@ -223,7 +223,7 @@
+ 
+                     // Safety: future is stored on the stack above
+                     // and never moved.
+-                    let mut fut = unsafe { $crate::macros::support::Pin::new_unchecked(fut) };
++                    let mut fut = unsafe { $crate::macros::support::new_unchecked(fut) };
+ 
+                     // Try polling
+                     if $crate::macros::support::Future::poll(fut.as_mut(), cx).is_pending() {
+@@ -259,7 +259,7 @@
+ 
+                         // Safety: future is stored on the stack above
+                         // and never moved.
+-                        let mut fut = unsafe { $crate::macros::support::Pin::new_unchecked(fut) };
++                        let mut fut = unsafe { $crate::macros::support::new_unchecked(fut) };
+ 
+                         fut
+                             .take_output()
+--- a/src/runtime/blocking/pool.rs
++++ b/src/runtime/blocking/pool.rs
+@@ -362,7 +362,7 @@
+         R: Send + 'static,
+     {
+         let fn_size = std::mem::size_of::<F>();
+-        let (join_handle, spawn_result) = if AutoBox::<F>::SHOULD_BOX {
++        let (join_handle, spawn_result) = if AutoBox::<F>::should_box() {
+             self.spawn_blocking_inner(
+                 Box::new(func),
+                 Mandatory::NonMandatory,
+@@ -401,7 +401,7 @@
+             R: Send + 'static,
+         {
+             let fn_size = std::mem::size_of::<F>();
+-            let (join_handle, spawn_result) = if AutoBox::<F>::SHOULD_BOX {
++            let (join_handle, spawn_result) = if AutoBox::<F>::should_box() {
+                 self.spawn_blocking_inner(
+                     Box::new(func),
+                     Mandatory::Mandatory,
+--- a/src/runtime/handle.rs
++++ b/src/runtime/handle.rs
+@@ -200,7 +200,7 @@
+         F::Output: Send + 'static,
+     {
+         let fut_size = mem::size_of::<F>();
+-        if AutoBox::<F>::SHOULD_BOX {
++        if AutoBox::<F>::should_box() {
+             self.spawn_named(Box::pin(future), SpawnMeta::new_unnamed(fut_size))
+         } else {
+             self.spawn_named(future, SpawnMeta::new_unnamed(fut_size))
+@@ -341,7 +341,7 @@
+     #[track_caller]
+     pub fn block_on<F: Future>(&self, future: F) -> F::Output {
+         let fut_size = mem::size_of::<F>();
+-        if AutoBox::<F>::SHOULD_BOX {
++        if AutoBox::<F>::should_box() {
+             self.block_on_inner(Box::pin(future), SpawnMeta::new_unnamed(fut_size))
+         } else {
+             self.block_on_inner(future, SpawnMeta::new_unnamed(fut_size))
+--- a/src/runtime/io/scheduled_io.rs
++++ b/src/runtime/io/scheduled_io.rs
+@@ -450,7 +450,7 @@
+             // so it wouldn't significantly ease the mental burden
+             // and would actually complicate the code.
+             // That's why we didn't use it.
+-            let me = unsafe { self.get_unchecked_mut() };
++            let me = unsafe { pin_project_lite::__private::get_unchecked_mut(self) };
+             (me.scheduled_io, &mut me.state, &me.waiter)
+         };
+ 
+--- a/src/runtime/local_runtime/runtime.rs
++++ b/src/runtime/local_runtime/runtime.rs
+@@ -158,7 +158,7 @@
+ 
+         // safety: spawn_local can only be called from `LocalRuntime`, which this is
+         unsafe {
+-            if AutoBox::<F>::SHOULD_BOX {
++            if AutoBox::<F>::should_box() {
+                 self.handle.spawn_local_named(Box::pin(future), meta)
+             } else {
+                 self.handle.spawn_local_named(future, meta)
+@@ -225,7 +225,7 @@
+         let fut_size = mem::size_of::<F>();
+         let meta = SpawnMeta::new_unnamed(fut_size);
+ 
+-        if AutoBox::<F>::SHOULD_BOX {
++        if AutoBox::<F>::should_box() {
+             self.block_on_inner(Box::pin(future), meta)
+         } else {
+             self.block_on_inner(future, meta)
+--- a/src/runtime/mod.rs
++++ b/src/runtime/mod.rs
+@@ -477,11 +477,11 @@
+ 
+         pub(crate) fn init(self: Pin<&mut Self>, deadline: u64) {
+             // Safety: we never move the inner entries.
+-            let this = unsafe { self.get_unchecked_mut() };
++            let this = unsafe { pin_project_lite::__private::get_unchecked_mut(self) };
+             match this {
+                 // Safety: we never move the inner entries.
+                 Timer::Traditional(entry) => unsafe {
+-                    Pin::new_unchecked(entry).init(deadline)
++                    pin_project_lite::__private::new_unchecked(entry).init(deadline)
+                 }
+                 #[cfg(all(tokio_unstable, feature = "rt-multi-thread"))]
+                 Timer::Alternative(_) => {},
+@@ -499,16 +499,16 @@
+         #[cfg_attr(not(all(tokio_unstable, feature = "rt-multi-thread")), allow(unused_variables))]
+         pub(crate) fn reset(self: Pin<&mut Self>, handle: scheduler::Handle, deadline: u64) {
+             // Safety: we never move the inner entries.
+-            let this = unsafe { self.get_unchecked_mut() };
++            let this = unsafe { pin_project_lite::__private::get_unchecked_mut(self) };
+             match this {
+                 // Safety: we never move the inner entries.
+                 Timer::Traditional(entry) => unsafe {
+-                    Pin::new_unchecked(entry).reset(deadline)
++                    pin_project_lite::__private::new_unchecked(entry).reset(deadline)
+                 }
+                 // Safety: we never move the inner entries.
+                 #[cfg(all(tokio_unstable, feature = "rt-multi-thread"))]
+                 Timer::Alternative(entry) => unsafe {
+-                    Pin::new_unchecked(entry).set(time_alt::Timer::new(handle, deadline))
++                    pin_project_lite::__private::new_unchecked(entry).set(time_alt::Timer::new(handle, deadline))
+                 },
+             }
+         }
+@@ -518,16 +518,16 @@
+             cx: &mut Context<'_>,
+         ) -> Poll<Result<(), crate::time::error::Error>> {
+             // Safety: we never move the inner entries.
+-            let this = unsafe { self.get_unchecked_mut() };
++            let this = unsafe { pin_project_lite::__private::get_unchecked_mut(self) };
+             match this {
+                 // Safety: we never move the inner entries.
+                 Timer::Traditional(entry) => unsafe {
+-                    Pin::new_unchecked(entry).poll_elapsed(cx)
++                    pin_project_lite::__private::new_unchecked(entry).poll_elapsed(cx)
+                 }
+                 // Safety: we never move the inner entries.
+                 #[cfg(all(tokio_unstable, feature = "rt-multi-thread"))]
+                 Timer::Alternative(entry) => unsafe {
+-                    Pin::new_unchecked(entry).poll_elapsed(cx).map(Ok)
++                    pin_project_lite::__private::new_unchecked(entry).poll_elapsed(cx).map(Ok)
+                 }
+             }
+         }
+@@ -621,7 +621,7 @@
+     pub use handle::{EnterGuard, Handle, TryCurrentError};
+ 
+     mod runtime;
+-    pub use runtime::{Runtime, RuntimeFlavor, is_rt_shutdown_err};
++    pub use runtime::{Runtime, RuntimeFlavor};
+ 
+     mod local_runtime;
+     pub use local_runtime::{LocalRuntime, LocalOptions};
+@@ -653,7 +653,9 @@
+ 
+     impl<T> AutoBox<T> {
+         /// `true` if a value of type `T` is larger than [`BOX_FUTURE_THRESHOLD`].
+-        pub(crate) const SHOULD_BOX: bool = std::mem::size_of::<T>() > BOX_FUTURE_THRESHOLD;
++        pub(crate) fn should_box() -> bool {
++            std::mem::size_of::<T>() > BOX_FUTURE_THRESHOLD
++        }
+     }
+ 
+     mod thread_id;
+--- a/src/runtime/park.rs
++++ b/src/runtime/park.rs
+@@ -405,11 +405,13 @@
+     }
+ }
+ 
++static PARK_VTABLE: RawWakerVTable = RawWakerVTable::new(clone, wake, wake_by_ref, drop_waker);
++
+ // TODO: Is this really an unsafe function?
+ unsafe fn unparker_to_raw_waker(unparker: Arc<Inner>) -> RawWaker {
+     RawWaker::new(
+         Inner::into_raw(unparker),
+-        &RawWakerVTable::new(clone, wake, wake_by_ref, drop_waker),
++        &PARK_VTABLE,
+     )
+ }
+ 
+@@ -418,7 +420,8 @@
+ /// The pointer must have been created by [`Inner::into_raw`].
+ unsafe fn clone(raw: *const ()) -> RawWaker {
+     unsafe {
+-        Arc::increment_strong_count(raw as *const Inner);
++        let held = std::mem::ManuallyDrop::new(Inner::from_raw(raw));
++        std::mem::forget(Arc::clone(&held));
+     }
+     unsafe { unparker_to_raw_waker(Inner::from_raw(raw)) }
+ }
+--- a/src/runtime/runtime.rs
++++ b/src/runtime/runtime.rs
+@@ -247,7 +247,7 @@
+         F::Output: Send + 'static,
+     {
+         let fut_size = mem::size_of::<F>();
+-        if AutoBox::<F>::SHOULD_BOX {
++        if AutoBox::<F>::should_box() {
+             self.handle
+                 .spawn_named(Box::pin(future), SpawnMeta::new_unnamed(fut_size))
+         } else {
+@@ -342,7 +342,7 @@
+     #[track_caller]
+     pub fn block_on<F: Future>(&self, future: F) -> F::Output {
+         let fut_size = mem::size_of::<F>();
+-        if AutoBox::<F>::SHOULD_BOX {
++        if AutoBox::<F>::should_box() {
+             self.block_on_inner(Box::pin(future), SpawnMeta::new_unnamed(fut_size))
+         } else {
+             self.block_on_inner(future, SpawnMeta::new_unnamed(fut_size))
+@@ -554,40 +554,3 @@
+     fmt_eq.remainder.is_empty() && !fmt_eq.unequal
+ }
+ 
+-/// Checks whether the given error was emitted by Tokio when shutting down its runtime.
+-///
+-/// # Examples
+-///
+-/// ```
+-/// # #[cfg(not(target_family = "wasm"))]
+-/// # {
+-/// use tokio::runtime::Runtime;
+-/// use tokio::net::TcpListener;
+-///
+-/// fn main() {
+-///     let rt1 = Runtime::new().unwrap();
+-///     let rt2 = Runtime::new().unwrap();
+-///
+-///     let listener = rt1.block_on(async {
+-///         TcpListener::bind("127.0.0.1:0").await.unwrap()
+-///     });
+-///
+-///     drop(rt1);
+-///
+-///     rt2.block_on(async {
+-///         let res = listener.accept().await;
+-///         assert!(res.is_err());
+-///         assert!(tokio::runtime::is_rt_shutdown_err(res.as_ref().unwrap_err()));
+-///     });
+-/// }
+-/// # }
+-/// ```
+-pub fn is_rt_shutdown_err(err: &io::Error) -> bool {
+-    if let Some(inner) = err.get_ref() {
+-        err.kind() == io::ErrorKind::Other
+-            && inner.source().is_none()
+-            && display_eq(inner, RUNTIME_SHUTTING_DOWN_ERROR)
+-    } else {
+-        false
+-    }
+-}
+--- a/src/runtime/scheduler/multi_thread/queue.rs
++++ b/src/runtime/scheduler/multi_thread/queue.rs
+@@ -74,21 +74,12 @@
+ // do it is to repeat `UnsafeCell::new(MaybeUninit::uninit())` 256 times, as
+ // the contents are not Copy. The trick with defining a const doesn't work for
+ // generic types.
+-fn make_fixed_size<T>(buffer: Box<[T]>) -> Box<[T; LOCAL_QUEUE_CAPACITY]> {
+-    assert_eq!(buffer.len(), LOCAL_QUEUE_CAPACITY);
+-
+-    // safety: We check that the length is correct.
+-    unsafe { Box::from_raw(Box::into_raw(buffer).cast()) }
+-}
+-
+ /// Create a new local run-queue
+ pub(crate) fn local<T: 'static>() -> (Steal<T>, Local<T>) {
+-    let buffer = std::iter::repeat_with(|| UnsafeCell::new(MaybeUninit::uninit()));
+-
+     let inner = Arc::new(Inner {
+         head: AtomicUnsignedLong::new(0),
+         tail: AtomicUnsignedShort::new(0),
+-        buffer: make_fixed_size(buffer.take(LOCAL_QUEUE_CAPACITY).collect()),
++        buffer: Box::new(std::array::from_fn(|_| UnsafeCell::new(MaybeUninit::uninit()))),
+     });
+ 
+     let local = Local {
+--- a/src/runtime/task/core.rs
++++ b/src/runtime/task/core.rs
+@@ -174,7 +174,7 @@
+     pub(super) queue_next: UnsafeCell<Option<NonNull<Header>>>,
+ 
+     /// Table of function pointers for executing actions on the task.
+-    pub(super) vtable: &'static Vtable,
++    pub(super) vtable: Vtable,
+ 
+     /// This integer contains the id of the `OwnedTasks` or `LocalOwnedTasks`
+     /// that this task is stored in. If the task is not in any list, should be
+@@ -221,7 +221,6 @@
+ }
+ 
+ /// Either the future or the output.
+-#[repr(C)] // https://github.com/rust-lang/miri/issues/3780
+ pub(super) enum Stage<T: Future> {
+     Running(T),
+     Finished(super::Result<T::Output>),
+@@ -241,7 +240,7 @@
+         // Separated into a non-generic function to reduce LLVM codegen
+         fn new_header(
+             state: State,
+-            vtable: &'static Vtable,
++            vtable: Vtable,
+             #[cfg(all(tokio_unstable, feature = "tracing"))] tracing_id: Option<tracing::Id>,
+         ) -> Header {
+             Header {
+@@ -374,7 +373,7 @@
+                 };
+ 
+                 // Safety: The caller ensures the future is pinned.
+-                let future = unsafe { Pin::new_unchecked(future) };
++                let future = unsafe { pin_project_lite::__private::new_unchecked(future) };
+ 
+                 let _guard = TaskIdGuard::enter(self.task_id);
+                 future.poll(&mut cx)
+--- a/src/runtime/task/mod.rs
++++ b/src/runtime/task/mod.rs
+@@ -642,7 +642,7 @@
+     #[derive(Copy, Clone)]
+     pub(crate) struct SpawnLocation(pub &'static Location<'static>);
+ 
+-    impl From<&'static Location<'static>> for SpawnLocation {
++    impl From<Location<'static>> for SpawnLocation {
+         fn from(location: &'static Location<'static>) -> Self {
+             Self(location)
+         }
+@@ -656,8 +656,8 @@
+     #[derive(Copy, Clone)]
+     pub(crate) struct SpawnLocation();
+ 
+-    impl From<&'static Location<'static>> for SpawnLocation {
+-        fn from(_: &'static Location<'static>) -> Self {
++    impl From<Location<'static>> for SpawnLocation {
++        fn from(_: Location<'static>) -> Self {
+             Self()
+         }
+     }
+--- a/src/runtime/task/raw.rs
++++ b/src/runtime/task/raw.rs
+@@ -21,6 +21,7 @@
+     ptr: NonNull<Header>,
+ }
+ 
++#[derive(Clone, Copy)]
+ pub(super) struct Vtable {
+     /// Polls the future.
+     pub(super) poll: unsafe fn(NonNull<Header>),
+@@ -58,8 +59,8 @@
+ }
+ 
+ /// Get the vtable for the requested `T` and `S` generics.
+-pub(super) fn vtable<T: Future, S: Schedule>() -> &'static Vtable {
+-    &Vtable {
++pub(super) fn vtable<T: Future, S: Schedule>() -> Vtable {
++    Vtable {
+         poll: poll::<T, S>,
+         schedule: schedule::<S>,
+         dealloc: dealloc::<T, S>,
+@@ -67,9 +68,9 @@
+         drop_join_handle_slow: drop_join_handle_slow::<T, S>,
+         drop_abort_handle: drop_abort_handle::<T, S>,
+         shutdown: shutdown::<T, S>,
+-        trailer_offset: OffsetHelper::<T, S>::TRAILER_OFFSET,
+-        scheduler_offset: OffsetHelper::<T, S>::SCHEDULER_OFFSET,
+-        id_offset: OffsetHelper::<T, S>::ID_OFFSET,
++        trailer_offset: OffsetHelper::<T, S>::trailer_offset(),
++        scheduler_offset: OffsetHelper::<T, S>::scheduler_offset(),
++        id_offset: OffsetHelper::<T, S>::id_offset(),
+         #[cfg(tokio_unstable)]
+         spawn_location_offset: OffsetHelper::<T, S>::SPAWN_LOCATION_OFFSET,
+     }
+@@ -85,26 +86,32 @@
+     // Pass `size_of`/`align_of` as arguments rather than calling them directly
+     // inside `get_trailer_offset` because trait bounds on generic parameters
+     // of const fn are unstable on our MSRV.
+-    const TRAILER_OFFSET: usize = get_trailer_offset(
++    fn trailer_offset() -> usize {
++        get_trailer_offset(
+         std::mem::size_of::<Header>(),
+         std::mem::size_of::<Core<T, S>>(),
+         std::mem::align_of::<Core<T, S>>(),
+         std::mem::align_of::<Trailer>(),
+-    );
++    )
++    }
+ 
+     // The `scheduler` is the first field of `Core`, so it has the same
+     // offset as `Core`.
+-    const SCHEDULER_OFFSET: usize = get_core_offset(
++    fn scheduler_offset() -> usize {
++        get_core_offset(
+         std::mem::size_of::<Header>(),
+         std::mem::align_of::<Core<T, S>>(),
+-    );
++    )
++    }
+ 
+-    const ID_OFFSET: usize = get_id_offset(
++    fn id_offset() -> usize {
++        get_id_offset(
+         std::mem::size_of::<Header>(),
+         std::mem::align_of::<Core<T, S>>(),
+         std::mem::size_of::<S>(),
+         std::mem::align_of::<Id>(),
+-    );
++    )
++    }
+ 
+     #[cfg(tokio_unstable)]
+     const SPAWN_LOCATION_OFFSET: usize = get_spawn_location_offset(
+--- a/src/runtime/tests/task_combinations.rs
++++ b/src/runtime/tests/task_combinations.rs
+@@ -274,8 +274,8 @@
+         type Output = F::Output;
+         fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
+             unsafe {
+-                let me = Pin::into_inner_unchecked(self);
+-                let inner = Pin::new_unchecked(&mut me.inner);
++                let me = pin_project_lite::__private::get_unchecked_mut(self);
++                let inner = pin_project_lite::__private::new_unchecked(&mut me.inner);
+                 inner.poll(cx)
+             }
+         }
+--- a/src/runtime/time/wheel/mod.rs
++++ b/src/runtime/time/wheel/mod.rs
+@@ -52,10 +52,10 @@
+ impl Wheel {
+     /// Creates a new timing wheel.
+     pub(crate) fn new() -> Wheel {
+-        let levels = (0..NUM_LEVELS).map(Level::new).collect::<Box<_>>();
++        let levels = Box::new([Level::new(0), Level::new(1), Level::new(2), Level::new(3), Level::new(4), Level::new(5)]);
+         Wheel {
+             elapsed: 0,
+-            levels: levels.try_into().unwrap(),
++            levels,
+             pending: LinkedList::new(),
+         }
+     }
+--- a/src/runtime/time_alt/wheel/mod.rs
++++ b/src/runtime/time_alt/wheel/mod.rs
+@@ -43,10 +43,10 @@
+ impl Wheel {
+     /// Creates a new timing wheel.
+     pub(crate) fn new() -> Wheel {
+-        let levels = (0..NUM_LEVELS).map(Level::new).collect::<Box<_>>();
++        let levels = Box::new([Level::new(0), Level::new(1), Level::new(2), Level::new(3), Level::new(4), Level::new(5)]);
+         Wheel {
+             elapsed: 0,
+-            levels: levels.try_into().unwrap(),
++            levels,
+         }
+     }
+ 
+--- a/src/signal/reusable_box.rs
++++ b/src/signal/reusable_box.rs
+@@ -110,7 +110,7 @@
+     pub(crate) fn get_pin(&mut self) -> Pin<&mut (dyn Future<Output = T> + Send)> {
+         // SAFETY: The user of this box cannot move the box, and we do not move it
+         // either.
+-        unsafe { Pin::new_unchecked(self.boxed.as_mut()) }
++        unsafe { pin_project_lite::__private::new_unchecked(self.boxed.as_mut()) }
+     }
+ 
+     /// Polls the future stored inside this box.
+--- a/src/sync/batch_semaphore.rs
++++ b/src/sync/batch_semaphore.rs
+@@ -566,7 +566,7 @@
+         // If the waiter is not already in the wait queue, enqueue it.
+         if !was_queued {
+             let node = unsafe {
+-                let node = Pin::into_inner_unchecked(node) as *mut _;
++                let node = pin_project_lite::__private::get_unchecked_mut(node) as *mut _;
+                 NonNull::new_unchecked(node)
+             };
+ 
+@@ -744,9 +744,9 @@
+             is_unpin::<&mut bool>();
+             is_unpin::<usize>();
+ 
+-            let this = self.get_unchecked_mut();
++            let this = pin_project_lite::__private::get_unchecked_mut(self);
+             (
+-                Pin::new_unchecked(&mut this.node),
++                pin_project_lite::__private::new_unchecked(&mut this.node),
+                 this.semaphore,
+                 this.num_permits,
+                 &mut this.queued,
+--- a/src/sync/broadcast.rs
++++ b/src/sync/broadcast.rs
+@@ -1648,7 +1648,7 @@
+             // Safety: Receiver is Unpin
+             is_unpin::<&mut Receiver<T>>();
+ 
+-            let me = self.get_unchecked_mut();
++            let me = pin_project_lite::__private::get_unchecked_mut(self);
+             (me.receiver, &me.waiter.0)
+         }
+     }
+--- a/src/sync/mod.rs
++++ b/src/sync/mod.rs
+@@ -478,9 +478,6 @@
+ 
+     mod rwlock;
+     pub use rwlock::RwLock;
+-    pub use rwlock::owned_read_guard::OwnedRwLockReadGuard;
+-    pub use rwlock::owned_write_guard::OwnedRwLockWriteGuard;
+-    pub use rwlock::owned_write_guard_mapped::OwnedRwLockMappedWriteGuard;
+     pub use rwlock::read_guard::RwLockReadGuard;
+     pub use rwlock::write_guard::RwLockWriteGuard;
+     pub use rwlock::write_guard_mapped::RwLockMappedWriteGuard;
+--- a/src/sync/mutex.rs
++++ b/src/sync/mutex.rs
+@@ -835,104 +835,7 @@
+         }
+     }
+ 
+-    /// Makes a new [`MappedMutexGuard`] for a component of the locked data.
+-    ///
+-    /// This operation cannot fail as the [`MutexGuard`] passed in already locked the mutex.
+-    ///
+-    /// This is an associated function that needs to be used as `MutexGuard::map(...)`. A method
+-    /// would interfere with methods of the same name on the contents of the locked data.
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use tokio::sync::{Mutex, MutexGuard};
+-    ///
+-    /// #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-    /// struct Foo(u32);
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let foo = Mutex::new(Foo(1));
+-    ///
+-    /// {
+-    ///     let mut mapped = MutexGuard::map(foo.lock().await, |f| &mut f.0);
+-    ///     *mapped = 2;
+-    /// }
+-    ///
+-    /// assert_eq!(Foo(2), *foo.lock().await);
+-    /// # }
+-    /// ```
+-    ///
+-    /// [`MutexGuard`]: struct@MutexGuard
+-    /// [`MappedMutexGuard`]: struct@MappedMutexGuard
+-    #[inline]
+-    pub fn map<U, F>(mut this: Self, f: F) -> MappedMutexGuard<'a, U>
+-    where
+-        U: ?Sized,
+-        F: FnOnce(&mut T) -> &mut U,
+-    {
+-        let data = f(&mut *this) as *mut U;
+-        let inner = this.skip_drop();
+-        MappedMutexGuard {
+-            s: &inner.lock.s,
+-            data,
+-            marker: PhantomData,
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: inner.resource_span,
+-        }
+-    }
+ 
+-    /// Attempts to make a new [`MappedMutexGuard`] for a component of the locked data. The
+-    /// original guard is returned if the closure returns `None`.
+-    ///
+-    /// This operation cannot fail as the [`MutexGuard`] passed in already locked the mutex.
+-    ///
+-    /// This is an associated function that needs to be used as `MutexGuard::try_map(...)`. A
+-    /// method would interfere with methods of the same name on the contents of the locked data.
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use tokio::sync::{Mutex, MutexGuard};
+-    ///
+-    /// #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-    /// struct Foo(u32);
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let foo = Mutex::new(Foo(1));
+-    ///
+-    /// {
+-    ///     let mut mapped = MutexGuard::try_map(foo.lock().await, |f| Some(&mut f.0))
+-    ///         .expect("should not fail");
+-    ///     *mapped = 2;
+-    /// }
+-    ///
+-    /// assert_eq!(Foo(2), *foo.lock().await);
+-    /// # }
+-    /// ```
+-    ///
+-    /// [`MutexGuard`]: struct@MutexGuard
+-    /// [`MappedMutexGuard`]: struct@MappedMutexGuard
+-    #[inline]
+-    pub fn try_map<U, F>(mut this: Self, f: F) -> Result<MappedMutexGuard<'a, U>, Self>
+-    where
+-        U: ?Sized,
+-        F: FnOnce(&mut T) -> Option<&mut U>,
+-    {
+-        let data = match f(&mut *this) {
+-            Some(data) => data as *mut U,
+-            None => return Err(this),
+-        };
+-        let inner = this.skip_drop();
+-        Ok(MappedMutexGuard {
+-            s: &inner.lock.s,
+-            data,
+-            marker: PhantomData,
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: inner.resource_span,
+-        })
+-    }
+ 
+     /// Returns a reference to the original `Mutex`.
+     ///
+@@ -1016,104 +919,7 @@
+         }
+     }
+ 
+-    /// Makes a new [`OwnedMappedMutexGuard`] for a component of the locked data.
+-    ///
+-    /// This operation cannot fail as the [`OwnedMutexGuard`] passed in already locked the mutex.
+-    ///
+-    /// This is an associated function that needs to be used as `OwnedMutexGuard::map(...)`. A method
+-    /// would interfere with methods of the same name on the contents of the locked data.
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use tokio::sync::{Mutex, OwnedMutexGuard};
+-    /// use std::sync::Arc;
+-    ///
+-    /// #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-    /// struct Foo(u32);
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let foo = Arc::new(Mutex::new(Foo(1)));
+-    ///
+-    /// {
+-    ///     let mut mapped = OwnedMutexGuard::map(foo.clone().lock_owned().await, |f| &mut f.0);
+-    ///     *mapped = 2;
+-    /// }
+-    ///
+-    /// assert_eq!(Foo(2), *foo.lock().await);
+-    /// # }
+-    /// ```
+-    ///
+-    /// [`OwnedMutexGuard`]: struct@OwnedMutexGuard
+-    /// [`OwnedMappedMutexGuard`]: struct@OwnedMappedMutexGuard
+-    #[inline]
+-    pub fn map<U, F>(mut this: Self, f: F) -> OwnedMappedMutexGuard<T, U>
+-    where
+-        U: ?Sized,
+-        F: FnOnce(&mut T) -> &mut U,
+-    {
+-        let data = f(&mut *this) as *mut U;
+-        let inner = this.skip_drop();
+-        OwnedMappedMutexGuard {
+-            data,
+-            lock: inner.lock,
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: inner.resource_span,
+-        }
+-    }
+ 
+-    /// Attempts to make a new [`OwnedMappedMutexGuard`] for a component of the locked data. The
+-    /// original guard is returned if the closure returns `None`.
+-    ///
+-    /// This operation cannot fail as the [`OwnedMutexGuard`] passed in already locked the mutex.
+-    ///
+-    /// This is an associated function that needs to be used as `OwnedMutexGuard::try_map(...)`. A
+-    /// method would interfere with methods of the same name on the contents of the locked data.
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use tokio::sync::{Mutex, OwnedMutexGuard};
+-    /// use std::sync::Arc;
+-    ///
+-    /// #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-    /// struct Foo(u32);
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let foo = Arc::new(Mutex::new(Foo(1)));
+-    ///
+-    /// {
+-    ///     let mut mapped = OwnedMutexGuard::try_map(foo.clone().lock_owned().await, |f| Some(&mut f.0))
+-    ///         .expect("should not fail");
+-    ///     *mapped = 2;
+-    /// }
+-    ///
+-    /// assert_eq!(Foo(2), *foo.lock().await);
+-    /// # }
+-    /// ```
+-    ///
+-    /// [`OwnedMutexGuard`]: struct@OwnedMutexGuard
+-    /// [`OwnedMappedMutexGuard`]: struct@OwnedMappedMutexGuard
+-    #[inline]
+-    pub fn try_map<U, F>(mut this: Self, f: F) -> Result<OwnedMappedMutexGuard<T, U>, Self>
+-    where
+-        U: ?Sized,
+-        F: FnOnce(&mut T) -> Option<&mut U>,
+-    {
+-        let data = match f(&mut *this) {
+-            Some(data) => data as *mut U,
+-            None => return Err(this),
+-        };
+-        let inner = this.skip_drop();
+-        Ok(OwnedMappedMutexGuard {
+-            data,
+-            lock: inner.lock,
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: inner.resource_span,
+-        })
+-    }
+ 
+     /// Returns a reference to the original `Arc<Mutex>`.
+     ///
+--- a/src/sync/notify.rs
++++ b/src/sync/notify.rs
+@@ -1012,7 +1012,7 @@
+             is_unpin::<State>();
+             is_unpin::<usize>();
+ 
+-            let me = self.get_unchecked_mut();
++            let me = pin_project_lite::__private::get_unchecked_mut(self);
+             NotifiedProject {
+                 notify: me.notify,
+                 state: &mut me.state,
+@@ -1038,7 +1038,7 @@
+ impl Drop for Notified<'_> {
+     fn drop(&mut self) {
+         // Safety: The type only transitions to a "Waiting" state when pinned.
+-        unsafe { Pin::new_unchecked(self) }
++        unsafe { pin_project_lite::__private::new_unchecked(self) }
+             .project()
+             .drop_notified();
+     }
+@@ -1067,7 +1067,7 @@
+             is_unpin::<State>();
+             is_unpin::<usize>();
+ 
+-            let me = self.get_unchecked_mut();
++            let me = pin_project_lite::__private::get_unchecked_mut(self);
+             NotifiedProject {
+                 notify: &me.notify,
+                 state: &mut me.state,
+@@ -1093,7 +1093,7 @@
+ impl Drop for OwnedNotified {
+     fn drop(&mut self) {
+         // Safety: The type only transitions to a "Waiting" state when pinned.
+-        unsafe { Pin::new_unchecked(self) }
++        unsafe { pin_project_lite::__private::new_unchecked(self) }
+             .project()
+             .drop_notified();
+     }
+--- a/src/sync/rwlock/read_guard.rs
++++ b/src/sync/rwlock/read_guard.rs
+@@ -43,110 +43,7 @@
+         }
+     }
+ 
+-    /// Makes a new `RwLockReadGuard` for a component of the locked data.
+-    ///
+-    /// This operation cannot fail as the `RwLockReadGuard` passed in already
+-    /// locked the data.
+-    ///
+-    /// This is an associated function that needs to be
+-    /// used as `RwLockReadGuard::map(...)`. A method would interfere with
+-    /// methods of the same name on the contents of the locked data.
+-    ///
+-    /// This is an asynchronous version of [`RwLockReadGuard::map`] from the
+-    /// [`parking_lot` crate].
+-    ///
+-    /// [`RwLockReadGuard::map`]: https://docs.rs/lock_api/latest/lock_api/struct.RwLockReadGuard.html#method.map
+-    /// [`parking_lot` crate]: https://crates.io/crates/parking_lot
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use tokio::sync::{RwLock, RwLockReadGuard};
+-    ///
+-    /// #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-    /// struct Foo(u32);
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let lock = RwLock::new(Foo(1));
+-    ///
+-    /// let guard = lock.read().await;
+-    /// let guard = RwLockReadGuard::map(guard, |f| &f.0);
+-    ///
+-    /// assert_eq!(1, *guard);
+-    /// # }
+-    /// ```
+-    #[inline]
+-    pub fn map<F, U: ?Sized>(this: Self, f: F) -> RwLockReadGuard<'a, U>
+-    where
+-        F: FnOnce(&T) -> &U,
+-    {
+-        let data = f(&*this) as *const U;
+-        let this = this.skip_drop();
+ 
+-        RwLockReadGuard {
+-            s: this.s,
+-            data,
+-            marker: PhantomData,
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: this.resource_span,
+-        }
+-    }
+-
+-    /// Attempts to make a new [`RwLockReadGuard`] for a component of the
+-    /// locked data. The original guard is returned if the closure returns
+-    /// `None`.
+-    ///
+-    /// This operation cannot fail as the `RwLockReadGuard` passed in already
+-    /// locked the data.
+-    ///
+-    /// This is an associated function that needs to be used as
+-    /// `RwLockReadGuard::try_map(..)`. A method would interfere with methods of the
+-    /// same name on the contents of the locked data.
+-    ///
+-    /// This is an asynchronous version of [`RwLockReadGuard::try_map`] from the
+-    /// [`parking_lot` crate].
+-    ///
+-    /// [`RwLockReadGuard::try_map`]: https://docs.rs/lock_api/latest/lock_api/struct.RwLockReadGuard.html#method.try_map
+-    /// [`parking_lot` crate]: https://crates.io/crates/parking_lot
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use tokio::sync::{RwLock, RwLockReadGuard};
+-    ///
+-    /// #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-    /// struct Foo(u32);
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let lock = RwLock::new(Foo(1));
+-    ///
+-    /// let guard = lock.read().await;
+-    /// let guard = RwLockReadGuard::try_map(guard, |f| Some(&f.0)).expect("should not fail");
+-    ///
+-    /// assert_eq!(1, *guard);
+-    /// # }
+-    /// ```
+-    #[inline]
+-    pub fn try_map<F, U: ?Sized>(this: Self, f: F) -> Result<RwLockReadGuard<'a, U>, Self>
+-    where
+-        F: FnOnce(&T) -> Option<&U>,
+-    {
+-        let data = match f(&*this) {
+-            Some(data) => data as *const U,
+-            None => return Err(this),
+-        };
+-        let this = this.skip_drop();
+-
+-        Ok(RwLockReadGuard {
+-            s: this.s,
+-            data,
+-            marker: PhantomData,
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: this.resource_span,
+-        })
+-    }
+ }
+ 
+ impl<T: ?Sized> ops::Deref for RwLockReadGuard<'_, T> {
+--- a/src/sync/rwlock/write_guard_mapped.rs
++++ b/src/sync/rwlock/write_guard_mapped.rs
+@@ -46,120 +46,7 @@
+         }
+     }
+ 
+-    /// Makes a new `RwLockMappedWriteGuard` for a component of the locked data.
+-    ///
+-    /// This operation cannot fail as the `RwLockMappedWriteGuard` passed in already
+-    /// locked the data.
+-    ///
+-    /// This is an associated function that needs to be used as
+-    /// `RwLockMappedWriteGuard::map(..)`. A method would interfere with methods
+-    /// of the same name on the contents of the locked data.
+-    ///
+-    /// This is an asynchronous version of [`RwLockWriteGuard::map`] from the
+-    /// [`parking_lot` crate].
+-    ///
+-    /// [`RwLockWriteGuard::map`]: https://docs.rs/lock_api/latest/lock_api/struct.RwLockWriteGuard.html#method.map
+-    /// [`parking_lot` crate]: https://crates.io/crates/parking_lot
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use tokio::sync::{RwLock, RwLockWriteGuard};
+-    ///
+-    /// #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-    /// struct Foo(u32);
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let lock = RwLock::new(Foo(1));
+-    ///
+-    /// {
+-    ///     let mut mapped = RwLockWriteGuard::map(lock.write().await, |f| &mut f.0);
+-    ///     *mapped = 2;
+-    /// }
+-    ///
+-    /// assert_eq!(Foo(2), *lock.read().await);
+-    /// # }
+-    /// ```
+-    #[inline]
+-    pub fn map<F, U: ?Sized>(mut this: Self, f: F) -> RwLockMappedWriteGuard<'a, U>
+-    where
+-        F: FnOnce(&mut T) -> &mut U,
+-    {
+-        let data = f(&mut *this) as *mut U;
+-        let this = this.skip_drop();
+ 
+-        RwLockMappedWriteGuard {
+-            permits_acquired: this.permits_acquired,
+-            s: this.s,
+-            data,
+-            marker: PhantomData,
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: this.resource_span,
+-        }
+-    }
+-
+-    /// Attempts to make a new [`RwLockMappedWriteGuard`] for a component of
+-    /// the locked data. The original guard is returned if the closure returns
+-    /// `None`.
+-    ///
+-    /// This operation cannot fail as the `RwLockMappedWriteGuard` passed in already
+-    /// locked the data.
+-    ///
+-    /// This is an associated function that needs to be
+-    /// used as `RwLockMappedWriteGuard::try_map(...)`. A method would interfere
+-    /// with methods of the same name on the contents of the locked data.
+-    ///
+-    /// This is an asynchronous version of [`RwLockWriteGuard::try_map`] from
+-    /// the [`parking_lot` crate].
+-    ///
+-    /// [`RwLockWriteGuard::try_map`]: https://docs.rs/lock_api/latest/lock_api/struct.RwLockWriteGuard.html#method.try_map
+-    /// [`parking_lot` crate]: https://crates.io/crates/parking_lot
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use tokio::sync::{RwLock, RwLockWriteGuard};
+-    ///
+-    /// #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-    /// struct Foo(u32);
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let lock = RwLock::new(Foo(1));
+-    ///
+-    /// {
+-    ///     let guard = lock.write().await;
+-    ///     let mut guard = RwLockWriteGuard::try_map(guard, |f| Some(&mut f.0)).expect("should not fail");
+-    ///     *guard = 2;
+-    /// }
+-    ///
+-    /// assert_eq!(Foo(2), *lock.read().await);
+-    /// # }
+-    /// ```
+-    #[inline]
+-    pub fn try_map<F, U: ?Sized>(
+-        mut this: Self,
+-        f: F,
+-    ) -> Result<RwLockMappedWriteGuard<'a, U>, Self>
+-    where
+-        F: FnOnce(&mut T) -> Option<&mut U>,
+-    {
+-        let data = match f(&mut *this) {
+-            Some(data) => data as *mut U,
+-            None => return Err(this),
+-        };
+-        let this = this.skip_drop();
+-
+-        Ok(RwLockMappedWriteGuard {
+-            permits_acquired: this.permits_acquired,
+-            s: this.s,
+-            data,
+-            marker: PhantomData,
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: this.resource_span,
+-        })
+-    }
+ 
+     // Note: No `downgrade`, `downgrade_map` nor `try_downgrade_map` because they would be unsound, as we're already
+     //       potentially been mapped with internal mutability.
+--- a/src/sync/rwlock/write_guard.rs
++++ b/src/sync/rwlock/write_guard.rs
+@@ -48,293 +48,9 @@
+         }
+     }
+ 
+-    /// Makes a new [`RwLockMappedWriteGuard`] for a component of the locked data.
+-    ///
+-    /// This operation cannot fail as the `RwLockWriteGuard` passed in already
+-    /// locked the data.
+-    ///
+-    /// This is an associated function that needs to be used as
+-    /// `RwLockWriteGuard::map(..)`. A method would interfere with methods of
+-    /// the same name on the contents of the locked data.
+-    ///
+-    /// This is an asynchronous version of [`RwLockWriteGuard::map`] from the
+-    /// [`parking_lot` crate].
+-    ///
+-    /// [`RwLockMappedWriteGuard`]: struct@crate::sync::RwLockMappedWriteGuard
+-    /// [`RwLockWriteGuard::map`]: https://docs.rs/lock_api/latest/lock_api/struct.RwLockWriteGuard.html#method.map
+-    /// [`parking_lot` crate]: https://crates.io/crates/parking_lot
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use tokio::sync::{RwLock, RwLockWriteGuard};
+-    ///
+-    /// #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-    /// struct Foo(u32);
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let lock = RwLock::new(Foo(1));
+-    ///
+-    /// {
+-    ///     let mut mapped = RwLockWriteGuard::map(lock.write().await, |f| &mut f.0);
+-    ///     *mapped = 2;
+-    /// }
+-    ///
+-    /// assert_eq!(Foo(2), *lock.read().await);
+-    /// # }
+-    /// ```
+-    #[inline]
+-    pub fn map<F, U: ?Sized>(mut this: Self, f: F) -> RwLockMappedWriteGuard<'a, U>
+-    where
+-        F: FnOnce(&mut T) -> &mut U,
+-    {
+-        let data = f(&mut *this) as *mut U;
+-        let this = this.skip_drop();
+ 
+-        RwLockMappedWriteGuard {
+-            permits_acquired: this.permits_acquired,
+-            s: this.s,
+-            data,
+-            marker: PhantomData,
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: this.resource_span,
+-        }
+-    }
+-
+-    /// Makes a new [`RwLockReadGuard`] for a component of the locked data.
+-    ///
+-    /// This operation cannot fail as the `RwLockWriteGuard` passed in already
+-    /// locked the data.
+-    ///
+-    /// This is an associated function that needs to be used as
+-    /// `RwLockWriteGuard::downgrade_map(..)`. A method would interfere with methods of
+-    /// the same name on the contents of the locked data.
+-    ///
+-    /// This is equivalent to a combination of asynchronous [`RwLockWriteGuard::map`] and [`RwLockWriteGuard::downgrade`]
+-    /// from the [`parking_lot` crate].
+-    ///
+-    /// Inside of `f`, you retain exclusive access to the data, despite only being given a `&T`. Handing out a
+-    /// `&mut T` would result in unsoundness, as you could use interior mutability.
+-    ///
+-    /// [`RwLockMappedWriteGuard`]: struct@crate::sync::RwLockMappedWriteGuard
+-    /// [`RwLockWriteGuard::map`]: https://docs.rs/lock_api/latest/lock_api/struct.RwLockWriteGuard.html#method.map
+-    /// [`RwLockWriteGuard::downgrade`]: https://docs.rs/lock_api/latest/lock_api/struct.RwLockWriteGuard.html#method.downgrade
+-    /// [`parking_lot` crate]: https://crates.io/crates/parking_lot
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use tokio::sync::{RwLock, RwLockWriteGuard};
+-    ///
+-    /// #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-    /// struct Foo(u32);
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let lock = RwLock::new(Foo(1));
+-    ///
+-    /// let mapped = RwLockWriteGuard::downgrade_map(lock.write().await, |f| &f.0);
+-    /// let foo = lock.read().await;
+-    /// assert_eq!(foo.0, *mapped);
+-    /// # }
+-    /// ```
+-    #[inline]
+-    pub fn downgrade_map<F, U: ?Sized>(this: Self, f: F) -> RwLockReadGuard<'a, U>
+-    where
+-        F: FnOnce(&T) -> &U,
+-    {
+-        let data = f(&*this) as *const U;
+-        let this = this.skip_drop();
+-        let guard = RwLockReadGuard {
+-            s: this.s,
+-            data,
+-            marker: PhantomData,
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: this.resource_span,
+-        };
+-
+-        // Release all but one of the permits held by the write guard
+-        let to_release = (this.permits_acquired - 1) as usize;
+-        this.s.release(to_release);
+-
+-        #[cfg(all(tokio_unstable, feature = "tracing"))]
+-        guard.resource_span.in_scope(|| {
+-            tracing::trace!(
+-            target: "runtime::resource::state_update",
+-            write_locked = false,
+-            write_locked.op = "override",
+-            )
+-        });
+ 
+-        #[cfg(all(tokio_unstable, feature = "tracing"))]
+-        guard.resource_span.in_scope(|| {
+-            tracing::trace!(
+-            target: "runtime::resource::state_update",
+-            current_readers = 1,
+-            current_readers.op = "add",
+-            )
+-        });
+ 
+-        guard
+-    }
+-
+-    /// Attempts to make a new [`RwLockMappedWriteGuard`] for a component of
+-    /// the locked data. The original guard is returned if the closure returns
+-    /// `None`.
+-    ///
+-    /// This operation cannot fail as the `RwLockWriteGuard` passed in already
+-    /// locked the data.
+-    ///
+-    /// This is an associated function that needs to be
+-    /// used as `RwLockWriteGuard::try_map(...)`. A method would interfere with
+-    /// methods of the same name on the contents of the locked data.
+-    ///
+-    /// This is an asynchronous version of [`RwLockWriteGuard::try_map`] from
+-    /// the [`parking_lot` crate].
+-    ///
+-    /// [`RwLockMappedWriteGuard`]: struct@crate::sync::RwLockMappedWriteGuard
+-    /// [`RwLockWriteGuard::try_map`]: https://docs.rs/lock_api/latest/lock_api/struct.RwLockWriteGuard.html#method.try_map
+-    /// [`parking_lot` crate]: https://crates.io/crates/parking_lot
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use tokio::sync::{RwLock, RwLockWriteGuard};
+-    ///
+-    /// #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-    /// struct Foo(u32);
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let lock = RwLock::new(Foo(1));
+-    ///
+-    /// {
+-    ///     let guard = lock.write().await;
+-    ///     let mut guard = RwLockWriteGuard::try_map(guard, |f| Some(&mut f.0)).expect("should not fail");
+-    ///     *guard = 2;
+-    /// }
+-    ///
+-    /// assert_eq!(Foo(2), *lock.read().await);
+-    /// # }
+-    /// ```
+-    #[inline]
+-    pub fn try_map<F, U: ?Sized>(
+-        mut this: Self,
+-        f: F,
+-    ) -> Result<RwLockMappedWriteGuard<'a, U>, Self>
+-    where
+-        F: FnOnce(&mut T) -> Option<&mut U>,
+-    {
+-        let data = match f(&mut *this) {
+-            Some(data) => data as *mut U,
+-            None => return Err(this),
+-        };
+-        let this = this.skip_drop();
+-
+-        Ok(RwLockMappedWriteGuard {
+-            permits_acquired: this.permits_acquired,
+-            s: this.s,
+-            data,
+-            marker: PhantomData,
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: this.resource_span,
+-        })
+-    }
+-
+-    /// Attempts to make a new [`RwLockReadGuard`] for a component of
+-    /// the locked data. The original guard is returned if the closure returns
+-    /// `None`.
+-    ///
+-    /// This operation cannot fail as the `RwLockWriteGuard` passed in already
+-    /// locked the data.
+-    ///
+-    /// This is an associated function that needs to be
+-    /// used as `RwLockWriteGuard::try_downgrade_map(...)`. A method would interfere with
+-    /// methods of the same name on the contents of the locked data.
+-    ///
+-    /// This is equivalent to a combination of asynchronous [`RwLockWriteGuard::try_map`] and [`RwLockWriteGuard::downgrade`]
+-    /// from the [`parking_lot` crate].
+-    ///
+-    /// Inside of `f`, you retain exclusive access to the data, despite only being given a `&T`. Handing out a
+-    /// `&mut T` would result in unsoundness, as you could use interior mutability.
+-    ///
+-    /// If this function returns `Err(...)`, the lock is never unlocked nor downgraded.
+-    ///
+-    /// [`RwLockMappedWriteGuard`]: struct@crate::sync::RwLockMappedWriteGuard
+-    /// [`RwLockWriteGuard::map`]: https://docs.rs/lock_api/latest/lock_api/struct.RwLockWriteGuard.html#method.map
+-    /// [`RwLockWriteGuard::downgrade`]: https://docs.rs/lock_api/latest/lock_api/struct.RwLockWriteGuard.html#method.downgrade
+-    /// [`parking_lot` crate]: https://crates.io/crates/parking_lot
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use tokio::sync::{RwLock, RwLockWriteGuard};
+-    ///
+-    /// #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-    /// struct Foo(u32);
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let lock = RwLock::new(Foo(1));
+-    ///
+-    /// let guard = RwLockWriteGuard::try_downgrade_map(lock.write().await, |f| Some(&f.0)).expect("should not fail");
+-    /// let foo = lock.read().await;
+-    /// assert_eq!(foo.0, *guard);
+-    /// # }
+-    /// ```
+-    #[inline]
+-    pub fn try_downgrade_map<F, U: ?Sized>(this: Self, f: F) -> Result<RwLockReadGuard<'a, U>, Self>
+-    where
+-        F: FnOnce(&T) -> Option<&U>,
+-    {
+-        let data = match f(&*this) {
+-            Some(data) => data as *const U,
+-            None => return Err(this),
+-        };
+-        let this = this.skip_drop();
+-        let guard = RwLockReadGuard {
+-            s: this.s,
+-            data,
+-            marker: PhantomData,
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: this.resource_span,
+-        };
+-
+-        // Release all but one of the permits held by the write guard
+-        let to_release = (this.permits_acquired - 1) as usize;
+-        this.s.release(to_release);
+-
+-        #[cfg(all(tokio_unstable, feature = "tracing"))]
+-        guard.resource_span.in_scope(|| {
+-            tracing::trace!(
+-            target: "runtime::resource::state_update",
+-            write_locked = false,
+-            write_locked.op = "override",
+-            )
+-        });
+-
+-        #[cfg(all(tokio_unstable, feature = "tracing"))]
+-        guard.resource_span.in_scope(|| {
+-            tracing::trace!(
+-            target: "runtime::resource::state_update",
+-            current_readers = 1,
+-            current_readers.op = "add",
+-            )
+-        });
+-
+-        Ok(guard)
+-    }
+-
+-    /// Converts this `RwLockWriteGuard` into an `RwLockMappedWriteGuard`. This
+-    /// method can be used to store a non-mapped guard in a struct field that
+-    /// expects a mapped guard.
+-    ///
+-    /// This is equivalent to calling `RwLockWriteGuard::map(guard, |me| me)`.
+-    #[inline]
+-    pub fn into_mapped(this: Self) -> RwLockMappedWriteGuard<'a, T> {
+-        RwLockWriteGuard::map(this, |me| me)
+-    }
+ 
+     /// Atomically downgrades a write lock into a read lock without allowing
+     /// any writers to take exclusive access of the lock in the meantime.
+--- a/src/sync/rwlock.rs
++++ b/src/sync/rwlock.rs
+@@ -7,15 +7,9 @@
+ use std::marker::PhantomData;
+ use std::sync::Arc;
+ 
+-pub(crate) mod owned_read_guard;
+-pub(crate) mod owned_write_guard;
+-pub(crate) mod owned_write_guard_mapped;
+ pub(crate) mod read_guard;
+ pub(crate) mod write_guard;
+ pub(crate) mod write_guard_mapped;
+-pub(crate) use owned_read_guard::OwnedRwLockReadGuard;
+-pub(crate) use owned_write_guard::OwnedRwLockWriteGuard;
+-pub(crate) use owned_write_guard_mapped::OwnedRwLockMappedWriteGuard;
+ pub(crate) use read_guard::RwLockReadGuard;
+ pub(crate) use write_guard::RwLockWriteGuard;
+ pub(crate) use write_guard_mapped::RwLockMappedWriteGuard;
+@@ -115,9 +109,6 @@
+     check_sync::<RwLockReadGuard<'_, u32>>();
+     check_unpin::<RwLockReadGuard<'_, u32>>();
+ 
+-    check_send::<OwnedRwLockReadGuard<u32, i32>>();
+-    check_sync::<OwnedRwLockReadGuard<u32, i32>>();
+-    check_unpin::<OwnedRwLockReadGuard<u32, i32>>();
+ 
+     check_send::<RwLockWriteGuard<'_, u32>>();
+     check_sync::<RwLockWriteGuard<'_, u32>>();
+@@ -127,19 +118,11 @@
+     check_sync::<RwLockMappedWriteGuard<'_, u32>>();
+     check_unpin::<RwLockMappedWriteGuard<'_, u32>>();
+ 
+-    check_send::<OwnedRwLockWriteGuard<u32>>();
+-    check_sync::<OwnedRwLockWriteGuard<u32>>();
+-    check_unpin::<OwnedRwLockWriteGuard<u32>>();
+-
+-    check_send::<OwnedRwLockMappedWriteGuard<u32, i32>>();
+-    check_sync::<OwnedRwLockMappedWriteGuard<u32, i32>>();
+-    check_unpin::<OwnedRwLockMappedWriteGuard<u32, i32>>();
++
+ 
+     let rwlock = Arc::new(RwLock::new(0));
+     check_send_sync_val(rwlock.read());
+-    check_send_sync_val(Arc::clone(&rwlock).read_owned());
+     check_send_sync_val(rwlock.write());
+-    check_send_sync_val(Arc::clone(&rwlock).write_owned());
+ }
+ 
+ // As long as T: Send + Sync, it's fine to send and share RwLock<T> between threads.
+@@ -154,40 +137,14 @@
+ unsafe impl<T> Sync for RwLockReadGuard<'_, T> where T: ?Sized + Send + Sync {}
+ // T is required to be `Send` because an OwnedRwLockReadGuard can be used to drop the value held in
+ // the RwLock, unlike RwLockReadGuard.
+-unsafe impl<T, U> Send for OwnedRwLockReadGuard<T, U>
+-where
+-    T: ?Sized + Send + Sync,
+-    U: ?Sized + Sync,
+-{
+-}
+-unsafe impl<T, U> Sync for OwnedRwLockReadGuard<T, U>
+-where
+-    T: ?Sized + Send + Sync,
+-    U: ?Sized + Send + Sync,
+-{
+-}
+ unsafe impl<T> Sync for RwLockWriteGuard<'_, T> where T: ?Sized + Send + Sync {}
+-unsafe impl<T> Sync for OwnedRwLockWriteGuard<T> where T: ?Sized + Send + Sync {}
+ unsafe impl<T> Sync for RwLockMappedWriteGuard<'_, T> where T: ?Sized + Send + Sync {}
+-unsafe impl<T, U> Sync for OwnedRwLockMappedWriteGuard<T, U>
+-where
+-    T: ?Sized + Send + Sync,
+-    U: ?Sized + Send + Sync,
+-{
+-}
+ // Safety: Stores a raw pointer to `T`, so if `T` is `Sync`, the lock guard over
+ // `T` is `Send` - but since this is also provides mutable access, we need to
+ // make sure that `T` is `Send` since its value can be sent across thread
+ // boundaries.
+ unsafe impl<T> Send for RwLockWriteGuard<'_, T> where T: ?Sized + Send + Sync {}
+-unsafe impl<T> Send for OwnedRwLockWriteGuard<T> where T: ?Sized + Send + Sync {}
+ unsafe impl<T> Send for RwLockMappedWriteGuard<'_, T> where T: ?Sized + Send + Sync {}
+-unsafe impl<T, U> Send for OwnedRwLockMappedWriteGuard<T, U>
+-where
+-    T: ?Sized + Send + Sync,
+-    U: ?Sized + Send + Sync,
+-{
+-}
+ 
+ impl<T: ?Sized> RwLock<T> {
+     /// Creates a new instance of an `RwLock<T>` which is unlocked.
+@@ -530,100 +487,6 @@
+         crate::future::block_on(self.read())
+     }
+ 
+-    /// Locks this `RwLock` with shared read access, causing the current task
+-    /// to yield until the lock has been acquired.
+-    ///
+-    /// The calling task will yield until there are no writers which hold the
+-    /// lock. There may be other readers inside the lock when the task resumes.
+-    ///
+-    /// This method is identical to [`RwLock::read`], except that the returned
+-    /// guard references the `RwLock` with an [`Arc`] rather than by borrowing
+-    /// it. Therefore, the `RwLock` must be wrapped in an `Arc` to call this
+-    /// method, and the guard will live for the `'static` lifetime, as it keeps
+-    /// the `RwLock` alive by holding an `Arc`.
+-    ///
+-    /// Note that under the priority policy of [`RwLock`], read locks are not
+-    /// granted until prior write locks, to prevent starvation. Therefore
+-    /// deadlock may occur if a read lock is held by the current task, a write
+-    /// lock attempt is made, and then a subsequent read lock attempt is made
+-    /// by the current task.
+-    ///
+-    /// Returns an RAII guard which will drop this read access of the `RwLock`
+-    /// when dropped.
+-    ///
+-    /// # Cancel safety
+-    ///
+-    /// This method uses a queue to fairly distribute locks in the order they
+-    /// were requested. Cancelling a call to `read_owned` makes you lose your
+-    /// place in the queue.
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use std::sync::Arc;
+-    /// use tokio::sync::RwLock;
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let lock = Arc::new(RwLock::new(1));
+-    /// let c_lock = lock.clone();
+-    ///
+-    /// let n = lock.read_owned().await;
+-    /// assert_eq!(*n, 1);
+-    ///
+-    /// tokio::spawn(async move {
+-    ///     // While main has an active read lock, we acquire one too.
+-    ///     let r = c_lock.read_owned().await;
+-    ///     assert_eq!(*r, 1);
+-    /// }).await.expect("The spawned task has panicked");
+-    ///
+-    /// // Drop the guard after the spawned task finishes.
+-    /// drop(n);
+-    /// # }
+-    /// ```
+-    pub async fn read_owned(self: Arc<Self>) -> OwnedRwLockReadGuard<T> {
+-        #[cfg(all(tokio_unstable, feature = "tracing"))]
+-        let resource_span = self.resource_span.clone();
+-
+-        let acquire_fut = async {
+-            self.s.acquire(1).await.unwrap_or_else(|_| {
+-                // The semaphore was closed. but, we never explicitly close it, and we have a
+-                // handle to it through the Arc, which means that this can never happen.
+-                unreachable!()
+-            });
+-
+-            OwnedRwLockReadGuard {
+-                #[cfg(all(tokio_unstable, feature = "tracing"))]
+-                resource_span: self.resource_span.clone(),
+-                data: self.c.get(),
+-                lock: self,
+-                _p: PhantomData,
+-            }
+-        };
+-
+-        #[cfg(all(tokio_unstable, feature = "tracing"))]
+-        let acquire_fut = trace::async_op(
+-            move || acquire_fut,
+-            resource_span,
+-            "RwLock::read_owned",
+-            "poll",
+-            false,
+-        );
+-
+-        #[allow(clippy::let_and_return)] // this lint triggers when disabling tracing
+-        let guard = acquire_fut.await;
+-
+-        #[cfg(all(tokio_unstable, feature = "tracing"))]
+-        guard.resource_span.in_scope(|| {
+-            tracing::trace!(
+-            target: "runtime::resource::state_update",
+-            current_readers = 1,
+-            current_readers.op = "add",
+-            )
+-        });
+-
+-        guard
+-    }
+ 
+     /// Attempts to acquire this `RwLock` with shared read access.
+     ///
+@@ -684,70 +547,6 @@
+         Ok(guard)
+     }
+ 
+-    /// Attempts to acquire this `RwLock` with shared read access.
+-    ///
+-    /// If the access couldn't be acquired immediately, returns [`TryLockError`].
+-    /// Otherwise, an RAII guard is returned which will release read access
+-    /// when dropped.
+-    ///
+-    /// This method is identical to [`RwLock::try_read`], except that the
+-    /// returned guard references the `RwLock` with an [`Arc`] rather than by
+-    /// borrowing it. Therefore, the `RwLock` must be wrapped in an `Arc` to
+-    /// call this method, and the guard will live for the `'static` lifetime,
+-    /// as it keeps the `RwLock` alive by holding an `Arc`.
+-    ///
+-    /// [`TryLockError`]: TryLockError
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use std::sync::Arc;
+-    /// use tokio::sync::RwLock;
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let lock = Arc::new(RwLock::new(1));
+-    /// let c_lock = lock.clone();
+-    ///
+-    /// let v = lock.try_read_owned().unwrap();
+-    /// assert_eq!(*v, 1);
+-    ///
+-    /// tokio::spawn(async move {
+-    ///     // While main has an active read lock, we acquire one too.
+-    ///     let n = c_lock.read_owned().await;
+-    ///     assert_eq!(*n, 1);
+-    /// }).await.expect("The spawned task has panicked");
+-    ///
+-    /// // Drop the guard when spawned task finishes.
+-    /// drop(v);
+-    /// # }
+-    /// ```
+-    pub fn try_read_owned(self: Arc<Self>) -> Result<OwnedRwLockReadGuard<T>, TryLockError> {
+-        match self.s.try_acquire(1) {
+-            Ok(permit) => permit,
+-            Err(TryAcquireError::NoPermits) => return Err(TryLockError(())),
+-            Err(TryAcquireError::Closed) => unreachable!(),
+-        }
+-
+-        let guard = OwnedRwLockReadGuard {
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: self.resource_span.clone(),
+-            data: self.c.get(),
+-            lock: self,
+-            _p: PhantomData,
+-        };
+-
+-        #[cfg(all(tokio_unstable, feature = "tracing"))]
+-        guard.resource_span.in_scope(|| {
+-            tracing::trace!(
+-            target: "runtime::resource::state_update",
+-            current_readers = 1,
+-            current_readers.op = "add",
+-            )
+-        });
+-
+-        Ok(guard)
+-    }
+ 
+     /// Locks this `RwLock` with exclusive write access, causing the current
+     /// task to yield until the lock has been acquired.
+@@ -878,86 +677,6 @@
+         crate::future::block_on(self.write())
+     }
+ 
+-    /// Locks this `RwLock` with exclusive write access, causing the current
+-    /// task to yield until the lock has been acquired.
+-    ///
+-    /// The calling task will yield while other writers or readers currently
+-    /// have access to the lock.
+-    ///
+-    /// This method is identical to [`RwLock::write`], except that the returned
+-    /// guard references the `RwLock` with an [`Arc`] rather than by borrowing
+-    /// it. Therefore, the `RwLock` must be wrapped in an `Arc` to call this
+-    /// method, and the guard will live for the `'static` lifetime, as it keeps
+-    /// the `RwLock` alive by holding an `Arc`.
+-    ///
+-    /// Returns an RAII guard which will drop the write access of this `RwLock`
+-    /// when dropped.
+-    ///
+-    /// # Cancel safety
+-    ///
+-    /// This method uses a queue to fairly distribute locks in the order they
+-    /// were requested. Cancelling a call to `write_owned` makes you lose your
+-    /// place in the queue.
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use std::sync::Arc;
+-    /// use tokio::sync::RwLock;
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let lock = Arc::new(RwLock::new(1));
+-    ///
+-    /// let mut n = lock.write_owned().await;
+-    /// *n = 2;
+-    /// # }
+-    /// ```
+-    pub async fn write_owned(self: Arc<Self>) -> OwnedRwLockWriteGuard<T> {
+-        #[cfg(all(tokio_unstable, feature = "tracing"))]
+-        let resource_span = self.resource_span.clone();
+-
+-        let acquire_fut = async {
+-            debug_assert_ne!(self.mr, 0);
+-            self.s.acquire(self.mr as usize).await.unwrap_or_else(|_| {
+-                // The semaphore was closed. but, we never explicitly close it, and we have a
+-                // handle to it through the Arc, which means that this can never happen.
+-                unreachable!()
+-            });
+-
+-            OwnedRwLockWriteGuard {
+-                #[cfg(all(tokio_unstable, feature = "tracing"))]
+-                resource_span: self.resource_span.clone(),
+-                permits_acquired: self.mr,
+-                data: self.c.get(),
+-                lock: self,
+-                _p: PhantomData,
+-            }
+-        };
+-
+-        #[cfg(all(tokio_unstable, feature = "tracing"))]
+-        let acquire_fut = trace::async_op(
+-            move || acquire_fut,
+-            resource_span,
+-            "RwLock::write_owned",
+-            "poll",
+-            false,
+-        );
+-
+-        #[allow(clippy::let_and_return)] // this lint triggers when disabling tracing
+-        let guard = acquire_fut.await;
+-
+-        #[cfg(all(tokio_unstable, feature = "tracing"))]
+-        guard.resource_span.in_scope(|| {
+-            tracing::trace!(
+-            target: "runtime::resource::state_update",
+-            write_locked = true,
+-            write_locked.op = "override",
+-            )
+-        });
+-
+-        guard
+-    }
+ 
+     /// Attempts to acquire this `RwLock` with exclusive write access.
+     ///
+@@ -1011,64 +730,6 @@
+         Ok(guard)
+     }
+ 
+-    /// Attempts to acquire this `RwLock` with exclusive write access.
+-    ///
+-    /// If the access couldn't be acquired immediately, returns [`TryLockError`].
+-    /// Otherwise, an RAII guard is returned which will release write access
+-    /// when dropped.
+-    ///
+-    /// This method is identical to [`RwLock::try_write`], except that the
+-    /// returned guard references the `RwLock` with an [`Arc`] rather than by
+-    /// borrowing it. Therefore, the `RwLock` must be wrapped in an `Arc` to
+-    /// call this method, and the guard will live for the `'static` lifetime,
+-    /// as it keeps the `RwLock` alive by holding an `Arc`.
+-    ///
+-    /// [`TryLockError`]: TryLockError
+-    ///
+-    /// # Examples
+-    ///
+-    /// ```
+-    /// use std::sync::Arc;
+-    /// use tokio::sync::RwLock;
+-    ///
+-    /// # #[tokio::main(flavor = "current_thread")]
+-    /// # async fn main() {
+-    /// let rw = Arc::new(RwLock::new(1));
+-    ///
+-    /// let v = Arc::clone(&rw).read_owned().await;
+-    /// assert_eq!(*v, 1);
+-    ///
+-    /// assert!(rw.try_write_owned().is_err());
+-    /// # }
+-    /// ```
+-    pub fn try_write_owned(self: Arc<Self>) -> Result<OwnedRwLockWriteGuard<T>, TryLockError> {
+-        debug_assert_ne!(self.mr, 0);
+-        match self.s.try_acquire(self.mr as usize) {
+-            Ok(permit) => permit,
+-            Err(TryAcquireError::NoPermits) => return Err(TryLockError(())),
+-            Err(TryAcquireError::Closed) => unreachable!(),
+-        }
+-
+-        let guard = OwnedRwLockWriteGuard {
+-            #[cfg(all(tokio_unstable, feature = "tracing"))]
+-            resource_span: self.resource_span.clone(),
+-            permits_acquired: self.mr,
+-            data: self.c.get(),
+-            lock: self,
+-            _p: PhantomData,
+-        };
+-
+-        #[cfg(all(tokio_unstable, feature = "tracing"))]
+-        guard.resource_span.in_scope(|| {
+-            tracing::trace!(
+-            target: "runtime::resource::state_update",
+-            write_locked = true,
+-            write_locked.op = "override",
+-            )
+-        });
+-
+-        Ok(guard)
+-    }
+ 
+     /// Returns a mutable reference to the underlying data.
+     ///
+--- a/src/sync/task/atomic_waker.rs
++++ b/src/sync/task/atomic_waker.rs
+@@ -176,7 +176,7 @@
+     where
+         W: WakerRef,
+     {
+-        fn catch_unwind<F: FnOnce() -> R, R>(f: F) -> std::thread::Result<R> {
++        fn catch_unwind<F: FnOnce() -> R, R>(f: F) -> Result<R, Box<dyn std::any::Any + Send + 'static>> {
+             std::panic::catch_unwind(AssertUnwindSafe(f))
+         }
+ 
+--- a/src/task/builder.rs
++++ b/src/task/builder.rs
+@@ -90,7 +90,7 @@
+         Fut::Output: Send + 'static,
+     {
+         let fut_size = mem::size_of::<Fut>();
+-        Ok(if AutoBox::<Fut>::SHOULD_BOX {
++        Ok(if AutoBox::<Fut>::should_box() {
+             super::spawn::spawn_inner(Box::pin(future), SpawnMeta::new(self.name, fut_size))
+         } else {
+             super::spawn::spawn_inner(future, SpawnMeta::new(self.name, fut_size))
+@@ -111,7 +111,7 @@
+         Fut::Output: Send + 'static,
+     {
+         let fut_size = mem::size_of::<Fut>();
+-        Ok(if AutoBox::<Fut>::SHOULD_BOX {
++        Ok(if AutoBox::<Fut>::should_box() {
+             handle.spawn_named(Box::pin(future), SpawnMeta::new(self.name, fut_size))
+         } else {
+             handle.spawn_named(future, SpawnMeta::new(self.name, fut_size))
+@@ -142,7 +142,7 @@
+         Fut::Output: 'static,
+     {
+         let fut_size = mem::size_of::<Fut>();
+-        Ok(if AutoBox::<Fut>::SHOULD_BOX {
++        Ok(if AutoBox::<Fut>::should_box() {
+             super::local::spawn_local_inner(Box::pin(future), SpawnMeta::new(self.name, fut_size))
+         } else {
+             super::local::spawn_local_inner(future, SpawnMeta::new(self.name, fut_size))
+@@ -167,7 +167,7 @@
+         Fut::Output: 'static,
+     {
+         let fut_size = mem::size_of::<Fut>();
+-        Ok(if AutoBox::<Fut>::SHOULD_BOX {
++        Ok(if AutoBox::<Fut>::should_box() {
+             local_set.spawn_named(Box::pin(future), SpawnMeta::new(self.name, fut_size))
+         } else {
+             local_set.spawn_named(future, SpawnMeta::new(self.name, fut_size))
+@@ -213,7 +213,7 @@
+     {
+         use crate::runtime::Mandatory;
+         let fn_size = mem::size_of::<Function>();
+-        let (join_handle, spawn_result) = if AutoBox::<Function>::SHOULD_BOX {
++        let (join_handle, spawn_result) = if AutoBox::<Function>::should_box() {
+             handle.inner.blocking_spawner().spawn_blocking_inner(
+                 Box::new(function),
+                 Mandatory::NonMandatory,
+--- a/src/task/local.rs
++++ b/src/task/local.rs
+@@ -397,7 +397,7 @@
+         F::Output: 'static,
+     {
+         let fut_size = std::mem::size_of::<F>();
+-        if AutoBox::<F>::SHOULD_BOX {
++        if AutoBox::<F>::should_box() {
+             spawn_local_inner(Box::pin(future), SpawnMeta::new_unnamed(fut_size))
+         } else {
+             spawn_local_inner(future, SpawnMeta::new_unnamed(fut_size))
+@@ -594,7 +594,7 @@
+         F::Output: 'static,
+     {
+         let fut_size = mem::size_of::<F>();
+-        if AutoBox::<F>::SHOULD_BOX {
++        if AutoBox::<F>::should_box() {
+             self.spawn_named(Box::pin(future), SpawnMeta::new_unnamed(fut_size))
+         } else {
+             self.spawn_named(future, SpawnMeta::new_unnamed(fut_size))
+--- a/src/task/mod.rs
++++ b/src/task/mod.rs
+@@ -304,9 +304,6 @@
+     mod local;
+     pub use local::{spawn_local, LocalSet, LocalEnterGuard};
+ 
+-    mod task_local;
+-    pub use task_local::LocalKey;
+-
+     #[doc(inline)]
+     pub use join_set::JoinSet;
+     pub use crate::runtime::task::AbortHandle;
+@@ -323,11 +320,6 @@
+         mod builder;
+         pub use builder::Builder;
+     }
+-
+-    /// Task-related futures.
+-    pub mod futures {
+-        pub use super::task_local::TaskLocalFuture;
+-    }
+ }
+ 
+ cfg_not_rt! {
+--- a/src/task/spawn.rs
++++ b/src/task/spawn.rs
+@@ -177,7 +177,7 @@
+         F::Output: Send + 'static,
+     {
+         let fut_size = std::mem::size_of::<F>();
+-        if AutoBox::<F>::SHOULD_BOX {
++        if AutoBox::<F>::should_box() {
+             spawn_inner(Box::pin(future), SpawnMeta::new_unnamed(fut_size))
+         } else {
+             spawn_inner(future, SpawnMeta::new_unnamed(fut_size))
+--- a/src/task/task_local.rs
++++ b/src/task/task_local.rs
+@@ -396,7 +396,7 @@
+ 
+         let res = this
+             .local
+-            .scope_inner(this.slot, || match future_opt.as_mut().as_pin_mut() {
++            .scope_inner(this.slot, || match pin_project_lite::__private::as_pin_mut(future_opt.as_mut()) {
+                 Some(fut) => {
+                     let res = fut.poll(cx);
+                     if res.is_ready() {
+--- a/src/time/sleep.rs
++++ b/src/time/sleep.rs
+@@ -361,12 +361,12 @@
+             );
+         }
+ 
+-        match this.timer.as_mut().as_pin_mut() {
++        match pin_project_lite::__private::as_pin_mut(this.timer.as_mut()) {
+             Some(timer) => timer.reset(handle.clone(), deadline),
+             None => {
+                 let timer = Timer::new(handle.clone(), deadline);
+                 this.timer.set(Some(timer));
+-                this.timer.as_pin_mut().unwrap().init(deadline);
++                pin_project_lite::__private::as_pin_mut(this.timer).unwrap().init(deadline);
+             }
+         }
+     }
+@@ -401,7 +401,7 @@
+         #[cfg(any(not(tokio_unstable), not(feature = "tracing")))]
+         let coop = ready!(crate::task::coop::poll_proceed(cx));
+ 
+-        let timer = match this.timer.as_mut().as_pin_mut() {
++        let timer = match pin_project_lite::__private::as_pin_mut(this.timer.as_mut()) {
+             Some(timer) => timer,
+             None => {
+                 let handle = this.driver;
+@@ -422,7 +422,7 @@
+ 
+                 let timer = Timer::new(handle.clone(), deadline);
+                 this.timer.set(Some(timer));
+-                let mut timer = this.timer.as_pin_mut().unwrap();
++                let mut timer = pin_project_lite::__private::as_pin_mut(this.timer).unwrap();
+                 timer.as_mut().init(deadline);
+                 timer
+             }
+--- a/src/time/timeout.rs
++++ b/src/time/timeout.rs
+@@ -217,7 +217,7 @@
+             return Poll::Ready(Ok(v));
+         }
+ 
+-        match me.delay.as_pin_mut() {
++        match pin_project_lite::__private::as_pin_mut(me.delay) {
+             Some(delay) => poll_delay(had_budget_before, delay, cx).map(Err),
+             None => Poll::Pending,
+         }
+@@ -231,7 +231,8 @@
+     delay: Pin<&mut Sleep>,
+     cx: &mut task::Context<'_>,
+ ) -> Poll<Elapsed> {
+-    let delay_poll = || match delay.poll(cx) {
++    let mut delay = delay;
++    let mut delay_poll = || match delay.as_mut().poll(cx) {
+         Poll::Ready(()) => Poll::Ready(Elapsed::new()),
+         Poll::Pending => Poll::Pending,
+     };
+--- a/src/util/as_ref.rs
++++ b/src/util/as_ref.rs
+@@ -1,5 +1,3 @@
+-use super::typeid;
+-
+ #[derive(Debug)]
+ pub(crate) enum OwnedBuf {
+     Vec(Vec<u8>),
+@@ -18,21 +16,6 @@
+ }
+ 
+ pub(crate) fn upgrade<B: AsRef<[u8]>>(buf: B) -> OwnedBuf {
+-    let buf = match unsafe { typeid::try_transmute::<B, Vec<u8>>(buf) } {
+-        Ok(vec) => return OwnedBuf::Vec(vec),
+-        Err(original_buf) => original_buf,
+-    };
+-
+-    let buf = match unsafe { typeid::try_transmute::<B, String>(buf) } {
+-        Ok(string) => return OwnedBuf::Vec(string.into_bytes()),
+-        Err(original_buf) => original_buf,
+-    };
+-
+-    #[cfg(feature = "io-util")]
+-    let buf = match unsafe { typeid::try_transmute::<B, bytes::Bytes>(buf) } {
+-        Ok(bytes) => return OwnedBuf::Bytes(bytes),
+-        Err(original_buf) => original_buf,
+-    };
+-
+-    OwnedBuf::Vec(buf.as_ref().to_owned())
++    // The dialect has no `TypeId` of a generic type, so the bytes are copied.
++    OwnedBuf::Vec(buf.as_ref().to_vec())
+ }
+--- a/src/util/linked_list.rs
++++ b/src/util/linked_list.rs
+@@ -121,7 +121,7 @@
+     pub(crate) fn push_front(&mut self, val: L::Handle) {
+         // The value should not be dropped, it is being inserted into the list
+         let val = ManuallyDrop::new(val);
+-        let ptr = L::as_raw(&val);
++        let ptr = L::as_raw(&*val);
+         assert_ne!(self.head, Some(ptr));
+         unsafe {
+             L::pointers(ptr).as_mut().set_next(self.head);
+@@ -485,7 +485,7 @@
+         }
+ 
+         unsafe fn from_raw(ptr: NonNull<Entry>) -> Pin<&'a Entry> {
+-            Pin::new_unchecked(&*ptr.as_ptr())
++            pin_project_lite::__private::new_unchecked(&*ptr.as_ptr())
+         }
+ 
+         unsafe fn pointers(target: NonNull<Entry>) -> NonNull<Pointers<Entry>> {
+--- a/src/util/mod.rs
++++ b/src/util/mod.rs
+@@ -85,9 +85,6 @@
+ 
+ pub(crate) mod trace;
+ 
+-#[cfg(feature = "fs")]
+-pub(crate) mod typeid;
+-
+ pub(crate) mod error;
+ 
+ #[cfg(feature = "io-util")]
+--- a/src/util/wake_list.rs
++++ b/src/util/wake_list.rs
+@@ -46,9 +46,10 @@
+             fn drop(&mut self) {
+                 // SAFETY: Both pointers are part of the same object, with `start <= end`.
+                 let len = unsafe { self.end.offset_from(self.start) } as usize;
+-                let slice = ptr::slice_from_raw_parts_mut(self.start, len);
+-                // SAFETY: All elements in `start..len` are initialized, so we can drop them.
+-                unsafe { ptr::drop_in_place(slice) };
++                for index in 0..len {
++                    // SAFETY: All elements in `start..len` are initialized, so we can drop them.
++                    unsafe { ptr::drop_in_place(self.start.add(index)) };
++                }
+             }
+         }
+ 
+@@ -75,9 +76,10 @@
+ 
+ impl Drop for WakeList {
+     fn drop(&mut self) {
+-        let slice =
+-            ptr::slice_from_raw_parts_mut(self.inner.as_mut_ptr().cast::<Waker>(), self.curr);
+-        // SAFETY: The first `curr` elements are initialized, so we can drop them.
+-        unsafe { ptr::drop_in_place(slice) };
++        let first = self.inner.as_mut_ptr().cast::<Waker>();
++        for index in 0..self.curr {
++            // SAFETY: The first `curr` elements are initialized, so we can drop them.
++            unsafe { ptr::drop_in_place(first.add(index)) };
++        }
+     }
+ }
+--- a/src/util/wake.rs
++++ b/src/util/wake.rs
+@@ -3,7 +3,7 @@
+ use std::marker::PhantomData;
+ use std::mem::ManuallyDrop;
+ use std::ops::Deref;
+-use std::task::{RawWaker, RawWakerVTable, Waker};
++use std::task::Waker;
+ 
+ /// Simplified waking interface based on Arcs.
+ pub(crate) trait Wake: Send + Sync + Sized + 'static {
+@@ -29,11 +29,12 @@
+     }
+ }
+ 
+-/// Creates a reference to a `Waker` from a reference to `Arc<impl Wake>`.
++/// Creates a `Waker` that calls into an `Arc<impl Wake>`.
++///
++/// The dialect has no `'static` vtable for a generic type, so this goes through `std::task::Wake`,
++/// at the price of one allocation.
+ pub(crate) fn waker_ref<W: Wake>(wake: &Arc<W>) -> WakerRef<'_> {
+-    let ptr = Arc::as_ptr(wake).cast::<()>();
+-
+-    let waker = unsafe { Waker::from_raw(RawWaker::new(ptr, waker_vtable::<W>())) };
++    let waker = Waker::from(Arc::new(Adapter(Arc::clone(wake))));
+ 
+     WakerRef {
+         waker: ManuallyDrop::new(waker),
+@@ -41,38 +42,21 @@
+     }
+ }
+ 
+-fn waker_vtable<W: Wake>() -> &'static RawWakerVTable {
+-    &RawWakerVTable::new(
+-        clone_arc_raw::<W>,
+-        wake_arc_raw::<W>,
+-        wake_by_ref_arc_raw::<W>,
+-        drop_arc_raw::<W>,
+-    )
+-}
+-
+-unsafe fn clone_arc_raw<T: Wake>(data: *const ()) -> RawWaker {
+-    // Safety: `data` was created from an `Arc::as_ptr` in function `waker_ref`.
+-    unsafe {
+-        Arc::<T>::increment_strong_count(data as *const T);
++impl Drop for WakerRef<'_> {
++    fn drop(&mut self) {
++        // SAFETY: the waker is not used after this.
++        unsafe { ManuallyDrop::drop(&mut self.waker) };
+     }
+-    RawWaker::new(data, waker_vtable::<T>())
+ }
+ 
+-unsafe fn wake_arc_raw<T: Wake>(data: *const ()) {
+-    // Safety: `data` was created from an `Arc::as_ptr` in function `waker_ref`.
+-    let arc: Arc<T> = unsafe { Arc::from_raw(data as *const T) };
+-    Wake::wake(arc);
+-}
++struct Adapter<W>(Arc<W>);
+ 
+-// used by `waker_ref`
+-unsafe fn wake_by_ref_arc_raw<T: Wake>(data: *const ()) {
+-    // Retain Arc, but don't touch refcount by wrapping in ManuallyDrop
+-    // Safety: `data` was created from an `Arc::as_ptr` in function `waker_ref`.
+-    let arc = ManuallyDrop::new(unsafe { Arc::<T>::from_raw(data.cast()) });
+-    Wake::wake_by_ref(&arc);
+-}
++impl<W: Wake> std::task::Wake for Adapter<W> {
++    fn wake(self: Arc<Self>) {
++        Wake::wake_by_ref(&self.0);
++    }
+ 
+-unsafe fn drop_arc_raw<T: Wake>(data: *const ()) {
+-    // Safety: `data` was created from an `Arc::as_ptr` in function `waker_ref`.
+-    drop(unsafe { Arc::<T>::from_raw(data.cast()) });
++    fn wake_by_ref(self: &Arc<Self>) {
++        Wake::wake_by_ref(&self.0);
++    }
+ }

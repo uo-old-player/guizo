@@ -401,7 +401,14 @@ impl<'src> Checker<'src> {
             Measure::Size => {
                 !is_among(relaxed, self.cx.head(argument)) && self.holds_pointer(relaxed, argument)
             }
-            Measure::Value => self.holds_pointer(relaxed, argument),
+            // The dialect's `size_of_val` takes the reference as its argument, with a witness beside it.
+            Measure::Value => match self.cx.head(argument) {
+                Head::Impl(_) | Head::BuiltIn(_) => false,
+                _ => match self.cx.as_reference(argument) {
+                    Some((_, pointee)) => self.holds_pointer(relaxed, pointee),
+                    None => self.holds_pointer(relaxed, argument),
+                },
+            },
         }
     }
 

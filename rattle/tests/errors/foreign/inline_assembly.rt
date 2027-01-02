@@ -1,0 +1,102 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// What `asm!` refuses. The first two functions are right.
+
+use core::arch::asm;
+
+unsafe fn is_right(mut value: u64) -> u64 {
+    unsafe {
+        asm!(
+            "add {0}, {by}",
+            "xor ecx, ecx",
+            inout(reg) value,
+            by = const 0x10,
+            out("rcx") _,
+            out("xmm15") _,
+            options(nomem, nostack)
+        )
+    };
+    value
+}
+
+unsafe fn takes_a_byte(value: u8) -> (u8, bool) {
+    let (low, carry): (u8, u8);
+    unsafe { asm!("add al, al", "setc {}", out(reg_byte) carry, inout("al") value => low) };
+    (low, carry != 0)
+}
+
+static WORD: u64 = 1;
+
+unsafe fn names_a_symbol() {
+    unsafe { asm!("lea rax, [rip + {}]", sym WORD, out("rax") _) };
+}
+
+unsafe fn jumps_out() {
+    unsafe { asm!("jmp {}", label { return; }) };
+}
+
+unsafe fn never_comes_back() {
+    unsafe { asm!("ud2", options(noreturn)) };
+}
+
+unsafe fn takes_the_name_of_a_constant() {
+    const COUNT: u32 = 4;
+    unsafe { asm!("shl rax, {}", const COUNT, out("rax") _) };
+}
+
+unsafe fn takes_the_register_of_the_compiler(value: u64) {
+    unsafe { asm!("nop", in("rbx") value) };
+}
+
+unsafe fn takes_no_register(value: u64) {
+    unsafe { asm!("nop", in("eaxx") value) };
+}
+
+unsafe fn takes_a_vector(value: f64) {
+    unsafe { asm!("sqrtsd {0}, {0}", inout(xmm_reg) value => _) };
+}
+
+unsafe fn names_a_register(value: u64) {
+    unsafe { asm!("nop", a = in("rax") value) };
+}
+
+unsafe fn stores_through_code(values: &mut [u64], at: usize) {
+    unsafe { asm!("mov {}, 1", out(reg) values[at]) };
+}
+
+unsafe fn has_a_hole_for_nothing(value: u64) {
+    unsafe { asm!("mov {0}, {1}", in(reg) value) };
+}
+
+unsafe fn has_a_hole_with_another_name(value: u64) {
+    unsafe { asm!("inc {other}", value = in(reg) value) };
+}
+
+unsafe fn has_a_hole_for_a_named_register(value: u64) {
+    unsafe { asm!("inc {}", in("rax") value) };
+}
+
+unsafe fn has_a_modifier_of_no_register(value: u64) {
+    unsafe { asm!("inc {:k}", in(reg) value) };
+}
+
+unsafe fn leaves_an_operand(value: u64) {
+    unsafe { asm!("nop", in(reg) value) };
+}
+
+unsafe fn agrees_with_itself_less(value: u64) {
+    unsafe { asm!("inc {}", in(reg) value, options(nomem, readonly)) };
+}
+
+unsafe fn is_pure_with_no_result(value: u64) {
+    unsafe { asm!("inc {}", in(reg) value, options(pure, nomem)) };
+}
+
+unsafe fn starts_with_no_text(value: u64) {
+    unsafe { asm!(in(reg) value) };
+}
+
+unsafe fn gives_text_after_an_operand(value: u64) {
+    unsafe { asm!("inc {}", in(reg) value, "nop") };
+}

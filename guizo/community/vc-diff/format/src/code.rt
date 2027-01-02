@@ -1,0 +1,46 @@
+//! RFC 3284 section 5.6, default code table.
+
+/// RUN and zero-size ADD or COPY read their size from the instruction stream.
+/// COPY stores the size first and the address mode second.
+#[derive(Clone, Copy)]
+pub enum Op {
+    Nop,
+    Add(usize),
+    Run,
+    Copy(usize, usize),
+}
+
+/// Execute the pair in order. Single instructions end with Nop.
+ghost { use Rattle.format.specs.Code as twin };
+
+pub fn lookup(code: u8) -> (Op, Op)
+    ensures exact { result ≡ twin.lookup code }
+{
+    let n = code as usize;
+    if n == 0 {
+        return (Op::Run, Op::Nop);
+    }
+    if n < 19 {
+        return (Op::Add(n - 1), Op::Nop);
+    }
+    if n < 163 {
+        // Each mode has one variable size followed by sizes 4 through 18.
+        let index = n - 19;
+        let slot = index % 16;
+        if slot == 0 {
+            return (Op::Copy(0, index / 16), Op::Nop);
+        }
+        return (Op::Copy(slot + 3, index / 16), Op::Nop);
+    }
+    if n < 235 {
+        // Modes 0 through 5 have three COPY sizes for each ADD size.
+        let index = n - 163;
+        return (Op::Add((index % 12) / 3 + 1), Op::Copy(index % 3 + 4, index / 12));
+    }
+    if n < 247 {
+        // SAME modes have only COPY size 4.
+        let index = n - 235;
+        return (Op::Add(index % 4 + 1), Op::Copy(4, index / 4 + 6));
+    }
+    (Op::Copy(4, n - 247), Op::Add(1))
+}

@@ -1,0 +1,22 @@
+-- Evaluate the number in natural numbers, without machine overflow.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌
+from native.Bool use ltb
+from native.List use drop, length
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+pub data Reading : Type 0 where
+  truncated : Reading
+  overflow : Reading
+  number : (value next : ℕ) → Reading
+
+abbrev pub scan : (value pos : ℕ) → List ℕ → Reading
+scan _ _ [] = truncated
+scan value pos (byte ∷ rest) =
+    let n = value * 128 + byte % 128 in
+    cond (ltb 4294967295 n) overflow
+        (cond (ltb byte 128) (number n (pos + 1)) (scan n (pos + 1) rest))
+
+abbrev pub read : List ℕ → ℕ → Reading
+read bytes offset =
+    cond (ltb (length bytes) offset) truncated (scan 0 offset (drop offset bytes))

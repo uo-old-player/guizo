@@ -1,0 +1,6 @@
+# Copyright 2026 Bhavay Garg
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "With a German locale, the benchmark recorded `Modellname:` and its report could not find `Model name:`. It now captures the processor summary in the C locale while keeping the extended diagnostics in the caller's locale. [The correction](https://github.com/bhavaygrg/rattle/commit/cddef9d252a87674139b8f9f93e3316f2b16b49b) is by Bhavay Garg, and the benchmark locale test runs the script with localized processor output."
+files = ["rattle/examples/zlib/benchmark/run.sh"]

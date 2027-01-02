@@ -1,0 +1,18 @@
+bit-vec 0.8.0, Apache-2.0 OR MIT, https://github.com/contain-rs/bit-vec
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1718,12 +1718,6 @@
+         }
+     }
+ 
+-    #[inline]
+-    fn clone_from(&mut self, source: &Self) {
+-        debug_assert!(source.is_last_block_fixed());
+-        self.nbits = source.nbits;
+-        self.storage.clone_from(&source.storage);
+-    }
+ }
+ 
+ impl<B: BitBlock> PartialOrd for BitVec<B> {

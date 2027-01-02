@@ -1,0 +1,66 @@
+from RattleGenerated.Prelude use ThisTarget, Some, [], take, drop
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.format.specs.Reader use Bytes
+
+use Rattle.plan.crate.given {𝓁} as given
+from Rattle.plan.specs use Ready, Safe, Known, render, windows as assemble
+from Rattle.format.specs.Window use windows, decode_bounded
+from Rattle.format.specs.Instructions use state, steps, execute as run
+from Rattle.addresses.specs use view
+from Prim.Native.Nat use ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub execute : (g : _) → given.execute-given g
+execute g = record {
+  push-end-ghosts = λ a. record { src = take a.dictionary (drop a.offset g.source) };
+  push-end-2-ghosts = λ a. record { src = take a.dictionary (drop a.offset g.source) };
+  loop-left = λ now.
+      let dict = take now.dictionary (drop now.offset g.source) in
+      (length now.codes.now ≤ now.left)
+      × (now.end ≤ now.size)
+      × (length (render dict now.parts) ≡ now.end)
+      × Known now.last (render dict now.parts)
+      × Ready dict [] now.parts
+      × (steps now.left dict now.size
+            (state now.data.now now.codes.now now.addrs.now (view now.cache) (render dict now.parts))
+         ≡ run dict now.args.size now.args.data.now now.args.codes.now now.args.addrs.now);
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub window : (g : _) → given.window-given g
+window g = record {
+  execute-ghosts = λ _. record { source = g.src };
+}
+
+abbrev pub compile : (g : _) → given.compile-given g
+compile g = record {
+  window-ghosts = λ _. record { src = g.src };
+  loop-left = λ now.
+      let prior = assemble g.src [] now.plan in
+      (length now.rest.now ≤ now.left)
+      × (now.written ≤ now.limit)
+      × (length prior ≡ now.written)
+      × Safe g.src now.plan
+      × (windows now.left (Some now.limit) g.src prior now.rest.now
+         ≡ decode_bounded g.src now.args.patch.now now.limit);
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub scan : (g : _) → given.scan-given g
+scan g = record {
+  loop-left = λ now.
+      let dict = take now.dictionary (drop now.offset g.source) in
+      (length now.codes.now ≤ now.left)
+      × (now.end ≤ now.size)
+      × ((prior : Bytes) × (length prior ≡ now.end)
+          × (steps now.left dict now.size
+             (state now.data.now now.codes.now now.addrs.now (view now.cache) prior)
+            ≡ run dict now.args.size now.args.data.now now.args.codes.now now.args.addrs.now));
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub validate_window : (g : _) → given.validate_window-given g
+validate_window g = record {
+  scan-ghosts = λ _. record { source = g.src };
+}

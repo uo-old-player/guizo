@@ -1,0 +1,13 @@
+[package]
+name = "shelf"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# from-cargo leaves this crate, and SQLite below it, to rustc.
+[package.metadata.guizo]
+built-by = "rustc"
+
+[dependencies]
+rusqlite = { version = "0.41", features = ["bundled"] }

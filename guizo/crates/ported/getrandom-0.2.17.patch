@@ -1,0 +1,57 @@
+getrandom 0.2.17, MIT OR Apache-2.0, https://github.com/rust-random/getrandom
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/util_libc.rs
++++ b/src/util_libc.rs
+@@ -136,7 +136,10 @@
+ pub unsafe fn open_readonly(path: &str) -> Result<libc::c_int, Error> {
+     debug_assert_eq!(path.as_bytes().last(), Some(&0));
+     loop {
+-        let fd = libc::open(path.as_ptr() as *const _, libc::O_RDONLY | libc::O_CLOEXEC);
++        let fd = {
++            let file = libc::fopen(path.as_ptr() as *const _, "re\0".as_ptr() as *const _);
++            if file.is_null() { -1 } else { libc::fileno(file) }
++        };
+         if fd >= 0 {
+             return Ok(fd);
+         }
+@@ -152,11 +155,6 @@
+ #[cfg(any(target_os = "android", target_os = "linux"))]
+ pub fn getrandom_syscall(buf: &mut [MaybeUninit<u8>]) -> libc::ssize_t {
+     unsafe {
+-        libc::syscall(
+-            libc::SYS_getrandom,
+-            buf.as_mut_ptr() as *mut libc::c_void,
+-            buf.len(),
+-            0,
+-        ) as libc::ssize_t
++        libc::getrandom(buf.as_mut_ptr() as *mut libc::c_void, buf.len(), 0)
+     }
+ }
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -7,7 +7,7 @@
+ #[inline(always)]
+ pub unsafe fn slice_assume_init_mut<T>(slice: &mut [MaybeUninit<T>]) -> &mut [T] {
+     // SAFETY: `MaybeUninit<T>` is guaranteed to be layout-compatible with `T`.
+-    &mut *(slice as *mut [MaybeUninit<T>] as *mut [T])
++    core::slice::from_raw_parts_mut(slice.as_mut_ptr().cast::<T>(), slice.len())
+ }
+ 
+ #[inline]
+@@ -21,7 +21,7 @@
+     // SAFETY: `MaybeUninit<T>` is guaranteed to be layout-compatible with `T`.
+     // There is no risk of writing a `MaybeUninit<T>` into the result since
+     // the result isn't mutable.
+-    unsafe { &*(slice as *const [T] as *const [MaybeUninit<T>]) }
++    unsafe { core::slice::from_raw_parts(slice.as_ptr().cast::<MaybeUninit<T>>(), slice.len()) }
+ }
+ 
+ /// View an mutable initialized array as potentially-uninitialized.
+@@ -31,5 +31,5 @@
+ #[inline(always)]
+ pub unsafe fn slice_as_uninit_mut<T>(slice: &mut [T]) -> &mut [MaybeUninit<T>] {
+     // SAFETY: `MaybeUninit<T>` is guaranteed to be layout-compatible with `T`.
+-    &mut *(slice as *mut [T] as *mut [MaybeUninit<T>])
++    core::slice::from_raw_parts_mut(slice.as_mut_ptr().cast::<MaybeUninit<T>>(), slice.len())
+ }

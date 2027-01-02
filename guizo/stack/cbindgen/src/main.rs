@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// From Open Rattle (https://github.com/openrattleorg/rattle), stack/cbindgen/src/main.rs, commit
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
+// Modified by the Guizo project: this note was added, and nothing else changed.
+
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+//! `cbindgen CRATE [-o OUTPUT] [--verify]`: writes a C header for the functions
+//! that a crate exports.
+
+use std::path::Path;
+
+const USAGE: &str = "usage: cbindgen CRATE [-o OUTPUT] [--verify]";
+
+fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    if words.iter().any(|word| word == "-h" || word == "--help") {
+        println!("{USAGE}");
+        return;
+    }
+    let options = match cbindgen::run::arguments(&words) {
+        Ok(read) => read,
+        Err(error) => {
+            eprintln!("cbindgen: {error}\n{USAGE}");
+            std::process::exit(2);
+        }
+    };
+    let done = cbindgen::run::generate(Path::new(&options.place)).and_then(|written| {
+        for (name, reason) in &written.left_out {
+            eprintln!("cbindgen: left out {name}: {reason}");
+        }
+        match &options.output {
+            Some(path) if options.verify => cbindgen::run::verify(path, &written.header),
+            Some(path) => std::fs::write(path, &written.header).map_err(|error| format!("{path}: {error}")),
+            None => {
+                print!("{}", written.header);
+                Ok(())
+            }
+        }
+    });
+    if let Err(error) = done {
+        eprintln!("cbindgen: {error}");
+        std::process::exit(1);
+    }
+}

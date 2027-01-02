@@ -146,6 +146,17 @@ expected type `pos 0 ≤ℤ known.open-opened.result`
 the two types first differ where one has `known.args.text.now` (expected), right after `Drafts known.args.draft.now`, and the other has `known.index.result.now` (found)' ;;
   # Here too the options of the file are above every function.
   keep_registry/) reason='error: the two types differ only where one has `524737` (expected) and the other has `524865` (found)' ;;
+  coilregex/new) reason='error: the two types differ only where one has `false` (expected) and the other has `known.in_ok-node.field-0.1` (found)' ;;
+  coilregex/find) reason="error: \`regex-impl-Regex-find\` has goals that its tactic doesn't prove" ;;
+  coilregex/find_at_start) reason='error: the two types differ only where one has `known.loop-index.index` (expected) and the other has `18446744073709551615` (found)' ;;
+  coilregex/times) reason='error: the two types differ: expected type `sequence (copies (meaning known.args.node) known.args.least) (up_to (meaning known.args.node) known.sub.result)`, but this has `sequence (copies (meaning known.args.node) known.args.least) (up_to (meaning known.args.node) way.in-Some-most.field-0)`' ;;
+  tickets/next) reason="error: \`impl-Key-next\` has goals that its tactic doesn't prove" ;;
+  # Three mistakes are in this function, and the compiler says something else about each one.
+  tickets/two_numbers)
+    reason="error: \`two_numbers\` has goals that its tactic doesn't prove"
+    ! grep -q '_lost' tickets/src/lib.rt || reason="error: a value that can't be dropped is lost here"
+    ! grep -q ' ticket\.spend()' tickets/src/lib.rt || reason='error: this value may have been moved'
+    ;;
   *) reason="error: \`$name\` has goals that its tactic doesn't prove" ;;
 esac
 case $MISBEHAVES in
@@ -235,10 +246,12 @@ expect lines-otherwise 'print_matching_lines and grep do not print the same line
 expect fails-a-test 'a test of the library coilregex failed'
 expect builds-no-sysinfo 'the program that asks sysinfo was not built'
 expect fails-a-test 'a test of the library sha256 failed'
+expect fails-a-test 'a test of the library versions failed'
 expect fails-a-test 'a test of the library host_facts failed'
 expect fails-a-test 'a test of the libraries for messages failed'
 expect messages-otherwise 'the programs for messages and the one in Rust do not give the same answers'
 expect fails-a-test 'a test of the library time_limit failed'
+expect fails-a-test 'a test of the library tickets failed'
 expect limits-otherwise 'run_with_limit does not do with a command what timeout does'
 expect fails-a-test 'a test of the library machines failed'
 expect registry-otherwise 'keep_registry and the program in Rust do not leave the same registry'

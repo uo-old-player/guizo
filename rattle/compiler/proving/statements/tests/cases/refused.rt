@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: a case of `asm!`.
 
 //! Each section is a crate over core. Most once had a statement that said less than its source does.
 //! A heading ends with what the error has to mention, or with `accepted`.
@@ -380,6 +381,14 @@ pub fn f() -> u8 {
         safe fn getpid() -> !;
     }
     getpid()
+}
+
+// ---- Nor can its `asm!` have a contract: AssemblyInBody
+
+pub fn f() -> u64 {
+    let it: u64;
+    unsafe { core::arch::asm!("mov {}, 5", out(reg) it) };
+    it
 }
 
 // ---- Nor one that a later crate is to prove: AssumedInBody

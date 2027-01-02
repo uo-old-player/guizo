@@ -1,0 +1,11 @@
+from native.Nat use mod-lt, div-add-mod'
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from std.List use append-nil
+from Rattle.stripes.specs use Envelope
+from Prim.Native.Nat use ℕ
+from std.List use []
+
+pub empty_bucket : (span : ℕ) → Envelope span span 0 []
+empty_bucket span l h within = (λ _. omega, λ _. tt)
+
+pub ruleset default_tactic = (with_elements, append-nil, mod-lt, div-add-mod')

@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/toml/src/reader.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
-// Modified by the Guizo project: this note was added, and nothing else changed.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
+// Modified by the Guizo project: this note was added, and its maps of keys that others may choose have a seed drawn at random.
 
 //! Reading TOML text into a `Document`.
 //!
 //! Owns: the grammar of TOML 1.0 and the limits (`MAX_SIZE`, `MAX_DEPTH`).
 //! Never absorbs: writing, which no crate here does.
 
+use std::collections::hash_map::RandomState;
 use std::collections::HashMap;
 use crate::datetime;
 use crate::{Document, Refused, Value, MAX_DEPTH, MAX_SIZE};
@@ -98,12 +99,12 @@ struct Node {
     entries: Vec<(String, V)>,
     /// Where each key is in `entries`, so that a table of many keys is read
     /// in linear time.
-    index: HashMap<String, usize>,
+    index: HashMap<String, usize, RandomState>,
 }
 
 impl Node {
     fn new(form: Form) -> Node {
-        Node { form, entries: Vec::new(), index: HashMap::new() }
+        Node { form, entries: Vec::new(), index: HashMap::with_hasher(RandomState::new()) }
     }
 
     fn find(&self, key: &str) -> Option<usize> {

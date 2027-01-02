@@ -1,0 +1,256 @@
+from RattleGenerated.Prelude use ThisTarget, Ok, Err
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.schedule.crate.needs use
+    lead-returns-clause-exact-goal, segment-returns-clause-tail-goal,
+    next_job-returns-clause-parsed-goal, jobs-loop-rest-preserved-goal, jobs-returns-clause-consumed-goal,
+    frame-returns-clause-parsed-goal, frame-returns-clause-complete-goal
+from Rattle.schedule.specs use
+    Ahead, total, Covers, Suffix, Frame, Frames, encoded, segment, dimensions, start, Preview, Complete, payload
+from Rattle.schedule.types use Job, Frame as Header
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next, is_nil
+from Rattle.format.specs.Reader use Bytes, Parsed, bind, byte, integer
+from Rattle.format.types use DecodeError as Error
+from Rattle.integers.specs.Digits use Reading, number, truncated, overflow, read, scan
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌%◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb
+from native.List use
+    drop, drop-drop, drop_of_length-le, drop-append_of_le, length, length-drop, lengths,
+    length-append, length-take_of_le, take, take-append, take-append-drop, take-length, take_of_length-le
+from std.Bool use Bool, cond, true, false, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ap, refl, sym, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
+
+pub total_more : (js : List Job) (j : Job) → total (js ++ [ j ]) ≡ total js + j.size
+total_more [] j = omega
+total_more (x ∷ xs) j = omega (total_more xs j)
+
+pub ahead_more : (size pad pos : ℕ) (js : List Job) (j : Job) →
+    Ahead size pad pos js → j.offset + j.length ≤ size →
+    (0 < j.length → pos + total js + j.size ≤ pad + j.offset) →
+    Ahead size pad pos (js ++ [ j ])
+ahead_more size pad pos [] j prev bound ok = (bound, λ nz. omega (ok nz), omega)
+ahead_more size pad pos (x ∷ xs) j prev bound ok =
+    (prev.0, prev.1, ahead_more size pad (pos + x.size) xs j prev.2 bound (λ nz. omega (ok nz)))
+
+pub cover_more : (size lo hi : ℕ) (js : List Job) (j : Job) →
+    Covers size lo hi js → j.offset + j.length ≤ size →
+    (0 < j.length → (lo ≤ j.offset) × (j.offset + j.length ≤ hi)) →
+    Covers size lo hi (js ++ [ j ])
+cover_more size lo hi [] j prev bound ok = (bound, ok, omega)
+cover_more size lo hi (x ∷ xs) j prev bound ok =
+    (prev.0, prev.1, cover_more size lo hi xs j prev.2 bound ok)
+
+pub cap : (n : ℕ) (xs : Bytes) → take (min n (length xs)) xs ≡ take n xs
+cap n xs =
+    let cases : (length xs ≤ n) ⊎ (n ≤ length xs) = omega in
+    elim cases [
+      | inl short ↦ grind_qf (take_of_length-le xs short, take-length xs)
+      | inr long ↦ grind_qf
+    ]
+
+pub ruleset default_tactic = (cap, cover_more, with_elements, take_next, take-length, total_more, ahead_more)
+
+pub lead-returns-clause-exact {𝓁} : lead-returns-clause-exact-goal {𝓁}
+lead-returns-clause-exact known p present =
+    let ok = known.loop-i.invariant.3 p grind_qf in
+    grind (take-length)
+
+-- Reconstruct the consumed prefix even for a noncanonical base-128 length.
+by_drop : (xs : Bytes) (n : ℕ) → Suffix xs (drop n xs)
+by_drop xs n =
+    let cases : (length xs ≤ n) ⊎ (n ≤ length xs) = omega in
+    elim cases [
+      | inl large ↦ rw (drop_of_length-le xs large) (drop_of_length-le xs omega)
+      | inr small ↦ ap (λ i. drop i xs) (omega (length-drop n xs))
+    ]
+
+pub byte_tail : (xs rest : Bytes) (v : ℕ) → byte xs ≡ Ok (v, rest) → Suffix xs rest
+byte_tail [] rest v found = absurd (cc only found)
+byte_tail (x ∷ xs) rest v found =
+    let same : rest ≡ drop 1 (x ∷ xs) = cc only found in rw same (by_drop (x ∷ xs) 1)
+
+pub int_tail : (xs rest : Bytes) (v : ℕ) → integer xs ≡ Ok (v, rest) → Suffix xs rest
+int_tail xs rest v found = cases (read xs 0) refl
+  where
+    cases : (r : Reading) → read xs 0 ≡ r → Suffix xs rest
+    cases truncated is = absurd (cc only (rw is at found))
+    cases overflow is = absurd (cc only (rw is at found))
+    cases (number a n) is =
+        let same : rest ≡ drop n xs = cc only (rw is at found) in rw same (by_drop xs n)
+
+pub later : (xs ys zs : Bytes) → Suffix xs ys → Suffix ys zs → Suffix xs zs
+later xs ys zs first second =
+    let i = length xs - length ys in
+    let j = length ys - length zs in
+    let a = ap length first in
+    let b = ap length second in
+    let e : length xs - length zs ≡ i + j = omega (length-drop i xs, length-drop j ys) in
+    rw (e, ← drop-drop j i xs, first) second
+
+pub frames_more : (input : Bytes) (js : List Job) (rest : Bytes) (j : Job) (tail : Bytes) →
+    Frames input js rest → Frame rest j tail → Frames input (js ++ [ j ]) tail
+frames_more input [] rest j tail prior added = (tail, rw prior added, refl)
+frames_more input (x ∷ xs) rest j tail prior added =
+    (prior.0, prior.1, frames_more prior.0 xs rest j tail prior.2 added)
+
+pub jobs-loop-rest-preserved {𝓁} : jobs-loop-rest-preserved-goal {𝓁}
+jobs-loop-rest-preserved known =
+    let f = known.next_job-job.ensures.parsed _ known.in_ok-job.is in
+    let fits = known.next_job-job.ensures.fits _ known.in_ok-job.is in
+    (grind (lengths), grind total_more,
+      rw known.push.ensures.value
+        (frames_more _ _ _ _ _ known.loop-rest.invariant.2 f))
+
+pub next_job-returns-clause-parsed {𝓁} : next_job-returns-clause-parsed-goal {𝓁}
+next_job-returns-clause-parsed known j returned =
+    let start = known.args.rest.old.now in
+    let a = known.borrow-segment.new.now in
+    let b = known.borrow-number.new.now in
+    let c = known.borrow-piece.new.now in
+    let x = known.segment-length.ensures.tail _ known.in_ok-length.is in
+    let y = int_tail a b known.in_ok-len.field-0 grind_qf in
+    let dropped : c ≡ drop known.in_ok-len.field-0 b = grind_qf in
+    let z : Suffix b c = rw dropped (by_drop b known.in_ok-len.field-0) in
+    let suffix = later start b c (later start a b x y) z in
+    let all = take-append-drop (length start - length c) start in
+    let bounds = known.segment-length.ensures.bounds _ known.in_ok-length.is in
+    (grind_qf, grind_qf, grind_qf, grind_qf, grind_qf, grind_qf, grind_qf)
+
+pub segment-returns-clause-tail {𝓁} : segment-returns-clause-tail-goal {𝓁}
+segment-returns-clause-tail known s ok =
+    let start = known.args.rest.old.now in
+    let rest = known.borrow-byte.new.now in
+    let first = byte_tail start rest known.in_ok-flag.field-0 grind_qf in
+    elim known.match-flag.branch [
+      | inl plain ↦ rw plain.end-rest first
+      | inr (inl source) ↦
+          let mid = source.borrow-number.new.now in
+          let tail = known.args.rest.new.now in
+          let size = int_tail rest mid source.in_ok-number.field-0 grind_qf in
+          let offset = int_tail mid tail source.in_ok-number-2.field-0 grind_qf in
+          later start mid tail (later start rest mid first size) offset
+      | inr (inr wrong) ↦ absurd grind_qf
+    ]
+
+joined : (input : Bytes) (js : List Job) → Frames input js [] → encoded js ≡ input
+joined input [] parsed = sym parsed
+joined input (j ∷ js) parsed = rw (joined parsed.0 js parsed.2) parsed.1.6
+
+pub jobs-returns-clause-consumed {𝓁} : jobs-returns-clause-consumed-goal {𝓁}
+jobs-returns-clause-consumed known js ok =
+    let empty = is_nil known.loop-rest.rest.now grind_qf in
+    let complete = rw empty at known.loop-rest.invariant.2 in
+    let same : js ≡ known.loop-rest.result = cc only ok in
+    rw same (joined known.args.rest.now known.loop-rest.result complete)
+
+pub frame-returns-clause-parsed {𝓁} : frame-returns-clause-parsed-goal {𝓁}
+frame-returns-clause-parsed known h ok =
+    let input = known.args.prefix.now in
+    let after = known.borrow-segment.new.now in
+    let before = known.borrow-number.new.now in
+    let len = known.in_ok-body.field-0 in
+    let x = known.segment-length.ensures.tail _ known.in_ok-length.is in
+    let y = int_tail after before len grind_qf in
+    let rest = later input after before x y in
+    let partial = cap len before in
+    let sizes = known.in_ok-size.field-0 in
+    let bounds = known.dimensions-size.ensures.bounds sizes known.in_ok-size.is in
+    (grind_qf, (sizes, known.borrow-dimensions.new.now,
+      grind_qf, grind_qf, grind_qf, grind_qf, grind_qf))
+
+-- A successful read never depends on bytes beyond its terminator.
+scan_more : (xs ys : Bytes) (acc i value n : ℕ) →
+    scan acc i xs ≡ number value n →
+    (scan acc i (xs ++ ys) ≡ number value n) × (n ≤ i + length xs)
+scan_more [] ys acc i value n ok = absurd (cc only ok)
+scan_more (b ∷ xs) ys acc i value n ok =
+    grind_qf (scan_more xs ys (acc * 128 + b % 128) (i + 1) value n)
+
+abbrev Stable : {A : Type 0} → (Bytes → Parsed A) → Type 0
+Stable {A} f = (xs ys : Bytes) (v : A) (rest : Bytes) →
+    f xs ≡ Ok (v, rest) → f (xs ++ ys) ≡ Ok (v, rest ++ ys)
+
+stable_byte : Stable byte
+stable_byte [] ys v rest ok = absurd (cc only ok)
+stable_byte (x ∷ xs) ys v rest ok = cc only ok
+
+stable_int : Stable integer
+stable_int xs ys v rest ok = cases (read xs 0) refl
+  where
+    cases : (r : Reading) → read xs 0 ≡ r → integer (xs ++ ys) ≡ Ok (v, rest ++ ys)
+    cases truncated same = absurd (cc only (rw same at ok))
+    cases overflow same = absurd (cc only (rw same at ok))
+    cases (number value n) same =
+        let scanned : scan 0 0 xs ≡ number value n = grind_qf in
+        let more = scan_more xs ys 0 0 value n scanned in
+        let still : read (xs ++ ys) 0 ≡ number value n = grind_qf in
+        rw (still, drop-append_of_le n xs ys omega) (cc only (rw same at ok))
+
+chain : {A B : Type 0} (f : Bytes → Parsed A) (g : A → Bytes → Parsed B) →
+    Stable f → ((a : A) → Stable (g a)) → Stable (λ xs. bind (f xs) g)
+chain {A} {B} f g first second xs ys v rest ok = cases (f xs) refl
+  where
+    cases : (r : Parsed A) → f xs ≡ r → bind (f (xs ++ ys)) g ≡ Ok (v, rest ++ ys)
+    cases (Err e) same = absurd (cc only (rw same at ok))
+    cases (Ok (a, tail)) same =
+        rw (first xs ys a tail same) (second a tail ys v rest (rw same at ok))
+
+choose : {A : Type 0} (b : Bool) (f g : Bytes → Parsed A) →
+    Stable f → Stable g → Stable (λ xs. cond b (f xs) (g xs))
+choose true f g left right = left
+choose false f g left right = right
+
+give : {A : Type 0} (a : A) → Stable (λ xs. Ok (a, xs))
+give a xs ys v rest ok = cc only ok
+
+reject : {A : Type 0} (e : Error) → Stable {A = A} (λ _. Err e)
+reject e xs ys v rest ok = absurd (cc only ok)
+
+stable_segment : Stable segment
+stable_segment = chain byte _ stable_byte λ flag.
+    choose (eqb flag 0 || eqb flag 4) _ _ (give (0, 0, ltb 3 flag))
+      (choose (eqb flag 1 || eqb flag 5) _ _
+        (chain integer _ stable_int λ len.
+          chain integer _ stable_int λ off. give (len, off, ltb 3 flag))
+        (reject Error.InvalidWindowBounds))
+
+stable_start : Stable start
+stable_start = chain segment _ stable_segment λ dict.
+    chain integer _ stable_int λ len. give (dict.0, dict.1, dict.2, len)
+
+stable_dimensions : Stable dimensions
+stable_dimensions = chain integer _ stable_int λ target.
+    chain byte _ stable_byte λ flag.
+    choose (eqb flag 0) _ _
+      (chain integer _ stable_int λ d.
+        chain integer _ stable_int λ i.
+        chain integer _ stable_int λ a. give (target, d, i, a))
+      (reject Error.UnsupportedFeature)
+
+-- Only enough of the suffix to finish the declared body can reach sections.
+complete : (input : Bytes) (h : Header) → h.header ≤ length input →
+    Preview input h → Complete input h
+complete input h room preview extra enough =
+    let rest = drop h.header input in
+    let partial = take h.body rest in
+    let more = take (h.body - length rest) extra in
+    let full = input ++ extra in
+    let body = take h.body (drop h.header full) in
+    let split : body ≡ partial ++ more =
+      rw (drop-append_of_le h.header input extra room, take-append h.body rest extra) in
+    let tail : drop h.header full ≡ rest ++ extra = drop-append_of_le h.header input extra room in
+    let header = stable_start input extra (h.length, h.offset, h.checked, h.body) rest preview.0 in
+    let available : h.body ≤ length (drop h.header full) = omega (length-drop h.header full) in
+    let end = drop-drop h.body h.header full in
+    let size = length-take_of_le h.body (drop h.header full) available in
+    let (sizes, content, parsed, shorter, exact, target, cost) = preview.1 in
+    let read = stable_dimensions partial more sizes content parsed in
+    let content_length : length (content ++ more) ≡ payload h.checked sizes =
+      omega (length-append content more, length-append partial more, ap length split) in
+    (grind_qf, grind_qf)
+
+pub frame-returns-clause-complete {𝓁} : frame-returns-clause-complete-goal {𝓁}
+frame-returns-clause-complete known h ok =
+    complete known.args.prefix.now h grind_qf (frame-returns-clause-parsed known h ok)

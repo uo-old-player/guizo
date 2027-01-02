@@ -1,0 +1,118 @@
+crossbeam-deque 0.8.8, MIT OR Apache-2.0, https://github.com/crossbeam-rs/crossbeam
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/Cargo.toml.orig
++++ b/Cargo.toml.orig
+@@ -1,34 +0,0 @@
+-[package]
+-name = "crossbeam-deque"
+-# When publishing a new version:
+-# - Update CHANGELOG.md
+-# - Update README.md (when increasing major or minor version)
+-# - Run './tools/publish.sh crossbeam-deque <version>'
+-version = "0.8.8"
+-edition = "2021"
+-rust-version = "1.61"
+-license = "MIT OR Apache-2.0"
+-repository = "https://github.com/crossbeam-rs/crossbeam"
+-homepage = "https://github.com/crossbeam-rs/crossbeam/tree/master/crossbeam-deque"
+-description = "Concurrent work-stealing deque"
+-keywords = ["chase-lev", "lock-free", "scheduler", "scheduling"]
+-categories = ["algorithms", "concurrency", "data-structures"]
+-
+-[features]
+-default = ["std"]
+-
+-# Enable to use APIs that require `std`.
+-# This is enabled by default.
+-#
+-# NOTE: Disabling `std` feature is not supported yet.
+-std = ["crossbeam-epoch/std", "crossbeam-utils/std"]
+-
+-[dependencies]
+-crossbeam-epoch = { version = "0.9.17", path = "../crossbeam-epoch", default-features = false }
+-crossbeam-utils = { version = "0.8.18", path = "../crossbeam-utils", default-features = false }
+-
+-[dev-dependencies]
+-rand = "0.8"
+-
+-[lints]
+-workspace = true
+--- a/src/deque.rs
++++ b/src/deque.rs
+@@ -60,22 +60,16 @@
+     fn alloc(cap: usize) -> Buffer<T> {
+         debug_assert_eq!(cap, cap.next_power_of_two());
+ 
+-        let ptr = Box::into_raw(
+-            (0..cap)
+-                .map(|_| MaybeUninit::<T>::uninit())
+-                .collect::<Box<[_]>>(),
+-        )
+-        .cast::<T>();
++        let mut slots = Vec::<MaybeUninit<T>>::with_capacity(cap);
++        let ptr = slots.as_mut_ptr().cast::<T>();
++        std::mem::forget(slots);
+ 
+         Buffer { ptr, cap }
+     }
+ 
+     /// Deallocates the buffer.
+     unsafe fn dealloc(self) {
+-        drop(Box::from_raw(ptr::slice_from_raw_parts_mut(
+-            self.ptr.cast::<MaybeUninit<T>>(),
+-            self.cap,
+-        )));
++        drop(Vec::from_raw_parts(self.ptr.cast::<MaybeUninit<T>>(), 0, self.cap));
+     }
+ 
+     /// Returns a pointer to the task at the specified `index`.
+@@ -94,7 +88,9 @@
+     /// that would be more expensive and difficult to implement generically for all types `T`.
+     /// Hence, as a hack, we use a volatile write instead.
+     unsafe fn write(&self, index: WorkerIndex, task: MaybeUninit<T>) {
+-        ptr::write_volatile(self.at(index).cast::<MaybeUninit<T>>(), task)
++        // The dialect has no volatile access. The barrier has the value in memory before the write, and what
++        // comes after the write is a release, which it can't move past.
++        ptr::write(self.at(index).cast::<MaybeUninit<T>>(), std::hint::black_box(task))
+     }
+ 
+     /// Reads a task from the specified `index`.
+@@ -104,7 +100,9 @@
+     /// that would be more expensive and difficult to implement generically for all types `T`.
+     /// Hence, as a hack, we use a volatile load instead.
+     unsafe fn read(&self, index: WorkerIndex) -> MaybeUninit<T> {
+-        ptr::read_volatile(self.at(index).cast::<MaybeUninit<T>>())
++        // The value goes through a call that the optimizer knows nothing about, so it is read once, and before the
++        // exchange that says whether this thread may have it. That is what the volatile read is for.
++        std::hint::black_box(ptr::read(self.at(index).cast::<MaybeUninit<T>>()))
+     }
+ }
+ 
+@@ -1256,22 +1254,22 @@
+ }
+ 
+ impl<T> Block<T> {
+-    const LAYOUT: Layout = {
++    fn layout() -> Layout {
+         let layout = Layout::new::<Self>();
+         assert!(
+             layout.size() != 0,
+             "Block should never be zero-sized, as it has an AtomicPtr field"
+         );
+         layout
+-    };
++    }
+ 
+     /// Creates an empty block.
+     fn new() -> Box<Self> {
+         // SAFETY: layout is not zero-sized
+-        let ptr = unsafe { alloc_zeroed(Self::LAYOUT) };
++        let ptr = unsafe { alloc_zeroed(Self::layout()) };
+         // Handle allocation failure
+         if ptr.is_null() {
+-            handle_alloc_error(Self::LAYOUT)
++            handle_alloc_error(Self::layout())
+         }
+         // SAFETY: This is safe because:
+         //  [1] `Block::next` (AtomicPtr) may be safely zero initialized.

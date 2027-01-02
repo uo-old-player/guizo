@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by the Guizo project: see guizo/registry/policy/missing-proofs.toml.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Deducing {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -8,7 +9,13 @@ use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.traits.crate.given {𝓁} as goal
 from Rattle.traits.specs.Assumptions use HasAssumed
 from Rattle.types.specs.Known use Keeps
-from Rattle.types.specs.Ranges use HasGoals
+from Rattle.types.specs.Ranges use HasAll, HasGoals
+
+abbrev pub solver-deducing-has_unknown_child : goal.solver-deducing-has_unknown_child-given {0}
+solver-deducing-has_unknown_child = record {
+  loop-child =
+      λ now. loops.Counted now.child-iterator-initial now.child-iterator λ child-index. Unit;
+}
 
 abbrev pub solver-deducing-impl-Solver-fitting_assumptions :
     goal.solver-deducing-impl-Solver-fitting_assumptions-given {0}
@@ -22,6 +29,12 @@ abbrev pub solver-deducing-impl-Solver-has_one_way :
     goal.solver-deducing-impl-Solver-has_one_way-given {0}
 solver-deducing-impl-Solver-has_one_way = record {
   loop-it = λ now. loops.Counted now.it-iterator-initial now.it-iterator λ it-index. Unit;
+}
+
+abbrev pub solver-deducing-impl-Solver-may_hold_unsized :
+    goal.solver-deducing-impl-Solver-may_hold_unsized-given {0}
+solver-deducing-impl-Solver-may_hold_unsized = record {
+  loop-walk = λ now. HasAll now.inference.now.table now.walk;
 }
 
 abbrev pub solver-deducing-impl-Solver-possible_impls :

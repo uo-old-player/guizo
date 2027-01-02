@@ -1,0 +1,624 @@
+//! The steps of the search that must never fail: propagation, decisions and learning. The engine owns the kernel and
+//! the trail, and its invariants say how they fit together. So whatever its caller does, a conflict is one, and each
+//! conflict gives a clause. What to decide and what to leave out are only hints, which are checked.
+//!
+//! A simplification may do with the kernel what it wants. It gets it by `open`, and `new` then starts over with the
+//! literals that the kernel has fixed.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod analyze;
+pub mod checked;
+mod heap;
+pub mod notes;
+mod order;
+mod phases;
+mod propagate;
+mod queue;
+pub mod trail;
+
+use analyze::Analyzer;
+use checked::{NONE, small};
+use core::marker::Model;
+use kernel::{Full, Kernel, Refutation};
+use notes::{TEMPORARY, glue_of, new_note};
+use order::Order;
+use phases::Phases;
+use propagate::{Watches, attach_all, enter, imply, propagate};
+use trail::{FALSE, TRUE, Trail};
+
+pub use analyze::Learned;
+pub use phases::Rephase;
+pub use propagate::Outcome;
+
+ghost { from Rattle.formula.specs use given_by, satisfies };
+ghost { from Rattle.kernel.specs use Contains, Entails, IsFull, Snapshot, below };
+ghost { from Rattle.kernel.specs.Proof use IsRefuted, Leads };
+
+/// What the next engine goes on with, besides the kernel. The watches aren't in it, as each engine makes its own.
+#[derive(Drop)]
+pub struct Parts {
+    pub trail: Trail,
+    /// How much was read, as in `Watches`.
+    work: u64,
+    analyzer: Analyzer,
+    order: Order,
+    phases: Phases,
+}
+
+#[derive(Drop)]
+pub struct Engine {
+    kernel: Kernel,
+    trail: Trail,
+    watches: Watches,
+    analyzer: Analyzer,
+    order: Order,
+    phases: Phases,
+    /// A literal is fixed in the kernel exactly if it is true at level 0. Each one above is a decision, or has a clause
+    /// that implies it. So a conflict always teaches something.
+    ghost fits: { specs.Fits kernel trail },
+    /// There is a list for each literal, and an entry for a clause of two literals has the other one. So propagation
+    /// doesn't have to read such a clause.
+    ghost watched: { specs.Watched kernel.memory (length kernel.is_fixed) watches.lists },
+    /// The analyzer has room for each variable, and no marks are left from the last conflict.
+    ghost ready: { specs.IsReady analyzer trail.values },
+}
+
+impl Model for Engine {
+    ghost Value = { specs.State };
+    ghost Engine = {
+        λ kernel trail _ _ _ _.
+          record { problem = kernel.problem; memory = kernel.memory; values = trail.values }
+    };
+}
+
+/// What came of a conflict.
+#[derive(Drop)]
+pub enum Lesson {
+    /// It has a new clause, and has assigned one of its literals.
+    Learned(Learned),
+    /// The formula has no model.
+    Refuted(Refutation),
+    /// There is no room for this clause.
+    Full(Vec<u32>),
+}
+
+/// What `finish` found.
+#[derive(Drop)]
+pub enum Finish {
+    /// A model of the formula.
+    Model(Vec<bool>),
+    /// It decided one more literal.
+    Decided,
+    /// All literals of this clause are false. Propagation finds these before, but nothing here relies on that.
+    Missed(u32),
+}
+
+impl Parts {
+    pub fn new(variables: u32) -> Parts
+        requires { variables ≤ 2 ^ 30 }
+    {
+        Parts {
+            trail: Trail::new(variables),
+            work: 0,
+            analyzer: Analyzer::new(variables),
+            order: Order::new(variables),
+            phases: Phases::new(variables),
+        }
+    }
+
+    /// For a worker that goes on with the simplified formula, in one of the two modes or as here.
+    pub fn for_worker(&self, is_calm: Option<bool>, starts_false: bool, decay: f64) -> Parts {
+        let mut order = self.order.clone();
+        if let Some(is_calm) = is_calm {
+            order.set_mode(is_calm);
+        }
+        order.set_decay(decay);
+        let phases = self.phases.for_worker(starts_false);
+        Parts { trail: self.trail.for_worker(), work: self.work, analyzer: Analyzer::new(0), order, phases }
+    }
+
+    pub fn work(&self) -> u64 {
+        self.work
+    }
+
+    pub fn add_work(&mut self, work: u64) {
+        self.work = self.work.wrapping_add(work);
+    }
+}
+
+impl Engine {
+    /// Knows the fixed literals, but watches no clause yet. It fails if the formula has no model.
+    pub fn new(kernel: Kernel, parts: Parts) -> Result<Engine, Refutation>
+        ensures { (it : _) → result ≡ Ok it → (it.problem ≡ kernel.problem) × (it.memory ≡ kernel.memory) }
+        ensures refuted { (it : _) → result ≡ Err it → IsRefuted kernel.problem it.lines }
+    {
+        kernel.facts();
+        let Parts { trail: old, work, mut analyzer, mut order, mut phases } = parts;
+        let trail = old.renew(&kernel)?;
+        let variables = kernel.variables();
+        let watches = Watches::new(kernel.literals(), work);
+        analyzer.fit(variables);
+        phases.fit(variables, trail.values());
+        order.fit(variables);
+        Ok(Engine { kernel, trail, watches, analyzer, order, phases })
+    }
+
+    /// Watches all clauses, and propagates. It fails if the formula has no model.
+    pub fn begin(kernel: Kernel, parts: Parts) -> Result<Engine, Refutation>
+        ensures {
+            (it : _) → result ≡ Ok it
+              → (it.problem ≡ kernel.problem) × (length it.memory ≡ length kernel.memory)
+        }
+        ensures refuted { (it : _) → result ≡ Err it → IsRefuted kernel.problem it.lines }
+    {
+        let mut engine = Engine::new(kernel, parts)?;
+        let mut outcome = attach_all(&mut engine.kernel, &mut engine.trail, &mut engine.watches);
+        if let Outcome::Settled = outcome {
+            outcome = engine.propagate();
+        }
+        if let Outcome::Conflict(place) = outcome {
+            if let Some(refutation) = engine.refuted_by(place) {
+                return Err(refutation);
+            }
+        }
+        Ok(engine)
+    }
+
+    /// Whether this clause, whose literals are all false, is so at level 0. Then the formula has no model.
+    fn refuted_by(&self, conflict: u32) -> Option<Refutation>
+        requires { specs.IsFalse self.now.memory self.now.values conflict }
+        ensures { (it : _) → result ≡ Some it → IsRefuted self.now.problem it.lines }
+    {
+        self.kernel.facts();
+        if highest_level(self.kernel.literals_of(conflict), &self.trail) > 0 {
+            return None;
+        }
+        self.kernel.refutes(conflict)
+    }
+
+    /// Goes back, and hands out all.
+    pub fn open(mut self) -> (Kernel, Parts)
+        ensures { (result.0.problem ≡ self.problem) × (result.0.memory ≡ self.memory) }
+    {
+        self.undo(0);
+        let Engine { kernel, trail, watches, analyzer, order, phases } = self;
+        (kernel, Parts { trail, work: watches.work, analyzer, order, phases })
+    }
+
+    /// As in `Kernel`.
+    pub fn take_lines(&mut self) -> Option<Vec<u8>>
+        ensures rest { (self.new.memory ≡ self.old.memory) × (self.new.values ≡ self.old.values) }
+        ensures none { result ≡ None → (self.old.problem.told_from ≡ None) × (self.new.problem ≡ self.old.problem) }
+        ensures lines {
+            (it : _) → result ≡ Some it
+              → (before after : Snapshot) × (self.old.problem.told_from ≡ Some before)
+                × (self.new.problem ≡ record self.old.problem { told_from = Some after })
+                × Leads before it after
+        }
+    {
+        self.kernel.take_lines()
+    }
+
+    /// Hands out the memory of the kernel, with a clause that didn't fit.
+    pub fn give_up(self, clause: Vec<u32>) -> Full
+        ensures { (result.memory ≡ self.memory) × (result.clause ≡ clause) }
+    {
+        let Engine { kernel, .. } = self;
+        kernel.give_up(clause)
+    }
+
+    /// It takes no time, and says what is true of every engine.
+    #[inline]
+    pub fn facts(&self)
+        ensures { specs.IsEngine self.now }
+    {
+        self.kernel.facts();
+    }
+
+    #[inline]
+    pub fn kernel(&self) -> &Kernel
+        ensures { (result.now.problem ≡ self.now.problem) × (result.now.memory ≡ self.now.memory) }
+    {
+        &self.kernel
+    }
+
+    #[inline]
+    pub fn trail(&self) -> &Trail {
+        &self.trail
+    }
+
+    pub fn variables(&self) -> u32 {
+        self.kernel.variables()
+    }
+
+    /// Roughly how many cache lines were read.
+    #[inline]
+    pub fn work(&self) -> u64 {
+        self.watches.work
+    }
+
+    pub fn add_work(&mut self, work: u64)
+        ensures { self.new ≡ self.old }
+    {
+        self.watches.work = self.watches.work.wrapping_add(work);
+    }
+
+    pub fn is_calm(&self) -> bool {
+        self.order.is_calm()
+    }
+
+    /// Changes the mode, which says how it chooses decisions.
+    pub fn change_mode(&mut self)
+        ensures { self.new ≡ self.old }
+    {
+        self.order.set_mode(!self.order.is_calm());
+    }
+
+    pub fn set_note(&mut self, clause: u32, note: u32) -> Option<()>
+        ensures { specs.Keeps self.old self.new × (self.new.values ≡ self.old.values) }
+    {
+        self.kernel.set_note(clause, note)
+    }
+
+    pub fn has_pair(&self, literal: u32) -> bool {
+        self.watches.has_pair(literal)
+    }
+
+    /// Assigns what the clauses imply.
+    #[inline]
+    pub fn propagate(&mut self) -> Outcome
+        ensures { specs.Keeps self.old self.new }
+        ensures fewer { specs.unset self.new.values ≤ specs.unset self.old.values }
+        ensures right { specs.IsRight self.new.memory self.new.values result }
+    {
+        propagate(&mut self.kernel, &mut self.trail, &mut self.watches)
+    }
+
+    /// Decides this literal, if it is neither true nor false. Says whether it did.
+    pub fn decide(&mut self, literal: u32) -> bool
+        ensures decided { result ≡ true → specs.Decides self.old self.new }
+        ensures same { result ≡ false → self.new ≡ self.old }
+    {
+        if !self.trail.is_free(literal) {
+            return false;
+        }
+        self.trail.decide(literal);
+        true
+    }
+
+    /// Decides the literal that seems best. Says whether it found one.
+    #[inline]
+    pub fn decide_next(&mut self) -> bool
+        ensures decided { result ≡ true → specs.Decides self.old self.new }
+        ensures same { result ≡ false → self.new ≡ self.old }
+    {
+        match self.best_literal() {
+            Some(literal) => self.decide(literal),
+            None => false,
+        }
+    }
+
+    #[inline]
+    fn best_literal(&mut self) -> Option<u32>
+        ensures { self.new ≡ self.old }
+    {
+        let variable = self.order.next(self.trail.values())?;
+        self.phases.choose(variable, self.order.is_calm())
+    }
+
+    /// Looks whether the literals that are true make a model. Otherwise some clause isn't true yet. Then it decides one
+    /// of its literals, unless all are false.
+    pub fn finish(&mut self) -> Finish
+        ensures model {
+            (it : _) → result ≡ types.Model it
+              → (length it ≡ self.old.problem.variables)
+                × (satisfies (given_by it) (take self.old.problem.required self.old.problem.clauses) ≡ true)
+        }
+        ensures decided { result ≡ types.Decided → specs.Decides self.old self.new }
+        ensures missed {
+            (it : _) → result ≡ types.Missed it
+              → (self.new ≡ self.old) × specs.IsFalse self.old.memory self.old.values it
+        }
+    {
+        self.kernel.facts();
+        let place = match self.kernel.model(self.trail.model()) {
+            Ok(model) => return Finish::Model(model),
+            Err(place) => place,
+        };
+        for &literal in self.kernel.literals_of(place) {
+            if self.trail.is_free(literal) {
+                self.trail.decide(literal);
+                return Finish::Decided;
+            }
+        }
+        Finish::Missed(place)
+    }
+
+    /// Goes back to the end of a level.
+    pub fn undo(&mut self, level: usize)
+        ensures { (self.new.problem ≡ self.old.problem) × (self.new.memory ≡ self.old.memory) }
+    {
+        self.trail.undo(level, &mut self.order, &mut self.phases);
+    }
+
+    /// Goes back, but keeps the decisions that it would make again (van der Tak, Ramos and Heule).
+    pub fn restart(&mut self)
+        ensures { (self.new.problem ≡ self.old.problem) × (self.new.memory ≡ self.old.memory) }
+    {
+        let level = self.count_kept().unwrap_or(0);
+        self.undo(level);
+    }
+
+    fn count_kept(&mut self) -> Option<usize>
+        ensures { self.new ≡ self.old }
+    {
+        let next = self.order.next(self.trail.values())?;
+        let mut level = 0;
+        'keep: while level < self.trail.level() {
+            if !self.order.is_before(self.trail.decision_of(level + 1)? / 2, next)? {
+                break;
+            }
+            level += 1;
+        }
+        Some(level)
+    }
+
+    /// Starts all phases anew.
+    pub fn forget_phases(&mut self)
+        ensures { self.new ≡ self.old }
+    {
+        self.phases.forget();
+    }
+
+    /// Learns from a clause whose literals are all false, goes back, and assigns the literal that this implies.
+    pub fn learn(&mut self, conflict: u32) -> Lesson
+        requires { specs.IsFalse self.old.memory self.old.values conflict }
+        ensures { self.new.problem ≡ self.old.problem }
+        ensures learned { (it : _) → result ≡ types.Learned it → specs.Grows self.old.memory self.new.memory }
+        ensures refuted { (it : _) → result ≡ types.Refuted it → IsRefuted self.old.problem it.lines }
+        ensures full { (it : _) → result ≡ types.Full it → IsFull self.new.memory it }
+    {
+        self.kernel.facts();
+        let level = highest_level(self.kernel.literals_of(conflict), &self.trail);
+        if level == 0 {
+            let Some(refutation) = self.kernel.refutes(conflict) else {
+                unreachable!()
+            };
+            return Lesson::Refuted(refutation);
+        }
+        // All levels below were propagated, so this is the current one already.
+        self.trail.undo(level, &mut self.order, &mut self.phases);
+        let learned = match self.analyzer.learn(&mut self.kernel, &self.trail, &mut self.order, conflict) {
+            Ok(learned) => learned,
+            Err(clause) => return Lesson::Full(clause),
+        };
+        self.watches.work = self.watches.work.wrapping_add(learned.work);
+        self.trail.undo(learned.level, &mut self.order, &mut self.phases);
+        if self.kernel.literals_of(learned.clause).len() >= 2 {
+            self.watches.attach(&self.kernel, learned.clause);
+        }
+        imply(&mut self.kernel, &mut self.trail, learned.literal, learned.clause, NONE);
+        Lesson::Learned(learned)
+    }
+
+    /// Notes the literals that had no conflict, for the phases (calm mode only). Call it before `learn`.
+    pub fn record(&mut self)
+        ensures { self.new ≡ self.old }
+    {
+        if self.order.is_calm() {
+            self.phases.record(self.trail.below_last());
+        }
+    }
+
+    /// Notes all literals on a consistent trail, for the phases (calm mode only). Call before `restart`/`undo`.
+    pub fn record_consistent(&mut self)
+        ensures { self.new ≡ self.old }
+    {
+        if self.order.is_calm() {
+            self.phases.record(self.trail.literals());
+        }
+    }
+
+    /// Counts a conflict for rephasing (calm mode, or single-mode specialist workers).
+    pub fn note_conflict(&mut self, always: bool)
+        ensures { self.new ≡ self.old }
+    {
+        if always || self.order.is_calm() {
+            self.phases.note_conflict();
+        }
+    }
+
+    /// Which rephase is due now, if any.
+    pub fn rephase_due(&self, always: bool) -> Option<Rephase> {
+        self.phases.rephase_due(always || self.order.is_calm())
+    }
+
+    /// Applies a rephase after `undo(0)` and seeds `target` from `last`.
+    pub fn apply_rephase(&mut self, kind: Rephase)
+        ensures { self.new ≡ self.old }
+    {
+        self.phases.apply_rephase(kind);
+    }
+
+    /// Adds a clause of another kernel, unless it is of no use here. Goes back only as far as needed.
+    pub fn accept(&mut self, clause: &[u32], note: u32) -> Outcome
+        requires { Entails self.old.problem.clauses clause.now }
+        ensures { self.new.problem ≡ self.old.problem }
+        ensures more { length self.old.memory ≤ length self.new.memory }
+        ensures right { specs.IsRight self.new.memory self.new.values result }
+    {
+        self.kernel.facts();
+        self.watches.work = self.watches.work.wrapping_add(1);
+        let mut is_longer = false;
+        for &literal in clause {
+            let value = self.trail.value(literal).unwrap_or(TRUE);
+            let level = self.trail.find_level(literal).unwrap_or(0);
+            if value == FALSE {
+                is_longer = is_longer || level == 0;
+            } else if value == TRUE && level == 0 || value != trail::UNSET && value != TRUE {
+                // It is true at level 0, or its variable is eliminated.
+                return Outcome::Settled;
+            }
+        }
+        let Some(place) = accept(&mut self.kernel, clause, note, is_longer) else {
+            return Outcome::Settled;
+        };
+        let Some(literals) = self.kernel.clause(place) else {
+            return Outcome::Settled;
+        };
+        if literals.len() < 2 {
+            self.trail.undo(0, &mut self.order, &mut self.phases);
+            return enter(&mut self.kernel, &mut self.trail, &mut self.watches, place);
+        }
+        let (first, first_key, second, second_key) = best_two(literals, &self.trail);
+        self.kernel.swap(place, 0, first);
+        self.kernel.swap(place, 1, if second == 0 { first } else { second });
+        if second_key < UNSET_KEY {
+            let is_fine = first_key > UNSET_KEY && TRUE_KEY.wrapping_sub(first_key) <= second_key;
+            if !is_fine {
+                self.trail.undo(second_key.saturating_sub(1) as usize, &mut self.order, &mut self.phases);
+            }
+        }
+        enter(&mut self.kernel, &mut self.trail, &mut self.watches, place)
+    }
+
+    /// Resolves a false clause, or one that implies `literal`, with the reasons of its other literals until only
+    /// decisions are left. Does so only if the result has less than `len` literals, and says whether it has.
+    pub fn derive_from_decisions(&mut self, clause: u32, literal: u32, len: usize) -> Option<bool>
+        ensures { (self.new.problem ≡ self.old.problem) × (self.new.memory ≡ self.old.memory) × (self.new.values ≡ self.old.values) }
+    {
+        self.analyzer.derive_from_decisions(&mut self.kernel, &self.trail, clause, literal, len)
+    }
+
+    /// Goes back, and puts the derived clause in the place of a longer one that it implies. `None` if it can't.
+    pub fn replace(&mut self, place: u32) -> Option<Outcome>
+        ensures { self.new.problem ≡ self.old.problem }
+        ensures more { length self.old.memory ≤ length self.new.memory }
+        ensures right {
+            (it : _) → result ≡ Some it → specs.IsRight self.new.memory self.new.values it
+        }
+    {
+        self.kernel.facts();
+        self.trail.undo(0, &mut self.order, &mut self.phases);
+        let glue = glue_of(&self.kernel, place)?;
+        let (new, len) = learn_noted(&mut self.kernel, glue)?;
+        retire(&mut self.kernel, &self.trail, &mut self.watches, place, new)?;
+        if let Outcome::Conflict(clause) = enter(&mut self.kernel, &mut self.trail, &mut self.watches, new) {
+            return Some(Outcome::Conflict(clause));
+        }
+        Some(if len > 1 { Outcome::Settled } else { self.propagate() })
+    }
+}
+
+const UNSET_KEY: u64 = 1 << 36;
+const TRUE_KEY: u64 = 1 << 40;
+
+/// Picks the two best literals to watch: true at the lowest level, then unset, then false at the highest level.
+fn best_two(clause: &[u32], trail: &Trail) -> (usize, u64, usize, u64) {
+    let (mut first, mut second) = (0usize, 1usize);
+    let (mut first_key, mut second_key) = (0u64, 0u64);
+    let mut i = 0;
+    'watch: while i < clause.len() {
+        let literal = clause[i];
+        let value = trail.value(literal).unwrap_or(FALSE);
+        let level = trail.find_level(literal).unwrap_or(0) as u64;
+        let key = if value == TRUE {
+            TRUE_KEY.wrapping_sub(level)
+        } else if value == FALSE {
+            level
+        } else {
+            UNSET_KEY
+        };
+        if i == 0 {
+            first = 0;
+            first_key = key;
+        } else if key > first_key {
+            second = first;
+            second_key = first_key;
+            first = i;
+            first_key = key;
+        } else if i == 1 || key > second_key {
+            second = i;
+            second_key = key;
+        }
+        i += 1;
+    }
+    (first, first_key, second, second_key)
+}
+
+/// Adds a clause that follows, and says where it is. If `is_longer`, some of its literals are false at level 0, and a
+/// clause without them takes its place.
+fn accept(kernel: &mut Kernel, clause: &[u32], note: u32, is_longer: bool) -> Option<u32>
+    requires { Entails kernel.old.problem.clauses clause.now }
+    ensures { kernel.new.problem ≡ kernel.old.problem }
+    ensures extends { specs.Extends kernel.old kernel.new }
+    ensures more { length kernel.old.memory ≤ length kernel.new.memory }
+{
+    let place = kernel.accept(clause, note)?;
+    if is_longer {
+        if kernel.start(place).is_some() {
+            // The kernel leaves out false literals.
+            if let Ok(shorter) = kernel.learn(note) {
+                kernel.remove(place, &[]);
+                return Some(shorter);
+            }
+        }
+        kernel.remove(place, &[]);
+        return None;
+    }
+    Some(place)
+}
+
+/// Adds the clause that the kernel has derived, with a note that its glue is at most this. Gives its place and length.
+fn learn_noted(kernel: &mut Kernel, glue: u32) -> Option<(u32, u32)>
+    ensures { kernel.new.problem ≡ kernel.old.problem }
+    ensures extends { specs.Extends kernel.old kernel.new }
+    ensures more { length kernel.old.memory ≤ length kernel.new.memory }
+{
+    let place = kernel.learn(TEMPORARY).ok()?;
+    let len = small(kernel.clause(place)?.len())?;
+    kernel.set_note(place, new_note(if glue < len { glue } else { len }));
+    Some((place, len))
+}
+
+/// Removes a clause at level 0, as this other one makes it needless.
+fn retire(kernel: &mut Kernel, trail: &Trail, watches: &mut Watches, place: u32, other: u32) -> Option<()>
+    requires { specs.Fits kernel.old trail.now }
+    requires ground { length trail.now.starts ≡ 0 }
+    requires watched { specs.Watched kernel.old.memory (length kernel.old.is_fixed) watches.old.lists }
+    ensures { kernel.new.problem ≡ kernel.old.problem }
+    ensures same { length kernel.new.memory ≡ length kernel.old.memory }
+    ensures fits { specs.Fits kernel.new trail.now }
+    ensures watched { specs.Watched kernel.new.memory (length kernel.new.is_fixed) watches.new.lists }
+{
+    let clause = kernel.clause(place)?;
+    // Those of two literals have watches that rely on them.
+    if clause.len() <= 2 {
+        return None;
+    }
+    watches.detach(place, clause);
+    kernel.remove(place, &[other])
+}
+
+/// The highest level of these literals, which are all assigned.
+fn highest_level(clause: &[u32], trail: &Trail) -> usize
+    requires { below (length trail.now.values) clause.now ≡ true }
+    ensures {
+        (literal : ℕ) → Contains literal clause.now → (specs.origin trail.now.origins literal).level ≤ result
+    }
+    ensures least {
+        (result ≡ 0)
+          ⊎ ((literal : ℕ) × Contains literal clause.now × ((specs.origin trail.now.origins literal).level ≡ result))
+    }
+{
+    let mut highest = 0;
+    for &literal in clause {
+        let level = trail.level_of(literal);
+        if level > highest {
+            highest = level;
+        }
+    }
+    highest as usize
+}

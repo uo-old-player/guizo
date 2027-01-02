@@ -1,0 +1,12 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Divides by a number that is zero.
+namespace app
+
+priv fn share(total: u64, people: u64) -> u64 { total / people }
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let people: u64 = if std.os.args().len() > 5 { 3 } else { 0 }
+    std.sys.Stdio.write_out("${share(100, people)}\n")?
+}

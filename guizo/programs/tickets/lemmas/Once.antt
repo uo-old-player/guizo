@@ -1,0 +1,23 @@
+-- Copyright 2026 Caio Figueirôa
+-- SPDX-License-Identifier: Apache-2.0
+
+-- However many tickets a key gave, no two of them have the same number: `no-number-twice`.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.tickets.specs use Gave, Once
+from RattleGenerated.Prelude use List, None, Some, [], ℕ, ◌+◌, ◌∷◌, ◌≡◌
+from native.List use get_elem?
+
+-- The number in place `i` is the one that the counter started at, plus `i`.
+pub counted : (before after : ℕ) (numbers : List ℕ) → Gave before numbers after
+    → (i number : ℕ) → get_elem? numbers i ≡ Some number → number ≡ before + i
+counted before after [] _ i number is = grind
+counted before after (first ∷ rest) gave zero number is = grind (gave.1.0.0)
+counted before after (first ∷ rest) gave (suc i) number is =
+    let later = counted gave.0 after rest gave.1.1 i number is in grind (later, gave.1.0.1)
+
+pub no-number-twice : (before after : ℕ) (numbers : List ℕ) → Gave before numbers after → Once numbers
+no-number-twice before after numbers gave i j number at_i at_j =
+    let one = counted before after numbers gave i number at_i in
+    let other = counted before after numbers gave j number at_j in
+    omega

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: a case for a product.
 
 //! Loops that test an index against values that they keep, in Mid written by hand.
 
@@ -60,6 +61,22 @@ fn item(f: &mut Func, from: Label, base: Reg, at: Reg, trap: Label) -> (Label, A
     (inside, addr)
 }
 
+/// A block that writes to the list and stops.
+fn end_trap(f: &mut Func, trap: Label) {
+    build::start(f, trap);
+    let (w, addr, src) = (
+        Width::W64,
+        Addr {
+            base: Base::Reg { reg: LIST },
+            index: Index::None,
+            disp: 0,
+        },
+        imm(0),
+    );
+    build::push(f, Inst::Store { w, addr, src });
+    build::end(f, trap, Term::Stuck);
+}
+
 /// Copies each word that is not 0 from one row of the list to another. With `hops`, the index is
 /// the last word that was read.
 fn copies(f: &mut Func, hops: bool) {
@@ -97,19 +114,88 @@ fn copies(f: &mut Func, hops: bool) {
     build::start(f, next);
     add(f, at, at, imm(1));
     build::end(f, next, Term::Jump { to: head });
-    build::start(f, trap);
-    let (addr, src) = (
-        Addr {
-            base: Base::Reg { reg: LIST },
-            index: Index::None,
-            disp: 0,
-        },
-        imm(0),
-    );
-    build::push(f, Inst::Store { w, addr, src });
-    build::end(f, trap, Term::Stuck);
+    end_trap(f, trap);
     build::start(f, after);
     let values = support::run::from(f.noperands, f.noperands);
+    build::end(f, after, Term::Return { values });
+}
+
+/// A test that leads to the trap, unless it fails. Returns the block after it.
+fn stop_if(f: &mut Func, from: Label, cond: Cond, lhs: Reg, rhs: Operand, trap: Label) -> Label {
+    let on = build::label(f);
+    branch(f, from, cond, lhs, rhs, trap, on);
+    build::start(f, on);
+    on
+}
+
+/// Joins `(FIRST + at) * (SECOND + at + 1)` for each `at` below `TURNS`, with a test for each carry
+/// and for the upper half of the product.
+fn products(f: &mut Func) {
+    build::clear(f);
+    for _ in 0..5 {
+        let param = build::fresh(f, Class::Int);
+        build::push_result(f, param);
+    }
+    f.params = support::run::from(0, 5);
+    let (entry, head, body) = (build::label(f), build::label(f), build::label(f));
+    let (after, trap) = (build::label(f), build::label(f));
+    let (at, all) = (build::fresh(f, Class::Int), build::fresh(f, Class::Int));
+
+    build::start(f, entry);
+    for dst in [at, all] {
+        build::push(f, Inst::Move { dst, src: imm(0) });
+    }
+    build::end(f, entry, Term::Jump { to: head });
+    build::start(f, head);
+    branch(f, head, Cond::Ult, at, reg(TURNS), body, after);
+
+    build::start(f, body);
+    let (x, y, z) = (
+        build::fresh(f, Class::Int),
+        build::fresh(f, Class::Int),
+        build::fresh(f, Class::Int),
+    );
+    add(f, x, FIRST, reg(at));
+    let mut block = stop_if(f, body, Cond::Ult, x, reg(FIRST), trap);
+    add(f, y, SECOND, reg(at));
+    block = stop_if(f, block, Cond::Ult, y, reg(SECOND), trap);
+    add(f, z, y, imm(1));
+    block = stop_if(f, block, Cond::Ult, z, reg(y), trap);
+    let (low, high) = (build::fresh(f, Class::Int), build::fresh(f, Class::Int));
+    let s = Size::S64;
+    for (op, dst) in [(BinOp::Mul, low), (BinOp::MulHigh, high)] {
+        let (lhs, rhs) = (reg(z), reg(x));
+        build::push(
+            f,
+            Inst::Bin {
+                op,
+                s,
+                dst,
+                lhs,
+                rhs,
+            },
+        );
+    }
+    block = stop_if(f, block, Cond::Ne, high, imm(0), trap);
+    let (op, lhs, rhs) = (BinOp::Xor, reg(all), reg(low));
+    let dst = all;
+    build::push(
+        f,
+        Inst::Bin {
+            op,
+            s,
+            dst,
+            lhs,
+            rhs,
+        },
+    );
+    add(f, at, at, imm(1));
+    build::end(f, block, Term::Jump { to: head });
+    end_trap(f, trap);
+    build::start(f, after);
+    let first = f.noperands;
+    build::push_operand(f, reg(all));
+    let values = support::run::from(first, first + 1);
     build::end(f, after, Term::Return { values });
 }
 
@@ -129,8 +215,7 @@ fn counts(f: &Func) -> (u32, u32) {
     (loads, traps)
 }
 
-fn case(t: &mut Tables, name: &str, hops: bool) {
-    copies(t.function, hops);
+fn run(t: &mut Tables) -> bool {
     let effort = Effort {
         unrolls: true,
         vectorizes: false,
@@ -146,9 +231,30 @@ fn case(t: &mut Tables, name: &str, hops: bool) {
         effort,
         lanes::NONE,
     );
+    matches!(outcome, Outcome::Ok)
+}
+
+fn case(t: &mut Tables, name: &str, hops: bool) {
+    copies(t.function, hops);
+    let is_done = run(t);
     let (loads, traps) = counts(t.function);
-    let holds = matches!(outcome, Outcome::Ok) && (loads == 1) == hops && traps == 4;
+    let holds = is_done && (loads == 1) == hops && traps == 4;
     println!("{}: {}", if holds { "ok" } else { "FAILED" }, name);
+}
+
+/// The most products in a block of the loop's versions.
+fn most_products(f: &Func) -> u32 {
+    let mut most = 0;
+    for b in 0..f.nblocks {
+        let insts = f.blocks[b].insts;
+        let mut found = 0;
+        for row in insts.first..insts.first + insts.len {
+            let line = f.insts[row as usize];
+            found += matches!(line, Inst::Bin { op: BinOp::Mul, .. }) as u32;
+        }
+        most = most.max(found);
+    }
+    most
 }
 
 fn main() {
@@ -156,5 +262,9 @@ fn main() {
         let t = &mut tables.passes;
         case(t, "a second loop has no such test", false);
         case(t, "an index from memory keeps its loop", true);
+        products(t.function);
+        let holds = run(t) && most_products(t.function) == 4;
+        let name = "a product takes low values, so its turns are copied";
+        println!("{}: {}", if holds { "ok" } else { "FAILED" }, name);
     }
 }

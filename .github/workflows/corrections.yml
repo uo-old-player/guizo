@@ -15,6 +15,7 @@ on:
     paths:
       - "antt/**"
       - "guizo/registry/corrections.toml"
+      - "guizo/registry/corrections/**"
       - "guizo/tools/guizo_tools/corrections.py"
       - "guizo/tools/guizo_tools/upstream_tests.py"
       - ".github/workflows/corrections.yml"
@@ -22,6 +23,7 @@ on:
     paths:
       - "antt/**"
       - "guizo/registry/corrections.toml"
+      - "guizo/registry/corrections/**"
       - "guizo/tools/guizo_tools/corrections.py"
       - "guizo/tools/guizo_tools/upstream_tests.py"
       - ".github/workflows/corrections.yml"
@@ -35,7 +37,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A branch that takes the main branch in brings its corrections along, and then a run would say again what one
+  # of the main branch says. The branch is compared with the commit where it left the main branch, since the
+  # main branch may have gone on.
+  look:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    outputs:
+      news: ${{ steps.look.outputs.news }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What this branch changed since it left the main branch
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_REF" = refs/heads/main ]; then
+            echo news=all >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .merge_base_commit.sha)
+          git fetch --quiet --depth=1 origin "$base"
+          python3 guizo/tools/run.py corrections-news --asks cargo --base "$base" > "$RUNNER_TEMP/news"
+          cat "$RUNNER_TEMP/news" >> "$GITHUB_OUTPUT"
+
   part:
+    needs: look
+    if: ${{ needs.look.outputs.news != '0' }}
     strategy:
       # A correction that is not shown must not hide what the others did.
       fail-fast: false
@@ -50,6 +80,8 @@ jobs:
           # A correction is taken out with the help of the commit that brought it.
           fetch-depth: 0
           persist-credentials: false
+      - name: Check the registries before compiling
+        run: python3 guizo/tools/run.py registry-check
       - name: Machine
         shell: bash # With pipefail, so that a failure on the left of the pipe is seen.
         run: guizo/ci/machine-facts.sh | tee -a "$GITHUB_STEP_SUMMARY"
@@ -71,4 +103,35 @@ jobs:
         with:
           name: corrections-${{ matrix.part }}
           path: out/
+          retention-days: 90
+
+  summary:
+    needs: part
+    if: ${{ !cancelled() && needs.part.result != 'skipped' }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: corrections-[1-4]
+          path: parts
+      - name: Check all four parts and draft the record
+        shell: bash
+        env:
+          PART_RESULT: ${{ needs.part.result }}
+        run: |
+          if [ "$PART_RESULT" != success ]; then
+            echo "::error::The correction shards did not all succeed ($PART_RESULT)"
+            exit 1
+          fi
+          python3 guizo/tools/run.py corrections-record parts/corrections-{1,2,3,4}/part.json --out corrections-record.json
+          echo 'All four parts succeeded and each Cargo correction appears once.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: corrections-record
+          path: corrections-record.json
+          if-no-files-found: error
           retention-days: 90

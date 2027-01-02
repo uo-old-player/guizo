@@ -1,0 +1,224 @@
+zerocopy 0.8.64, BSD-2-Clause OR Apache-2.0 OR MIT, https://github.com/google/zerocopy
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/byteorder.rs
++++ b/src/byteorder.rs
+@@ -523,12 +523,12 @@
+ [`IntoBytes`]: crate::IntoBytes
+ [`Unaligned`]: crate::Unaligned"),
+             #[derive(Copy, Clone, Eq, PartialEq, Hash)]
+-            #[cfg_attr(any(feature = "derive", test), derive(KnownLayout, Immutable, FromBytes, IntoBytes, Unaligned))]
++            #[cfg_attr(any(), derive(KnownLayout, Immutable, FromBytes, IntoBytes, Unaligned))]
+             #[repr(transparent)]
+             pub struct $name<O>([u8; $bytes], PhantomData<O>);
+         }
+ 
+-        #[cfg(not(any(feature = "derive", test)))]
++        #[cfg(not(any()))]
+         impl_known_layout!(O => $name<O>);
+ 
+         #[allow(unused_unsafe)] // Unused when `feature = "derive"`.
+--- a/src/impls.rs
++++ b/src/impls.rs
+@@ -1292,8 +1292,8 @@
+ //
+ // [1] https://rust-lang.github.io/unsafe-code-guidelines/layout/packed-simd-vectors.html
+ // [2] https://github.com/rust-lang/unsafe-code-guidelines/issues/38
+-#[cfg(feature = "simd")]
+-#[cfg_attr(doc_cfg, doc(cfg(feature = "simd")))]
++#[cfg(any())]
++#[cfg_attr(doc_cfg, doc(cfg(any())))]
+ mod simd {
+     /// Defines a module which implements `TryFromBytes`, `FromZeros`,
+     /// `FromBytes`, and `IntoBytes` for a set of types from a module in
+@@ -2330,7 +2330,7 @@
+         assert_impls!(*const dyn Debug: KnownLayout, Immutable, !TryFromBytes, !FromZeros, !FromBytes, !IntoBytes, !Unaligned);
+         assert_impls!(*mut dyn Debug: KnownLayout, Immutable, !TryFromBytes, !FromZeros, !FromBytes, !IntoBytes, !Unaligned);
+ 
+-        #[cfg(feature = "simd")]
++        #[cfg(any())]
+         {
+             #[allow(unused_macros)]
+             macro_rules! test_simd_arch_mod {
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -327,7 +327,7 @@
+ // This is a hack to allow zerocopy-derive derives to work in this crate. They
+ // assume that zerocopy is linked as an extern crate, so they access items from
+ // it as `zerocopy::Xxx`. This makes that still work.
+-#[cfg(any(feature = "derive", test))]
++#[cfg(any())]
+ extern crate self as zerocopy;
+ 
+ #[cfg(all(test, __ZEROCOPY_INTERNAL_USE_ONLY_NIGHTLY_FEATURES_IN_TESTS))]
+@@ -429,7 +429,7 @@
+     WARNING
+ };
+ 
+-#[cfg(all(any(feature = "derive", test), zerocopy_unstable_linux))]
++#[cfg(all(any(), zerocopy_unstable_linux))]
+ pub use zerocopy_derive::most_traits;
+ /// Implements [`KnownLayout`].
+ ///
+@@ -530,7 +530,7 @@
+ /// ```
+ ///
+ /// [known bug]: https://github.com/rust-lang/rust/issues/45713
+-#[cfg(any(feature = "derive", test))]
++#[cfg(any())]
+ #[cfg_attr(doc_cfg, doc(cfg(feature = "derive")))]
+ pub use zerocopy_derive::KnownLayout;
+ // These exist so that code which was written against the old names will get
+@@ -1310,7 +1310,7 @@
+     pub enum ProjectDerive {}
+ }
+ 
+-#[cfg(any(feature = "derive", test))]
++#[cfg(any())]
+ #[cfg_attr(doc_cfg, doc(cfg(feature = "derive")))]
+ #[doc(hidden)]
+ pub use zerocopy_derive::Project;
+@@ -1601,7 +1601,7 @@
+ /// its fields are `FromZeros`.
+ // FIXME(#146): Document why we don't require an enum to have an explicit `repr`
+ // attribute.
+-#[cfg(any(feature = "derive", test))]
++#[cfg(any())]
+ #[cfg_attr(doc_cfg, doc(cfg(feature = "derive")))]
+ pub use zerocopy_derive::FromZeros;
+ /// Analyzes whether a type is [`Immutable`].
+@@ -1654,7 +1654,7 @@
+ /// implementation details of this derive.
+ ///
+ /// [safety conditions]: trait@Immutable#safety
+-#[cfg(any(feature = "derive", test))]
++#[cfg(any())]
+ #[cfg_attr(doc_cfg, doc(cfg(feature = "derive")))]
+ pub use zerocopy_derive::Immutable;
+ 
+@@ -1849,7 +1849,7 @@
+ /// ```
+ ///
+ /// [safety conditions]: trait@TryFromBytes#safety
+-#[cfg(any(feature = "derive", test))]
++#[cfg(any())]
+ #[cfg_attr(doc_cfg, doc(cfg(feature = "derive")))]
+ pub use zerocopy_derive::TryFromBytes;
+ 
+@@ -4260,7 +4260,7 @@
+ ///
+ /// Whether a struct is soundly `FromBytes` therefore solely depends on whether
+ /// its fields are `FromBytes`.
+-#[cfg(any(feature = "derive", test))]
++#[cfg(any())]
+ #[cfg_attr(doc_cfg, doc(cfg(feature = "derive")))]
+ pub use zerocopy_derive::FromBytes;
+ 
+@@ -5957,7 +5957,7 @@
+ /// implementation details of this derive.
+ ///
+ /// [Rust Reference]: https://doc.rust-lang.org/reference/type-layout.html
+-#[cfg(any(feature = "derive", test))]
++#[cfg(any())]
+ #[cfg_attr(doc_cfg, doc(cfg(feature = "derive")))]
+ pub use zerocopy_derive::IntoBytes;
+ 
+@@ -6592,7 +6592,7 @@
+ ///   - It must be `repr(i8)` or `repr(u8)`.
+ ///
+ /// [safety conditions]: trait@Unaligned#safety
+-#[cfg(any(feature = "derive", test))]
++#[cfg(any())]
+ #[cfg_attr(doc_cfg, doc(cfg(feature = "derive")))]
+ pub use zerocopy_derive::Unaligned;
+ 
+@@ -6705,7 +6705,7 @@
+ /// of [`PartialEq::eq`] emitted by `derive(ByteHash)` converts the entirety of
+ /// `self` and `other` to byte slices and compares those slices for equality.
+ /// This may have performance advantages.
+-#[cfg(any(feature = "derive", test))]
++#[cfg(any())]
+ #[cfg_attr(doc_cfg, doc(cfg(feature = "derive")))]
+ pub use zerocopy_derive::ByteEq;
+ /// Derives an optimized [`Hash`] implementation.
+@@ -6743,7 +6743,7 @@
+ /// [`Hash`]: core::hash::Hash
+ /// [`Hash::hash()`]: core::hash::Hash::hash()
+ /// [`Hash::hash_slice()`]: core::hash::Hash::hash_slice()
+-#[cfg(any(feature = "derive", test))]
++#[cfg(any())]
+ #[cfg_attr(doc_cfg, doc(cfg(feature = "derive")))]
+ pub use zerocopy_derive::ByteHash;
+ /// Implements [`SplitAt`].
+@@ -6760,7 +6760,7 @@
+ /// # */
+ /// }
+ /// ```
+-#[cfg(any(feature = "derive", test))]
++#[cfg(any())]
+ #[cfg_attr(doc_cfg, doc(cfg(feature = "derive")))]
+ pub use zerocopy_derive::SplitAt;
+ 
+--- a/src/macros.rs
++++ b/src/macros.rs
+@@ -1798,7 +1798,7 @@
+ 
+         assert_impls::<x4<()>>();
+ 
+-        #[cfg(feature = "simd")]
++        #[cfg(any())]
+         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+         {
+             #[cfg(target_arch = "x86")]
+--- a/src/util/macros.rs
++++ b/src/util/macros.rs
+@@ -367,7 +367,7 @@
+ ///
+ /// ```rust,ignore
+ /// // Note that these derives are gated by `feature = "derive"`
+-/// #[cfg_attr(any(feature = "derive", test), derive(FromZeros, FromBytes, IntoBytes, Unaligned))]
++/// #[cfg_attr(any(), derive(FromZeros, FromBytes, IntoBytes, Unaligned))]
+ /// #[repr(transparent)]
+ /// struct Wrapper<T>(T);
+ ///
+@@ -412,11 +412,11 @@
+         });
+     };
+     (@impl $impl_block:tt) => {
+-        #[cfg(not(any(feature = "derive", test)))]
++        #[cfg(not(any()))]
+         { $impl_block };
+     };
+     (@verify $trait:ident, $impl_block:tt) => {
+-        #[cfg(any(feature = "derive", test))]
++        #[cfg(any())]
+         {
+             // On some toolchains, `Subtrait` triggers the `dead_code` lint
+             // because it is implemented but never used.
+--- a/src/wrappers.rs
++++ b/src/wrappers.rs
+@@ -113,7 +113,7 @@
+ // [3] https://github.com/google/zerocopy/issues/209
+ #[allow(missing_debug_implementations)]
+ #[derive(Default, Copy)]
+-#[cfg_attr(any(feature = "derive", test), derive(Immutable, FromBytes, IntoBytes, Unaligned))]
++#[cfg_attr(any(), derive(Immutable, FromBytes, IntoBytes, Unaligned))]
+ #[repr(C, packed)]
+ pub struct Unalign<T>(T);
+ 
+@@ -125,13 +125,13 @@
+ // FIXME(https://github.com/rust-lang/rust-clippy/issues/16087): Move these
+ // attributes below the comment once this Clippy bug is fixed.
+ #[cfg_attr(
+-    all(__ZEROCOPY_INTERNAL_USE_ONLY_NIGHTLY_FEATURES_IN_TESTS, any(feature = "derive", test)),
++    all(__ZEROCOPY_INTERNAL_USE_ONLY_NIGHTLY_FEATURES_IN_TESTS, any()),
+     expect(unused_unsafe)
+ )]
+ #[cfg_attr(
+     all(
+         not(__ZEROCOPY_INTERNAL_USE_ONLY_NIGHTLY_FEATURES_IN_TESTS),
+-        any(feature = "derive", test)
++        any()
+     ),
+     allow(unused_unsafe)
+ )]

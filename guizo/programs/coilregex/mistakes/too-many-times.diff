@@ -1,0 +1,14 @@
+A mistake: a part with {2,5} may occur seven times.
+Refused with: has `sequence (copies (meaning known.args.node) known.args.least) (up_to (meaning known.args.node) way.in-Some-most.field-0)`
+
+--- a/src/parse.rt
++++ b/src/parse.rt
+@@ -195,7 +195,7 @@
+     }
+     let first = node.copies(least);
+     let second = match most {
+-        Some(most) => node.up_to(most - least),
++        Some(most) => node.up_to(most),
+         None => Node::either(Node::repeat(node), Node::Empty),
+     };
+     Some(Node::sequence(first, second))

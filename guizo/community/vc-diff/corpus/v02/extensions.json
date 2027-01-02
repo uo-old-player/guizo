@@ -1,0 +1,362 @@
+[
+  {
+    "id": "xdelta3_extensions",
+    "description": "Pinned xdelta3 -e -S none -s old new delta. Insert three binary bytes.",
+    "source_b64": "MDEyMzQ1Njc4OWFiY2RlZgABAgMEBQYHCAkKCwwNDg8=",
+    "patch_b64": "1sPEAAQJbmV3Ly9vbGQvBSAAESMAAwMCiL0F+iEA/iAEIAAQ",
+    "expected": {
+      "ok": "MDEyMzQ1Njc4OWFiY2RlZiEA/gABAgMEBQYHCAkKCwwNDg8="
+    },
+    "open_vcdiff": {
+      "reject": "Source segment length (110) is larger than dictionary (32)"
+    }
+  },
+  {
+    "id": "xdelta3_bad_checksum",
+    "description": "Flip one bit of the checksum in xdelta3_extensions.",
+    "source_b64": "MDEyMzQ1Njc4OWFiY2RlZgABAgMEBQYHCAkKCwwNDg8=",
+    "patch_b64": "1sPEAAQJbmV3Ly9vbGQvBSAAESMAAwMCib0F+iEA/iAEIAAQ",
+    "expected": {
+      "err": "ChecksumMismatch"
+    },
+    "xdelta3": {
+      "reject": "target window checksum mismatch"
+    },
+    "open_vcdiff": {
+      "reject": "Source segment length (110) is larger than dictionary (32)"
+    }
+  },
+  {
+    "id": "xdelta3_bad_literal",
+    "description": "Flip one bit of the literal in xdelta3_extensions.",
+    "source_b64": "MDEyMzQ1Njc4OWFiY2RlZgABAgMEBQYHCAkKCwwNDg8=",
+    "patch_b64": "1sPEAAQJbmV3Ly9vbGQvBSAAESMAAwMCiL0F+iAA/iAEIAAQ",
+    "expected": {
+      "err": "ChecksumMismatch"
+    },
+    "xdelta3": {
+      "reject": "target window checksum mismatch"
+    },
+    "open_vcdiff": {
+      "reject": "Source segment length (110) is larger than dictionary (32)"
+    }
+  },
+  {
+    "id": "app_binary",
+    "description": "Skip three opaque bytes including NUL and 0xff.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAQDWAD/AAoEAAQBAGFiY2QF",
+    "expected": {
+      "ok": "YWJjZA=="
+    },
+    "open_vcdiff": {
+      "reject": "Win_Indicator must not have both VCD_SOURCE and VCD_TARGET set"
+    }
+  },
+  {
+    "id": "app_short_length",
+    "description": "The application length varint never terminates.",
+    "source_b64": "",
+    "patch_b64": "1sPEAASA",
+    "expected": {
+      "err": "TruncatedVarint"
+    },
+    "xdelta3": {
+      "reject": "nothing to output:"
+    },
+    "open_vcdiff": {
+      "reject": "FinishDecoding() called before parsing entire delta file window"
+    }
+  },
+  {
+    "id": "app_short_data",
+    "description": "The header promises two bytes but only one remains.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAQCYQ==",
+    "expected": {
+      "err": "Truncated"
+    },
+    "xdelta3": {
+      "reject": "nothing to output:"
+    },
+    "open_vcdiff": {
+      "reject": "Source segment length (97) is larger than target file (0)"
+    }
+  },
+  {
+    "id": "app_no_windows",
+    "description": "The application header consumes the rest of the patch.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAQBYQ==",
+    "expected": {
+      "err": "InvalidWindowBounds"
+    },
+    "xdelta3": {
+      "reject": "nothing to output:"
+    },
+    "open_vcdiff": {
+      "reject": "Source segment length (97) is larger than dictionary (0)"
+    }
+  },
+  {
+    "id": "app_unsupported",
+    "description": "Reject a reserved header flag before reading the application length.",
+    "source_b64": "",
+    "patch_b64": "1sPEAIQ=",
+    "expected": {
+      "err": "UnsupportedFeature"
+    },
+    "xdelta3": {
+      "reject": "unrecognized header indicator bits set: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "ok": ""
+    }
+  },
+  {
+    "id": "checked_empty",
+    "description": "The checksum of an empty target is one.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAECQAAAAAAAAAAAQ==",
+    "expected": {
+      "ok": ""
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_mixed",
+    "description": "Start and end with checked windows around an unchecked window.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAEDAIAAgEAAQEBAAD/AwAKBAAEAQBhYmNkBQQJAAAAAAAAAAABBAwCAAIBAAEBAQAA/wM=",
+    "expected": {
+      "ok": "AP9hYmNkAP8="
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_prior_target",
+    "description": "Use the prior target as a four-byte dictionary and verify only the new window.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACgQABAEAYWJjZAUGBAALBAAAAQED2AGLFAA=",
+    "expected": {
+      "ok": "YWJjZGFiY2Q="
+    },
+    "xdelta3": {
+      "reject": "VCD_TARGET not implemented: XD3_UNIMPLEMENTED"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_overlap",
+    "description": "Expand a three-byte binary period using overlapping COPY.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAEEAwAAwMBE9YDDWEAYgQTCQA=",
+    "expected": {
+      "ok": "YQBiYQBiYQBiYQBi"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_late_empty_bad",
+    "description": "Zero is a checksum value, not a missing checksum. The first window succeeded.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACgQABAEAYWJjZAUECQAAAAAAAAAAAA==",
+    "expected": {
+      "err": "ChecksumMismatch"
+    },
+    "xdelta3": {
+      "reject": "target window checksum mismatch"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_late_bad",
+    "description": "A bad second window follows a valid one.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAACgQABAEAYWJjZAUEDAIAAgEAAQEBAAH/Aw==",
+    "expected": {
+      "err": "ChecksumMismatch"
+    },
+    "xdelta3": {
+      "reject": "target window checksum mismatch"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_before_flags",
+    "description": "The first checksum fails before the next unsupported window flag.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAEDAIAAgEAAQEBAAH/A/8=",
+    "expected": {
+      "err": "ChecksumMismatch"
+    },
+    "xdelta3": {
+      "reject": "target window checksum mismatch"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_before_layout",
+    "description": "Reject the first checksum before parsing a truncated later window.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAEDAIAAgEAAQEBAAH/AwCA",
+    "expected": {
+      "err": "ChecksumMismatch"
+    },
+    "xdelta3": {
+      "reject": "target window checksum mismatch"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_instruction_first",
+    "description": "COPY from an empty target fails before checksum verification.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAECwQAAAEBA9gBixQA",
+    "expected": {
+      "err": "InvalidAddress"
+    },
+    "xdelta3": {
+      "reject": "address too large: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_size_first",
+    "description": "The ADD produces fewer than the declared two bytes. Its checksum is also wrong.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAECwIAAQEAASgAxWEC",
+    "expected": {
+      "err": "SizeMismatch"
+    },
+    "xdelta3": {
+      "reject": "wrong window length: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_unused_first",
+    "description": "Unused data takes precedence over an incorrect checksum.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAEDAEAAgEAAGMAY2F6Ag==",
+    "expected": {
+      "err": "InvalidWindowBounds"
+    },
+    "xdelta3": {
+      "reject": "extra data section: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_short_body",
+    "description": "The declared delta extends past end of file.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAECQAAAAAAAAAA",
+    "expected": {
+      "err": "Truncated"
+    },
+    "xdelta3": {
+      "reject": "nothing to output:"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_short_partition",
+    "description": "Only three checksum bytes fit in this complete delta. The next window cannot supply a fourth.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAECAAAAAAAAAAAAAoEAAQBAGFiY2QF",
+    "expected": {
+      "err": "InvalidWindowBounds"
+    },
+    "xdelta3": {
+      "reject": "incorrect encoding length"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_bad_lengths",
+    "description": "The checked data length is one byte too long for the declared delta.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAEDAIAAwEAAQEBAAD/Aw==",
+    "expected": {
+      "err": "InvalidWindowBounds"
+    },
+    "xdelta3": {
+      "reject": "incorrect encoding length"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_short_integer",
+    "description": "Address length cannot consume a byte of the next window.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAEBQAAAACAAAoEAAQBAGFiY2QF",
+    "expected": {
+      "err": "TruncatedVarint"
+    },
+    "xdelta3": {
+      "reject": "incorrect encoding length"
+    },
+    "open_vcdiff": {
+      "reject": "The length of the delta encoding does not match"
+    }
+  },
+  {
+    "id": "checked_conflict",
+    "description": "Both source flags are set with the checksum flag.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAHBAAJAAAAAAAAAAAB",
+    "expected": {
+      "err": "InvalidWindowBounds"
+    },
+    "xdelta3": {
+      "reject": "unrecognized delta indicator bits set: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "Win_Indicator must not have both VCD_SOURCE and VCD_TARGET set"
+    }
+  },
+  {
+    "id": "checked_unsupported",
+    "description": "A reserved flag takes precedence over conflicting source flags.",
+    "source_b64": "",
+    "patch_b64": "1sPEAAAP",
+    "expected": {
+      "err": "UnsupportedFeature"
+    },
+    "xdelta3": {
+      "reject": "unrecognized window indicator bits set: XD3_INVALID_INPUT"
+    },
+    "open_vcdiff": {
+      "reject": "Win_Indicator must not have both VCD_SOURCE and VCD_TARGET set"
+    }
+  }
+]

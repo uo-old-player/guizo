@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/compress/src/inflate.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
 // Modified by the Guizo project: this note was added, and nothing else changed.
 
 //! The DEFLATE decoder (RFC 1951): stored, fixed and dynamic blocks, read
@@ -235,6 +235,12 @@ pub(crate) struct Inflater {
     last: bool,
     lit: Huffman,
     dist: Huffman,
+    /// Whether `lit` and `dist` are the fixed codes, which stay from one
+    /// block to the next.
+    fixed: bool,
+    /// How often the fixed codes were made.
+    #[cfg(test)]
+    pub(crate) made_fixed: usize,
     /// The code length code of a dynamic block, while its lengths are read.
     lencode: Huffman,
     nlen: usize,
@@ -263,6 +269,9 @@ impl Inflater {
             last: false,
             lit: NO_CODES,
             dist: NO_CODES,
+            fixed: false,
+            #[cfg(test)]
+            made_fixed: 0,
             lencode: NO_CODES,
             nlen: 0,
             ndist: 0,
@@ -340,9 +349,16 @@ impl Inflater {
                             State::StoredHead { have: 0, head: [0; 4] }
                         }
                         1 => {
-                            let (lit, dist) = fixed();
-                            self.lit = lit;
-                            self.dist = dist;
+                            if !self.fixed {
+                                let (lit, dist) = fixed();
+                                self.lit = lit;
+                                self.dist = dist;
+                                self.fixed = true;
+                                #[cfg(test)]
+                                {
+                                    self.made_fixed += 1;
+                                }
+                            }
                             State::Symbol
                         }
                         2 => State::Counts,
@@ -438,6 +454,7 @@ impl Inflater {
                         if self.lengths[256] == 0 {
                             return Err(Error::Invalid);
                         }
+                        self.fixed = false;
                         self.lit = Huffman::new(&self.lengths[..self.nlen])?;
                         self.dist = Huffman::new(&self.lengths[self.nlen..self.nlen + self.ndist])?;
                         self.state = State::Symbol;

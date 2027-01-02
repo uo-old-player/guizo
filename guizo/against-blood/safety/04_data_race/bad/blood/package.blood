@@ -1,0 +1,4 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+Package { name: "app", version: "0.1.0", entry: "app.main" }

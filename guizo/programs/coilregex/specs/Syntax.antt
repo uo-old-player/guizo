@@ -2,13 +2,13 @@
 --
 -- From iluebbe/coilregex, coilregex/specs/Syntax.antt, commit
 -- 5699f986b129d503f6bdb610dc2fe2850ac99053, under Apache-2.0.
--- Modified by the Guizo project: this note was added, and nothing else changed.
+-- Modified by the Guizo project: counts were added, and a pattern may begin with ^ and end with $.
 
 -- How a pattern is written, and which expression it stands for. Bytes are numbers here, as in ASCII.
 
-from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.coilregex.specs.Meaning use
-    Expression, Matches, Range, Set, either, empty, one, repeat, sequence
+    Expression, Matches, Pattern, Range, Set, either, empty, one, repeat, sequence
 from native.Bool use eqb, ltb
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -141,6 +141,66 @@ pub data IsSet : (text : List ℕ) → Set → Type 0 where
       → set ≡ record { ranges = it ∷ ranges; is_negated = true }
       → IsSet text set
 
+-- ---- Counts
+
+abbrev pub is_digit : ℕ → Bool
+is_digit c = ltb 47 c && ltb c 58
+
+abbrev pub are_digits : List ℕ → Bool
+are_digits [] = true
+are_digits (digit ∷ digits) = is_digit digit && are_digits digits
+
+-- The decimal number that begins with `before` and goes on with these digits.
+abbrev pub value : (before : ℕ) (digits : List ℕ) → ℕ
+value before [] = before
+value before (digit ∷ digits) = value (before * 10 + (digit - 48)) digits
+
+-- At least one digit, and no more than 1000.
+abbrev pub IsNumber : (text : List ℕ) → ℕ → Type 0
+IsNumber text number =
+    ¬ (text ≡ []) × (are_digits text ≡ true) × (value 0 text ≡ number) × (number ≤ 1000)
+
+-- What stands between braces, and how often that lets a part occur.
+pub data IsRange : (text : List ℕ) (least : ℕ) (most : Option ℕ) → Type 0 where
+  exactly : {text : List ℕ} {least : ℕ} {most : Option ℕ}
+      → IsNumber text least
+      → most ≡ some least
+      → IsRange text least most
+  at_least : {text : List ℕ} {least : ℕ} {most : Option ℕ} (a : List ℕ)
+      → text ≡ a ++ [ 44 ]
+      → IsNumber a least
+      → most ≡ none
+      → IsRange text least most
+  between : {text : List ℕ} {least : ℕ} {most : Option ℕ} (a b : List ℕ) (last : ℕ)
+      → text ≡ a ++ (44 ∷ b)
+      → IsNumber a least
+      → IsNumber b last
+      → least ≤ last
+      → most ≡ some last
+      → IsRange text least most
+
+-- The part so many times, one after the other.
+abbrev pub copies : (part : Expression) (count : ℕ) → Expression
+copies part zero = empty
+copies part (suc count) = sequence part (copies part count)
+
+-- The part no more than so many times.
+abbrev pub up_to : (part : Expression) (count : ℕ) → Expression
+up_to part zero = empty
+up_to part (suc count) = either (sequence part (up_to part count)) empty
+
+abbrev pub times : (part : Expression) (least : ℕ) (most : Option ℕ) → Expression
+times part least none = sequence (copies part least) (either (repeat part) empty)
+times part least (some most) = sequence (copies part least) (up_to part (most - least))
+
+-- How many sets of bytes there are in an expression.
+abbrev pub sets : Expression → ℕ
+sets empty = 0
+sets (one _) = 1
+sets (sequence first second) = sets first + sets second
+sets (either first second) = sets first + sets second
+sets (repeat part) = sets part
+
 -- ---- Expressions, with no more than `depth` groups within each other
 
 mutual
@@ -156,7 +216,7 @@ mutual
         → IsChoice inner inside it
         → IsAtom depth text it
 
-  -- With a star, a plus or a question mark, or none of them.
+  -- With a star, a plus, a question mark or a count, or none of them.
   pub data IsPiece : (depth : ℕ) (text : List ℕ) → Expression → Type 0 where
     once :
         {depth : ℕ} {text : List ℕ} {it : Expression} → IsAtom depth text it → IsPiece depth text it
@@ -174,6 +234,16 @@ mutual
         → text ≡ atom ++ [ 63 ]
         → IsAtom depth atom part
         → it ≡ either part empty
+        → IsPiece depth text it
+    -- Written out, it has no more than 1000 sets, so that counts within counts stay small.
+    counted :
+        {depth : ℕ} {text : List ℕ} {it : Expression} (atom range : List ℕ) (part : Expression)
+        (least : ℕ) (most : Option ℕ)
+        → text ≡ atom ++ (123 ∷ (range ++ [ 125 ]))
+        → IsAtom depth atom part
+        → IsRange range least most
+        → it ≡ times part least most
+        → sets it ≤ 1000
         → IsPiece depth text it
 
   -- Pieces one after the other.
@@ -201,14 +271,33 @@ mutual
         → IsChoice depth b others
         → IsChoice depth text it
 
--- A whole pattern.
-abbrev pub IsPattern : (text : List ℕ) → Expression → Type 0
-IsPattern text it = IsChoice 100 text it
+-- ---- A whole pattern
 
--- What is made from a pattern stands for the same texts as the pattern's expression. Without one, the text isn't a
--- pattern.
-abbrev pub Takes : (pattern : List ℕ) → Option Expression → Type 0
-Takes pattern none = (it : Expression) → IsPattern pattern it → ⊥
+abbrev pub opening : (at_start : Bool) → List ℕ
+opening true = [ 94 ]
+opening false = []
+
+abbrev pub ending : (at_end : Bool) → List ℕ
+ending true = [ 36 ]
+ending false = []
+
+-- With ^ or $ it has no bar outside of a group: to others, `^a|b` is `(^a)|b`, and that is not taken here.
+pub data IsPattern : (text : List ℕ) → Pattern → Type 0 where
+  anywhere : {text : List ℕ} {pattern : Pattern}
+      → pattern.at_start ≡ false
+      → pattern.at_end ≡ false
+      → IsChoice 100 text pattern.it
+      → IsPattern text pattern
+  placed : {text : List ℕ} {pattern : Pattern} (body : List ℕ)
+      → text ≡ opening pattern.at_start ++ (body ++ ending pattern.at_end)
+      → IsSequence 100 body pattern.it
+      → IsPattern text pattern
+
+-- What is made from a pattern stands for the same texts as the pattern's expression, and has to be in the same place.
+-- Without one, the text isn't a pattern.
+abbrev pub Takes : (pattern : List ℕ) → Option Pattern → Type 0
+Takes pattern none = (it : Pattern) → IsPattern pattern it → ⊥
 Takes pattern (some made) =
-    (it : Expression) × IsPattern pattern it
-    × ((text : List ℕ) → Matches made text ↔ Matches it text)
+    (it : Expression)
+    × IsPattern pattern (record { it = it; at_start = made.at_start; at_end = made.at_end })
+    × ((text : List ℕ) → Matches made.it text ↔ Matches it text)

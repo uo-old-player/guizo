@@ -1,0 +1,41 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Adapted from Rattle third_party/adler2/checksum/proofs/Invariants.antt for the local checksum contract.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.fast.crate.given {𝓁} use batched-given, block32-given, rows-given
+from Rattle.fast.crate.proofs.Sums use Totals, sums
+from Rattle.fast.specs use byte, first, second
+from Prim.Native.Nat use ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub rows : rows-given
+rows = record {
+  loop-i = λ now.
+      (now.i ≤ now.width)
+      × (now.all ≤ 8 * 255 * now.i)
+      × (now.above ≤ 28 * 255 * now.i)
+      × (now.left ≤ 8 * 255 * 512 * now.i)
+      × Totals (byte now.bytes.now) now.width now.i now.all now.above now.left;
+  loop-i-measure = λ now. now.width - now.i;
+}
+
+abbrev pub block32 : block32-given
+block32 = record {
+  loop-i = λ now.
+      (now.i ≤ now.count)
+      × (now.a ≤ 255 * now.i)
+      × (now.b ≤ 255 * 4096 * now.i)
+      × (now.a ≡ first (byte now.bytes.now) now.i)
+      × (now.b ≡ second (byte now.bytes.now) now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub batched : (g : _) → batched-given g
+batched _ = record {
+  loop-rest = λ now.
+      (now.a < 65521) × (now.b < 65521) × (sums now.a now.b now.rest.now ≡ sums 1 0 now.bytes.now);
+  loop-rest-measure = λ now. length now.rest;
+}

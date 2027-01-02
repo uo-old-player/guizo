@@ -1,0 +1,152 @@
+//! A direct interpreter for the 0.2 profile. Only this reference decoder uses vectors.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod code;
+mod instructions;
+pub mod reader;
+
+use instructions::execute;
+use reader::{byte, number, piece};
+ghost { use Rattle.format.specs.Window as twin };
+ghost { use Rattle.format.specs.Reader as reading };
+ghost { from native.List use get_or };
+
+#[derive(Clone, Copy)]
+pub enum DecodeError {
+    InvalidMagic,
+    UnsupportedVersion,
+    UnsupportedFeature,
+    Truncated,
+    TruncatedVarint,
+    IntegerOverflow,
+    InvalidWindowBounds,
+    InvalidAddress,
+    CrossSegmentCopy,
+    OutputTooSmall,
+    SizeMismatch,
+    ChecksumMismatch,
+}
+
+pub fn header(patch: &[u8]) -> Result<&[u8], DecodeError>
+    ensures exact { (elim result [ Ok s ↦ Ok s.now | Err e ↦ Err e ]) ≡ twin.header patch.now }
+    ensures rest { elim result [ Ok bytes ↦ (get_or patch.now 4 0 ≡ 0 → bytes.now ≡ drop 5 patch.now) × (0 < length bytes.now) | Err _ ↦ ⊤ ] }
+{
+    if patch.len() < 5 {
+        return Err(DecodeError::Truncated);
+    }
+    if patch[0] != 214 || patch[1] != 195 || patch[2] != 196 {
+        return Err(DecodeError::InvalidMagic);
+    }
+    if patch[3] != 0 {
+        return Err(DecodeError::UnsupportedVersion);
+    }
+    let mut rest = &patch[5..];
+    if patch[4] == 4 {
+        let n = number(&mut rest)?;
+        let _ = piece(&mut rest, n)?;
+    } else if patch[4] != 0 {
+        return Err(DecodeError::UnsupportedFeature);
+    }
+    if rest.len() == 0 {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    Ok(rest)
+}
+
+// Only completed windows are visible through VCD_TARGET.
+pub fn segment<'a>(
+    source: &'a [u8],
+    prior: &'a [u8],
+    patch: &mut &[u8],
+) -> Result<(&'a [u8], bool), DecodeError>
+    ensures exact { (elim result [ Ok s ↦ Ok ((s.0.now, s.1), patch.new.now) | Err e ↦ Err e ]) ≡ twin.segment source.now prior.now patch.old.now }
+    ensures step { elim result [ Ok _ ↦ length patch.new.now < length patch.old.now | Err _ ↦ ⊤ ] }
+{
+    let indicator = byte(patch)?;
+    if indicator > 7 {
+        return Err(DecodeError::UnsupportedFeature);
+    }
+    let checked = indicator > 3;
+    let flag = if checked { indicator - 4 } else { indicator };
+    if flag == 3 {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    if flag == 0 {
+        return Ok((&[], checked));
+    }
+    let len = number(patch)?;
+    let start = number(patch)?;
+    let bytes = if flag == 1 { source } else { prior };
+    if start + len > bytes.len() {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    Ok((bytes.split_at(start).1.split_at(len).0, checked))
+}
+
+/// Decode the four network-order checksum bytes at the start of a checked payload.
+pub fn checksum_word(payload: &[u8]) -> u32
+    requires { 4 ≤ length payload.now }
+    ensures { result ≡ twin.word payload.now }
+{
+    payload[0] as u32 * 16777216 + payload[1] as u32 * 65536
+        + payload[2] as u32 * 256 + payload[3] as u32
+}
+
+fn window(source: &[u8], prior: &[u8], patch: &mut &[u8], limit: Option<usize>) -> Result<Vec<u8>, DecodeError>
+    ensures exact { reading.leaving result patch.new.now ≡ twin.window limit source.now prior.now patch.old.now }
+    ensures step { elim result [ Ok _ ↦ length patch.new.now < length patch.old.now | Err _ ↦ ⊤ ] }
+{
+    let (dictionary, checked) = segment(source, prior, patch)?;
+    let len = number(patch)?;
+    let mut delta = piece(patch, len)?;
+    let target = number(&mut delta)?;
+    if byte(&mut delta)? != 0 {
+        return Err(DecodeError::UnsupportedFeature);
+    }
+    let data_len = number(&mut delta)?;
+    let inst_len = number(&mut delta)?;
+    let addr_len = number(&mut delta)?;
+    let extra = if checked { 4 } else { 0 };
+    if extra + data_len + inst_len + addr_len != delta.len() {
+        return Err(DecodeError::InvalidWindowBounds);
+    }
+    if let Some(cap) = limit {
+        if prior.len() > cap || target > cap - prior.len() {
+            return Err(DecodeError::OutputTooSmall);
+        }
+    }
+    let (data, rest) = delta.split_at(extra).1.split_at(data_len);
+    let (instructions, addresses) = rest.split_at(inst_len);
+    let win = execute(dictionary, target, data, instructions, addresses)?;
+    if checked && checksum::adler32(&win) != checksum_word(delta) {
+        return Err(DecodeError::ChecksumMismatch);
+    }
+    Ok(win)
+}
+
+/// Check a caller's output limit at the start of each well-framed window.
+pub fn decode_with_limit(source: &[u8], patch: &[u8], limit: Option<usize>) -> Result<Vec<u8>, DecodeError>
+    ensures exact { result ≡ twin.decode_with source.now patch.now limit }
+{
+    let mut rest = header(patch)?;
+    let mut out = Vec::new();
+    let mut left = rest.len();
+    while left > 0 {
+        if rest.len() == 0 {
+            break;
+        }
+        left -= 1;
+        let bytes = window(source, &out, &mut rest, limit)?;
+        out.extend_from_slice(&bytes);
+    }
+    Ok(out)
+}
+
+/// Reconstruct each target window using only the given source and earlier output.
+pub fn decode(source: &[u8], patch: &[u8]) -> Result<Vec<u8>, DecodeError>
+    ensures exact { result ≡ twin.decode source.now patch.now }
+{
+    decode_with_limit(source, patch, None)
+}

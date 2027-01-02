@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Modified by the Guizo project: correction 42 of guizo/registry/corrections.toml.
+// Modified by the Open Rattle contributors, 2026.
 
 //! The emitter: from the dumped definition table to antt modules.
 
@@ -2876,7 +2877,7 @@ fn alpha_normal(line: &str) -> String {
 /// The file that holds the hand-written override of the declaration `local`: `<local>.antt`, with
 /// each character Windows refuses in a file name (`< > : " \\ | ? *`) and `%` itself written as
 /// `%` and two hex digits, so that `pushout_iso*` lives in `pushout_iso%2A.antt` and the tree can
-/// be checked out on Windows. [`override_local`] reads the name back.
+/// be checked out on Windows (#33). [`override_local`] reads the name back.
 pub fn override_file(local: &str) -> String {
     let mut out = String::with_capacity(local.len() + 5);
     for c in local.chars() {

@@ -1,0 +1,10 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "rattle/compiler/traits/src/probing.rt",
+  "rattle/compiler/typeck/tests/cases/accepted.rt",
+]
+kind = "modified"
+reason = "A method call passes over a trait with an argument, such as `With<T>` or `PartialOrd<T>`, when each impl that could give it has a bound of its own that can't hold for the receiver. The unknown argument only left the solver stuck, so the call took the trait's method for `&T` and then failed."

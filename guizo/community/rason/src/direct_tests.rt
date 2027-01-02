@@ -1,0 +1,406 @@
+use crate::{Error, MAX_DEPTH};
+use crate::direct::{Decode, Fields, Input, Text, from_slice};
+
+#[derive(Drop)]
+struct Row<'a> {
+    name: Text<'a>,
+    values: Vec<Option<i64>>,
+}
+
+#[derive(Drop)]
+struct Columns<'a> {
+    name: Option<Text<'a>>,
+    values: Option<Vec<Option<i64>>>,
+}
+
+impl<'a> Fields<'a> for Columns<'a> {
+    fn field(&mut self, key: &str, input: Input<'_, 'a>) -> Result<(), Error> {
+        if key == "name" { self.name = Some(input.read()?); }
+        else if key == "values" { self.values = Some(input.read()?); }
+        else { input.skip()?; }
+        Ok(())
+    }
+}
+
+impl<'a> Decode<'a> for Row<'a> {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        let mut fields = Columns { name: None, values: None };
+        input.object(&mut fields)?;
+        Ok(Row {
+            name: fields.name.ok_or(Error::MissingField("name"))?,
+            values: fields.values.ok_or(Error::MissingField("values"))?,
+        })
+    }
+}
+
+#[test]
+fn direct_schema_reads_borrowed_and_escaped_fields() {
+    let data = br#"[{"values":[null,-9223372036854775808],"extra":[{},true],"name":"abc"},
+        {"name":"old","na\u006de":"\uD83D\uDE80","values":[]}]"#;
+    let rows = from_slice::<Vec<Row>>(data).unwrap();
+    assert!(rows.len() == 2);
+    let a = rows.first().unwrap();
+    let b = rows.last().unwrap();
+    assert!(matches!(&a.name, Text::Borrowed(_)));
+    assert!(a.name.as_str() == "abc");
+    assert!(a.values == vec![None, Some(i64::MIN)]);
+    assert!(matches!(&b.name, Text::Decoded(_)));
+    assert!(b.name.as_str() == "🚀");
+    assert!(crate::typed::to_string(&b.name).unwrap().as_str() == r#""🚀""#);
+    assert!(b.values.is_empty());
+    assert!(matches!(from_slice::<Row>(b"{}"), Err(Error::MissingField(_))));
+}
+
+#[test]
+fn direct_schema_rejects_bad_delimiters_and_bad_skipped_data() {
+    for data in [r#"{"name":"a","values":[],}"#, r#"{"name":"a","values":[0,]}"#,
+                 r#"{"name":"a","values":[]} []"#, r#"{"name":"a","values":true}"#,
+                 r#"{"name":"a","values":[],"x":[1,]}"#, r#"{"name":"a","values":[],"x":"\uD800"}"#,
+                 r#"{"name":"a","values":[],"x":01}"#, r#"{"name":"a" "values":[]}"#] {
+        assert!(from_slice::<Row>(data.as_bytes()).is_err());
+    }
+    let mut nested = String::from("false");
+    for _ in 0..(MAX_DEPTH - 1) { nested = format!("[{}]", nested); }
+    let valid = format!(r#"{{"name":"","values":[],"x":{}}}"#, nested);
+    assert!(from_slice::<Row>(valid.as_bytes()).is_ok());
+    let invalid = format!(r#"{{"name":"","values":[],"x":[{}]}}"#, nested);
+    assert!(matches!(from_slice::<Row>(invalid.as_bytes()), Err(Error::DepthLimit)));
+}
+
+#[test]
+fn skipped_numeric_runs_stop_at_the_owning_array() {
+    let data = br#"{"x":[-0,1E400,2.30,"a",[4,5],6,7],"name":"kept","values":[8,null]}"#;
+    let row = from_slice::<Row>(data).unwrap();
+    assert!(row.name.as_str() == "kept");
+    assert!(row.values == vec![Some(8), None]);
+
+    // A skipped scalar cannot consume a second value across an object comma.
+    for bad in [r#"{"x":1,2,"name":"a","values":[]}"#,
+                r#"{"x":[0,1,2,],"name":"a","values":[]}"#,
+                r#"{"x":[0,1,2e-],"name":"a","values":[]}"#,
+                r#"{"x":[0,1,2 true],"name":"a","values":[]}"#] {
+        let Err(Error::Syntax(expected)) = crate::from_slice(bad.as_bytes()) else { panic!(); };
+        let Err(Error::Syntax(got)) = from_slice::<Row>(bad.as_bytes()) else { panic!(); };
+        assert!(got == expected);
+    }
+}
+
+#[test]
+fn direct_scalar_ranges_and_document_boundaries() {
+    assert!(from_slice::<u64>(b"18446744073709551615").unwrap() == u64::MAX);
+    assert!(from_slice::<u64>(b"18446744073709551616").is_err());
+    assert!(from_slice::<i32>(b"-2147483649").is_err());
+    assert!(from_slice::<Vec<u8>>(b"[0,255]").unwrap() == vec![0, 255]);
+    assert!(from_slice::<Vec<u8>>(b"[256]").is_err());
+    assert!(from_slice::<String>(br#""\u4e2d""#).unwrap().as_str() == "中");
+    assert!(from_slice::<String>(b"\"\xff\"").is_err());
+    assert!(from_slice::<bool>(b" true\t").unwrap());
+    for data in ["", "00", "0.0", "1e0", "-1", "1 2", "+1", "null"] {
+        assert!(from_slice::<u32>(data.as_bytes()).is_err());
+    }
+}
+
+// A schema bug must not turn a missing value into valid JSON.
+#[derive(Drop)]
+struct Incomplete;
+
+impl<'a> Fields<'a> for Incomplete {
+    fn field(&mut self, _key: &str, _input: Input<'_, 'a>) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+impl<'a> Decode<'a> for Incomplete {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        let mut fields = Incomplete;
+        input.object(&mut fields)?;
+        Ok(fields)
+    }
+}
+
+#[test]
+fn direct_requires_a_consumed_field() {
+    assert!(from_slice::<Incomplete>(br#"{"x":}"#).is_err());
+    assert!(from_slice::<Incomplete>(br#"{"x":1}"#).is_err());
+}
+
+#[test]
+fn direct_key_reuse_checks_boundaries_and_decoded_names() {
+    let data = br#"[{"name":"a","values":[]},
+                    {"namex":0,"values":[2],"name":"b"},
+                    {"values":[],"name":"c"},
+                    {"\u006eame":"d","values":[]},
+                    {"name":"e","values":[],"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"name":"f"}]"#;
+    let rows = from_slice::<Vec<Row>>(data).unwrap();
+    let mut names = String::new();
+    for row in rows { names.push_str(row.name.as_str()); }
+    assert!(names.as_str() == "abcdf");
+    for bad in [r#"[{"name":"a","values":[]},{"namex":"b","values":[]}]"#,
+                r#"[{"name":"a","values":[]},{"name":}]"#,
+                r#"[{"name":"a","values":[]},{"name"#] {
+        assert!(from_slice::<Vec<Row>>(bad.as_bytes()).is_err());
+    }
+}
+
+#[test]
+fn direct_u64_spelling_limits_and_delimiters() {
+    for bad in ["", "00", "01", "-0", "-1", "+1", "0.0", "1e0", "10E-1", "1e+",
+                "0 0", "18446744073709551616", "9999999999999999999999999999"] {
+        assert!(from_slice::<u64>(bad.as_bytes()).is_err());
+        let array = format!("[{} ,0]", bad);
+        assert!(from_slice::<Vec<u64>>(array.as_bytes()).is_err());
+    }
+    let xs = from_slice::<Vec<u64>>(b" [0, 1, 18446744073709551615, 17] ").unwrap();
+    assert!(xs == vec![0, 1, u64::MAX, 17]);
+    for value in [0u64, 9, 10, 99, 100, 4294967296, 9007199254740993, u64::MAX - 1, u64::MAX] {
+        let text = value.to_string();
+        assert!(from_slice::<u64>(text.as_bytes()).unwrap() == value);
+    }
+}
+
+#[derive(Drop)]
+struct Flatten<'a> {
+    words: Vec<Text<'a>>,
+}
+
+impl<'a> crate::direct::Elements<'a> for Flatten<'a> {
+    fn element(&mut self, input: Input<'_, 'a>) -> Result<(), Error> {
+        input.array(&mut self.words)
+    }
+}
+
+impl<'a> Decode<'a> for Flatten<'a> {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        let mut out = Flatten { words: Vec::new() };
+        input.array(&mut out)?;
+        Ok(out)
+    }
+}
+
+#[test]
+fn array_visitors_append_borrowed_and_decoded_text_across_rows() {
+    let data = br#"[ [], ["a", "b"], [ ], ["\u96ea"] ]"#;
+    let out = from_slice::<Flatten>(data).unwrap();
+    assert!(out.words.len() == 3);
+    assert!(matches!(&out.words[0], Text::Borrowed("a")));
+    assert!(out.words[1].as_str() == "b");
+    assert!(matches!(&out.words[2], Text::Decoded(_)));
+    assert!(out.words[2].as_str() == "雪");
+    for bad in [r#"[["a"],]"#, r#"[["a",]]"#, "[[] []]", "[[true]]", "[null]", "[] []"] {
+        assert!(from_slice::<Flatten>(bad.as_bytes()).is_err());
+    }
+}
+
+#[derive(Drop)]
+struct SkipRest {
+    first: Option<u64>,
+}
+
+impl<'a> crate::direct::Elements<'a> for SkipRest {
+    fn element(&mut self, input: Input<'_, 'a>) -> Result<(), Error> {
+        if self.first.is_none() {
+            self.first = Some(input.read()?);
+        } else {
+            input.skip()?;
+        }
+        Ok(())
+    }
+}
+
+impl<'a> Decode<'a> for SkipRest {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        let mut out = SkipRest { first: None };
+        input.array(&mut out)?;
+        Ok(out)
+    }
+}
+
+#[test]
+fn skipped_elements_count_toward_depth_and_must_be_valid() {
+    assert!(from_slice::<SkipRest>(b"[]").unwrap().first.is_none());
+    let text = br#"[7, null, {"a":[1e400,2]}, "text"]"#;
+    assert!(from_slice::<SkipRest>(text).unwrap().first == Some(7));
+    for bad in ["[7,]", "[7,01]", "[7,[1,2,]]", "[7,{} {}]", "[7,1e+]"] {
+        let Err(Error::Syntax(expected)) = crate::validate(bad.as_bytes()) else { panic!(); };
+        let Err(Error::Syntax(got)) = from_slice::<SkipRest>(bad.as_bytes()) else { panic!(); };
+        assert!(got == expected);
+    }
+    let mut inner = String::from("0");
+    for _ in 1..MAX_DEPTH { inner = format!("[{}]", inner); }
+    assert!(from_slice::<SkipRest>(format!("[7,{}]", inner).as_bytes()).is_ok());
+    let too_deep = format!("[7,[{}]]", inner);
+    assert!(matches!(from_slice::<SkipRest>(too_deep.as_bytes()), Err(Error::DepthLimit)));
+}
+
+#[derive(Drop)]
+struct Buggy;
+
+impl<'a> crate::direct::Elements<'a> for Buggy {
+    fn element(&mut self, input: Input<'_, 'a>) -> Result<(), Error> {
+        // Simulate an application swallowing a failed conversion.
+        let _ = input.read::<Vec<bool>>();
+        Ok(())
+    }
+}
+
+impl<'a> Decode<'a> for Buggy {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        let mut out = Buggy;
+        input.array(&mut out)?;
+        Ok(out)
+    }
+}
+
+#[test]
+fn failed_element_cannot_complete_an_array() {
+    assert!(from_slice::<Buggy>(b"[[true],[]]").is_ok());
+    for bad in ["[1]", "[[true],]", "[[true,]", "[[true],[0]]"] {
+        assert!(from_slice::<Buggy>(bad.as_bytes()).is_err());
+    }
+}
+
+#[test]
+fn direct_pairs_require_two_completed_children() {
+    let rows = from_slice::<Vec<[u64; 2]>>(b"[[0,1], [ 2 , 3 ],[4,5]]").unwrap();
+    assert!(rows.len() == 3 && rows[0] == [0, 1] && rows[1] == [2, 3] && rows[2] == [4, 5]);
+    let words = from_slice::<[Text; 2]>(br#"["plain","\u0041"]"#).unwrap();
+    assert!(matches!(&words[0], Text::Borrowed(_)));
+    assert!(words[0].as_str() == "plain" && words[1].as_str() == "A");
+    for bad in ["[]", "[0]", "[1,2,3]"] {
+        assert!(matches!(from_slice::<[u64; 2]>(bad.as_bytes()), Err(Error::Type(_))));
+    }
+    // Buggy expects an array of boolean arrays and swallows inner read errors.
+    assert!(from_slice::<[Buggy; 2]>(b"[[[true]],[[false],[]]]").is_ok());
+    for bad in ["[[1],[]]", "[[],[1]]", "[[[0]],[]]", "[[],[[true,]]]"] {
+        assert!(matches!(from_slice::<[Buggy; 2]>(bad.as_bytes()), Err(Error::Syntax(_))));
+    }
+}
+
+#[test]
+fn direct_float_pairs_preserve_token_errors_and_rounding() {
+    for text in ["[ -0 , 0.0 ]", "[-0.0000,1e-324]", "[1e-310,1.7976931348623157e308]",
+                 "[9007199254740993,18446744073709551615]", "[1.0000000000000001110,1.0000000000000001111]"] {
+        let expected = from_slice::<Vec<f64>>(text.as_bytes()).unwrap();
+        assert!(expected.len() == 2);
+        for padding in 0..65 {
+            let mut data = String::from(text);
+            for _ in 0..padding { data.push(' '); }
+            let actual = from_slice::<[f64; 2]>(data.as_bytes()).unwrap();
+            for i in 0..2 { assert!(actual[i].to_bits() == expected[i].to_bits()); }
+        }
+    }
+    for bad in ["[", "[1", "[1 2]", "[1,]", "[1,", "[1,2", "[1,2}", "[1,2]x", "[01,0]", "[1,1e+]"] {
+        let Err(Error::Syntax(expected)) = from_slice::<Vec<f64>>(bad.as_bytes()) else { panic!(); };
+        let Err(Error::Syntax(actual)) = from_slice::<[f64; 2]>(bad.as_bytes()) else { panic!(); };
+        assert!(actual == expected);
+    }
+    for overflow in ["[1e400,0]", "[0,-1e400]"] {
+        assert!(matches!(from_slice::<[f64; 2]>(overflow.as_bytes()), Err(Error::Type(_))));
+    }
+}
+
+#[test]
+fn direct_pair_counts_depth_in_both_positions() {
+    let mut inner = String::from("0");
+    for _ in 2..MAX_DEPTH { inner = format!("[{}]", inner); }
+    let valid = format!("[[0,{}],[0,{}]]", inner, inner);
+    assert!(from_slice::<[SkipRest; 2]>(valid.as_bytes()).is_ok());
+    for bad in [format!("[[0,[{}]],[]]", inner), format!("[[],[0,[{}]]]", inner)] {
+        assert!(matches!(from_slice::<[SkipRest; 2]>(bad.as_bytes()), Err(Error::DepthLimit)));
+    }
+}
+
+#[test]
+fn pair_separators_match_the_vector_reader_for_every_byte() {
+    for i in 0..15 {
+        for byte in 0..256u32 {
+            let mut input = *b"[ -1.5 ,  2.5 ]                                ";
+            input[i] = byte as u8;
+            let pair = from_slice::<[f64; 2]>(&input);
+            let vector = from_slice::<Vec<f64>>(&input);
+            if let Ok(values) = vector {
+                if values.len() != 2 { assert!(pair.is_err()); continue; }
+                let both = pair.unwrap();
+                assert!(both[0].to_bits() == values[0].to_bits());
+                assert!(both[1].to_bits() == values[1].to_bits());
+            } else {
+                assert!(pair.is_err());
+            }
+        }
+    }
+}
+
+#[derive(Drop)]
+struct Point([f64; 2]);
+
+impl<'a> Decode<'a> for Point {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        Ok(Point(input.f64_pair()?))
+    }
+}
+
+fn check_point(bytes: &[u8]) {
+    let expected = from_slice::<[f64; 2]>(bytes);
+    let actual = from_slice::<Point>(bytes);
+    match expected {
+        Ok(pair) => {
+            let Point(out) = actual.unwrap();
+            for i in 0..2 { assert!(out[i].to_bits() == pair[i].to_bits()); }
+        }
+        Err(Error::Syntax(i)) => {
+            let Err(Error::Syntax(j)) = actual else { panic!(); };
+            assert!(i == j);
+        }
+        Err(Error::Type(t)) => {
+            let Err(Error::Type(u)) = actual else { panic!(); };
+            assert!(t == u);
+        }
+        _ => panic!(),
+    }
+}
+
+#[test]
+fn parallel_pair_preserves_rounding_and_errors_across_lookahead_lengths() {
+    for text in ["[-0,0]", "[ -0.0 , 0.00 ]", "[-0.0000,1e-324]", "[1e-310,1.7976931348623157e308]",
+                 "[9007199254740993,18446744073709551615]", "[1.0000000000000001110,1.0000000000000001111]",
+                 "[0.0000000000000000001234,-5]", "[-122.1111111111111111,44.999999999999999]",
+                 "[1,2,3]", "[1,]", "[1,1e400]", "[1e400,1]", "[01,2]", "[3.1,2.3e]", "[,]", "[[1,2],3]"] {
+        for padding in 0..65 {
+            let mut data = String::from(text);
+            for _ in 0..padding { data.push(' '); }
+            check_point(data.as_bytes());
+        }
+    }
+}
+
+#[test]
+fn parallel_pair_matches_checked_children_for_every_byte() {
+    let mut input = *b"[-123.123456789012345,56.123456789012345]                                ";
+    for i in 0..input.len() {
+        let original = input[i];
+        for byte in 0..256u32 {
+            input[i] = byte as u8;
+            check_point(&input);
+        }
+        input[i] = original;
+    }
+}
+
+#[test]
+fn parallel_pairs_respect_the_cursor_and_preserve_adjacent_values() {
+    let mut text = String::from("[");
+    for i in 0..65 {
+        if i > 0 { text.push(','); }
+        for _ in 0..i { text.push(' '); }
+        text.push_str("[-0.00,1.25],[12.3456789,-0.125],[1e0, -2]");
+    }
+    text.push(']');
+    let values = from_slice::<Vec<Point>>(text.as_bytes()).unwrap();
+    let expected = from_slice::<Vec<[f64; 2]>>(text.as_bytes()).unwrap();
+    assert!(values.len() == 195 && expected.len() == values.len());
+    for i in 0..values.len() {
+        for j in 0..2 {
+            assert!(values[i].0[j].to_bits() == expected[i][j].to_bits());
+        }
+    }
+}

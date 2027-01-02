@@ -1,0 +1,7 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "rattle/library/core/src/lang/rust/sizes.rt"
+kind = "modified"
+reason = "size_of_val and align_of_val are `const`, so that a constant can be the size of a value, as in Rust."

@@ -1,0 +1,235 @@
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: Apache-2.0
++// Modified by the Guizo project: a follower commits only up to the last entry the leader sent, and numbers from the network can no longer overflow term or log index arithmetic. A late refusal no longer moves a follower behind what it confirmed, and a follower that already holds the prefix of a snapshot says so.
+ 
+ //! `rattle-raft`: Deterministic Sans-I/O Ongaro-Ousterhout Raft consensus state machine
+ //! implementing leader election (§5.2, §5.4.1), log replication (§5.3), current-term
+@@ -407,7 +408,8 @@
+ 
+                 let matched = prev_log_index + (entries.len() as u64);
+                 if leader_commit > self.commit_index {
+-                    let next_commit = leader_commit.min(self.last_log_index());
++                    // Raft figure 2: never past the last new entry, older ones may differ.
++                    let next_commit = leader_commit.min(matched).min(self.last_log_index());
+                     if next_commit > self.commit_index {
+                         self.commit_index = next_commit;
+                         self.emit_newly_committed();
+@@ -435,6 +437,8 @@
+                     return;
+                 }
+                 if success {
++                    // A peer cannot hold more than the leader has.
++                    let match_index = match_index.min(self.last_log_index());
+                     let prev_match = self.match_index.get(&msg.from).copied().unwrap_or(0);
+                     if match_index > prev_match {
+                         self.match_index.insert(msg.from, match_index);
+@@ -448,7 +452,9 @@
+                     } else {
+                         cur_next.saturating_sub(1).max(1)
+                     };
+-                    self.next_index.insert(msg.from, backed_up);
++                    // Never behind what the peer confirmed, however late a refusal comes (as etcd raft does).
++                    let confirmed = self.match_index.get(&msg.from).copied().unwrap_or(0);
++                    self.next_index.insert(msg.from, backed_up.max(confirmed + 1));
+                     self.replicate_to_peer(msg.from);
+                 }
+             }
+@@ -474,8 +480,10 @@
+                 self.election_elapsed = 0;
+                 self.known_leader = Some(leader_id);
+ 
++                // The upper half is refused, so that `index + 1` always fits.
+                 if last_included_index > self.snapshot_last_index
+                     && last_included_index > self.commit_index
++                    && last_included_index <= u64::MAX / 2
+                 {
+                     if self.term_at(last_included_index) == Some(last_included_term) {
+                         let drop_n = (last_included_index - self.snapshot_last_index) as usize;
+@@ -495,11 +503,17 @@
+                     });
+                 }
+ 
++                // What is committed here is held, installed or not (as etcd raft answers).
++                let held = if last_included_index <= self.commit_index {
++                    last_included_index
++                } else {
++                    self.snapshot_last_index
++                };
+                 self.send_rpc(
+                     msg.from,
+                     RaftRpc::InstallSnapshotResp {
+                         term: self.current_term,
+-                        last_included_index: self.snapshot_last_index,
++                        last_included_index: held,
+                     },
+                 );
+             }
+@@ -510,6 +524,7 @@
+             } => {
+                 if self.role == RaftRole::Leader && term == self.current_term {
+                     let prev_m = self.match_index.get(&msg.from).copied().unwrap_or(0);
++                    let last_included_index = last_included_index.min(self.last_log_index());
+                     if last_included_index > prev_m {
+                         self.match_index.insert(msg.from, last_included_index);
+                         self.next_index.insert(msg.from, last_included_index + 1);
+@@ -539,6 +554,11 @@
+     }
+ 
+     fn campaign(&mut self) {
++        // There is no term after the last one, and voting twice in it would be unsafe.
++        if self.current_term == u64::MAX {
++            self.election_elapsed = 0;
++            return;
++        }
+         self.current_term += 1;
+         self.role = RaftRole::Candidate;
+         self.voted_for = Some(self.id);
+@@ -808,4 +828,146 @@
+             assert_eq!(cluster.committed[&id], expected);
+         }
+     }
++
++    fn message(to: NodeId, rpc: super::RaftRpc) -> super::RaftMessage {
++        super::RaftMessage { from: 2, to, rpc }
++    }
++
++    fn leader_of_three() -> RaftNode {
++        let mut node = RaftNode::new(1, vec![1, 2, 3], 3, 1);
++        for _ in 0..3 {
++            node.tick();
++        }
++        node.step(message(1, super::RaftRpc::RequestVoteResp { term: 1, vote_granted: true }));
++        assert_eq!(node.role(), RaftRole::Leader);
++        node
++    }
++
++    #[test]
++    fn follower_does_not_commit_past_the_last_entry_the_leader_sent() {
++        let mut node = RaftNode::new(1, vec![1, 2, 3], 5, 2);
++        let entries = vec![
++            super::LogEntry { index: 1, term: 1, data: Vec::new() },
++            super::LogEntry { index: 2, term: 1, data: Vec::new() },
++        ];
++        node.step(message(1, super::RaftRpc::AppendEntries {
++            term: 1, leader_id: 2, prev_log_index: 0, prev_log_term: 0, entries, leader_commit: 0,
++        }));
++        node.step(message(1, super::RaftRpc::AppendEntries {
++            term: 2, leader_id: 2, prev_log_index: 1, prev_log_term: 1, entries: Vec::new(), leader_commit: 2,
++        }));
++        assert_eq!(node.commit_index(), 1);
++    }
++
++    #[test]
++    fn huge_match_index_from_a_peer_does_not_overflow() {
++        let mut node = leader_of_three();
++        node.step(message(1, super::RaftRpc::AppendEntriesResp {
++            term: 1, success: true, match_index: u64::MAX, conflict_index: 0,
++        }));
++        assert_eq!(node.commit_index(), 0);
++    }
++
++    #[test]
++    fn huge_snapshot_reply_from_a_peer_does_not_overflow() {
++        let mut node = leader_of_three();
++        node.step(message(1, super::RaftRpc::InstallSnapshotResp {
++            term: 1, last_included_index: u64::MAX,
++        }));
++        assert_eq!(node.role(), RaftRole::Leader);
++    }
++
++    #[test]
++    fn huge_snapshot_index_does_not_overflow_the_next_reply() {
++        let mut node = RaftNode::new(1, vec![1, 2, 3], 5, 2);
++        node.step(message(1, super::RaftRpc::InstallSnapshot {
++            term: 2, leader_id: 2, last_included_index: u64::MAX, last_included_term: 1, data: Vec::new(),
++        }));
++        node.step(message(1, super::RaftRpc::AppendEntries {
++            term: 1, leader_id: 2, prev_log_index: 0, prev_log_term: 0, entries: Vec::new(), leader_commit: 0,
++        }));
++        assert_eq!(node.last_log_index(), 0);
++    }
++
++    #[test]
++    fn last_term_does_not_overflow_on_the_next_election() {
++        let mut node = RaftNode::new(1, vec![1, 2, 3], 3, 1);
++        node.step(message(1, super::RaftRpc::RequestVoteResp { term: u64::MAX, vote_granted: false }));
++        for _ in 0..3 {
++            node.tick();
++        }
++        assert_eq!(node.current_term(), u64::MAX);
++    }
++
++    /// Hands the messages between node 1 and node 2 over until neither has any left.
++    fn exchange(a: &mut RaftNode, b: &mut RaftNode) {
++        loop {
++            let from_a = a.drain_outputs();
++            let from_b = b.drain_outputs();
++            if from_a.is_empty() && from_b.is_empty() {
++                return;
++            }
++            for out in from_a {
++                if let RaftOutput::Send(m) = out {
++                    b.step(m);
++                }
++            }
++            for out in from_b {
++                if let RaftOutput::Send(m) = out {
++                    a.step(m);
++                }
++            }
++        }
++    }
++
++    fn late_refusal() -> super::RaftMessage {
++        message(1, super::RaftRpc::AppendEntriesResp {
++            term: 1, success: false, match_index: 0, conflict_index: 1,
++        })
++    }
++
++    #[test]
++    fn a_late_refusal_does_not_undo_what_the_follower_confirmed() {
++        let mut a = leader_of_three();
++        let mut b = RaftNode::new(2, vec![1, 2, 3], 30, 1);
++        a.propose(Vec::new()).unwrap();
++        exchange(&mut a, &mut b);
++        assert!(a.compact_to_snapshot(1, Vec::new()));
++        a.step(late_refusal());
++        exchange(&mut a, &mut b);
++        a.propose(Vec::new()).unwrap();
++        exchange(&mut a, &mut b);
++        a.tick();
++        exchange(&mut a, &mut b);
++        assert_eq!(b.commit_index(), 2);
++    }
++
++    #[test]
++    fn a_follower_that_has_the_snapshot_already_gets_the_entries_after_it() {
++        let mut a = leader_of_three();
++        let mut b = RaftNode::new(2, vec![1, 2, 3], 30, 1);
++        a.propose(Vec::new()).unwrap();
++        a.step(super::RaftMessage {
++            from: 3,
++            to: 1,
++            rpc: super::RaftRpc::AppendEntriesResp { term: 1, success: true, match_index: 1, conflict_index: 0 },
++        });
++        a.tick();
++        // Node 2 gets everything, and all of its answers are lost.
++        for out in a.drain_outputs() {
++            if let RaftOutput::Send(m) = out {
++                b.step(m);
++            }
++        }
++        b.drain_outputs();
++        assert_eq!(b.commit_index(), 1);
++        assert!(a.compact_to_snapshot(1, Vec::new()));
++        a.step(late_refusal());
++        exchange(&mut a, &mut b);
++        a.propose(Vec::new()).unwrap();
++        exchange(&mut a, &mut b);
++        a.tick();
++        exchange(&mut a, &mut b);
++        assert_eq!(b.commit_index(), 2);
++    }
+ }

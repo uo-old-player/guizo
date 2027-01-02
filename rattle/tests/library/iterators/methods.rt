@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: see guizo/registry/policy/next-if-map.toml.
 
 //! Iterators' methods and sources, with the order in which they clone and drop.
 
@@ -51,6 +52,16 @@ fn peeking() {
         *item = 9;
     }
     show(items);
+
+    let mut items = "12+".chars().peekable();
+    let mut digits = 0;
+    while let Some(digit) = items.next_if_map(|it| it.to_digit(10).ok_or(it)) {
+        digits = digits * 10 + digit;
+    }
+    println!("{digits} {:?}", items.peek());
+    println!("{:?}", items.next_if_map_mut(|it| { *it = '-'; None::<u8> }));
+    println!("{:?}", items.next_if_map_mut(|it| Some(*it as u32)));
+    println!("{:?} {:?}", items.next_if_map(Ok::<char, char>), items.next());
 }
 
 fn consumers() {

@@ -1,0 +1,13 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Holds a view of an element while the list grows and moves it.
+namespace app
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let words: Vec<str> = []
+    words.push("a word that is long enough to live on the heap".clone())
+    let first = words[0]
+    for _ in 0..1000 { words.push("one more word that is long enough".clone()) }
+    std.sys.Stdio.write_out("$first\n")?
+}

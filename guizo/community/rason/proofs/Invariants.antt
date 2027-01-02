@@ -1,0 +1,123 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rason.crate.given use utf8-find_end-given, utf8-bulk-given, parser-ascii_prefix-given, number-finish-given, number-integer-given, number-extend-given, number-unsigned-given, number-fixed-read-given, number-fixed-fraction_tail-given, number-fixed-nonzero_tail-given
+from Rattle.rason.specs use decimal, run, coefficient, after_point, nonzero_tail
+from Rattle.rason.specs.Utf8 use Tail
+from Rattle.core.specs.Text.Str use is_utf8
+from Rattle.rason.specs.Strings use plain, needs_escape, run_length
+from Rattle.core.specs.Numbers.Simd use any
+from std.List use map
+from Rattle.rason.types use Start, Integer, ZeroInt, Dot, Fraction
+from RattleGenerated.Prelude use ◌*◌, ◌^◌, ℕ, true, false, cond, eqb, drop, length, take, ◌-◌, ◌+◌, ◌≤◌, ◌<◌, ◌≡◌
+
+abbrev pub number-extend {𝓁} : number-extend-given {𝓁, _}
+number-extend = record {
+  loop-full = λ now.
+    (now.i ≤ length now.bytes.now)
+    × (now.start ≤ now.i)
+    × (run Start (take now.i now.bytes.now) ≡ now.args.state)
+    × (run now.args.state (drop now.i now.bytes.now) ≡ run Start now.bytes.now);
+  loop-full-measure = λ now. length now.bytes - now.i + cond now.full 1 0;
+}
+
+abbrev pub number-integer {𝓁} : number-integer-given {𝓁, _}
+number-integer = record {
+  loop-i = λ now.
+    (now.i ≤ length now.bytes.now)
+    × (run Start (take now.i now.bytes.now) ≡ Integer)
+    × (run Integer (drop now.i now.bytes.now) ≡ run Start now.bytes.now);
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub number-finish {𝓁} : number-finish-given {𝓁, _}
+number-finish = record {
+  loop-i = λ now.
+    (now.i ≤ length now.bytes.now)
+    × (run Start (take now.i now.bytes.now) ≡ now.state)
+    × (run now.state (drop now.i now.bytes.now) ≡ run Start now.bytes.now);
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub number-unsigned {𝓁} : number-unsigned-given {𝓁, _}
+number-unsigned = record {
+  loop-i = λ now.
+    let prefix = take now.i now.bytes.now in
+    (now.i ≤ length now.bytes.now)
+    × (decimal 0 prefix ≡ now.value)
+    × (run Start prefix ≡ cond (eqb now.i 0) Start (cond (eqb now.value 0) ZeroInt Integer));
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub parser-ascii_prefix {𝓁} : parser-ascii_prefix-given {𝓁, _}
+parser-ascii_prefix = record {
+  loop-full = λ now.
+    (now.i ≤ length now.bytes.now) × (plain (take now.i now.bytes.now) ≡ true);
+  loop-full-measure = λ now. length now.bytes - now.i + cond now.full 1 0;
+}
+
+abbrev pub utf8-bulk {𝓁} : utf8-bulk-given {𝓁, _}
+utf8-bulk = record {
+  loop-bytes = λ now.
+    (now.i ≤ length now.bytes.now) × (now.carry ≤ 15)
+    × (any (map needs_escape (take now.i now.bytes.now)) ≡ false)
+    × ((end : ℕ) → now.i ≤ end →
+       Tail now.carry (drop now.i (take end now.bytes.now)) → is_utf8 (take end now.bytes.now) ≡ true);
+  loop-bytes-measure = λ now. length now.bytes - now.i;
+  loop-carry = λ now.
+    (now.i ≤ length now.bytes.now)
+    × (any (map needs_escape (take now.i now.bytes.now)) ≡ false)
+    × ((end : ℕ) → now.i ≤ end →
+       Tail now.carry (drop now.i (take end now.bytes.now)) → is_utf8 (take end now.bytes.now) ≡ true);
+  loop-carry-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub utf8-find_end {𝓁} : utf8-find_end-given {𝓁, _}
+utf8-find_end = record {
+  loop-i = λ now.
+    (now.i ≤ length now.bytes.now)
+    × (run_length now.bytes.now ≡ now.i + run_length (drop now.i now.bytes.now));
+  loop-i-measure = λ now. length now.bytes - now.i;
+  loop-i-2 = λ now.
+    (now.i ≤ length now.bytes.now)
+    × (run_length now.bytes.now ≡ now.i + run_length (drop now.i now.bytes.now));
+  loop-i-2-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub number-fixed-read {𝓁} : number-fixed-read-given {𝓁, _}
+number-fixed-read = record {
+  loop-i = λ now.
+    let prefix = take now.i now.bytes.now in
+    (0 < now.i) × (now.i ≤ length now.bytes.now)
+    × (coefficient 0 prefix ≡ now.value) × (after_point 0 prefix ≡ 0)
+    × (run Start prefix ≡ Integer);
+  loop-i-measure = λ now. length now.bytes - now.i;
+  loop-i-then-bytes-eq46 = λ now.
+    let prefix = take now.i now.bytes.now in
+    (now.places < now.i) × (now.i ≤ length now.bytes.now)
+    × (coefficient 0 prefix ≡ now.value) × (after_point 0 prefix ≡ now.places + 1)
+    × (run Start prefix ≡ cond (eqb now.places 0) Dot Fraction);
+  loop-i-then-bytes-eq46-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub number-fixed-fraction_tail {𝓁} : number-fixed-fraction_tail-given {𝓁, _}
+number-fixed-fraction_tail = record {
+  loop-i = λ now.
+    let prefix = take now.start now.bytes.now in
+    let full = take now.i now.bytes.now in
+    let a = coefficient 0 prefix in
+    let scale = 10 ^ (now.i - now.start) in
+    (now.start ≤ now.i) × (now.i ≤ length now.bytes.now)
+    × (run Start full ≡ Fraction)
+    × (a * scale ≤ coefficient 0 full)
+    × (coefficient 0 full < (a + 1) * scale)
+    × (after_point 0 full ≡ after_point 0 prefix + (now.i - now.start));
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub number-fixed-nonzero_tail {𝓁} : number-fixed-nonzero_tail-given {𝓁, _}
+number-fixed-nonzero_tail = record {
+  loop-i = λ now. (now.i ≤ length now.bytes.now)
+    × (nonzero_tail now.bytes.now ≡ nonzero_tail (drop now.i now.bytes.now));
+  loop-i-measure = λ now. length now.bytes - now.i;
+}

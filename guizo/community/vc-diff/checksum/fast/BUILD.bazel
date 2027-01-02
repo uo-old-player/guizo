@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+load("//:processor.bzl", "PROCESSOR")
+
+rattle_library(
+    name = "fast",
+    deps = ["//checksum"],
+    processor = PROCESSOR,
+    visibility = ["//visibility:public"],
+)
+
+rattle_test(
+    name = "fast_test",
+    size = "small",
+    crate = ":fast",
+    processor = PROCESSOR,
+)

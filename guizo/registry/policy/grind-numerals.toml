@@ -1,0 +1,37 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+paths = [
+  "antt/crates/antt-tactics/src/grind/chosen.rs",
+  "antt/crates/antt-tactics/src/grind/matching.rs",
+]
+kind = "modified"
+reason = "By mwquantified, in a fork of Rattle, commit 7b26b1e4aa1556507b1ffae5da284f1f75e0e493 of this history: `grind` matches a listed lemma with a number that is equal, and not only with one that is written alike."
+
+[[divergence]]
+paths = [
+  "antt/crates/antt-tactics/src/grind/powers.rs",
+  "antt/crates/antt-tactics/src/grind/products.rs",
+  "antt/crates/antt-tactics/src/grind/search.rs",
+]
+kind = "modified"
+reason = "By mwquantified, in a fork of Rattle, commit f94602823fb6a484d740ff98fd261824761277c1 of this history: `grind` proves that powers grow, and uses the upper bound of a numeral that was folded."
+
+[[divergence]]
+path = "antt/crates/antt-tactics/src/omega/compare.rs"
+kind = "added"
+reason = "By mwquantified, in a fork of Rattle, commit d8ca6ce5ec1f7851c507a69bb704b048b2216b9f of this history: `omega` reads equations of comparisons of natural numbers."
+
+[[divergence]]
+paths = [
+  "antt/crates/antt-tactics/src/grind/sums.rs",
+  "antt/crates/antt-tactics/src/omega.rs",
+  "antt/crates/antt-tactics/src/omega/goal.rs",
+  "antt/crates/antt-tactics/src/omega/hand.rs",
+  "antt/crates/antt-tactics/src/omega/kit.rs",
+  "antt/crates/antt-tactics/src/omega/proof.rs",
+  "antt/crates/antt-tactics/src/omega/write.rs",
+]
+kind = "modified"
+reason = "The same commit as omega/compare.rs."

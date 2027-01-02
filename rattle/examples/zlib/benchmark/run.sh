@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project to keep the CPU model label in the C locale.
 
 # run.sh [WORK] fetches, builds and measures everything in the folder WORK. README.md lists the settings.
 set -euo pipefail
@@ -13,7 +14,7 @@ mkdir -p "$work"/{downloads,programs,results}
 for variant in lean-zip faster assembly; do
   if [ -n "${PROGRAMS:-}" ]; then
     install "$PROGRAMS/rattle-$variant" "$work/programs"
-  else
+  elif [ ! -f "$work/build.sh.done" ] || [ ! -x "$work/programs/rattle-$variant" ]; then
     (cd "$here" && bazel build --define=variant=$variant //examples/zlib/benchmark/drivers/rattle:driver)
     install "$here/../../../bazel-bin/examples/zlib/benchmark/drivers/rattle/driver" "$work/programs/rattle-$variant"
   fi
@@ -41,7 +42,8 @@ load() {
 {
   echo "CORES=${CORES:-} REPEATS=${REPEATS:-} FILES=${FILES:-} PROGRAMS=${PROGRAMS:-}"
   echo "MIRROR=${MIRROR:-} RUN_UNDER=${RUN_UNDER:-}"
-  lscpu; lscpu --extended; head -1 /proc/meminfo; uname -r; getconf GNU_LIBC_VERSION
+  LC_ALL=C lscpu  # report.js reads the Model name field.
+  lscpu --extended; head -1 /proc/meminfo; uname -r; getconf GNU_LIBC_VERSION
   grep -s . /sys/kernel/mm/transparent_hugepage/{enabled,defrag} /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor || :
   sha256sum programs/*; load
 } > results/machine.txt

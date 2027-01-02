@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: the old name of LayoutError.
 
 //! What an allocator is. The default one is in `heap`.
 
@@ -10,3 +11,6 @@ mod zeros;
 pub use allocator::{AllocError, Allocator};
 pub use layout::{Layout, LayoutError};
 pub use zeros::write_zeros;
+
+/// The old name of [`LayoutError`].
+pub type LayoutErr = LayoutError;

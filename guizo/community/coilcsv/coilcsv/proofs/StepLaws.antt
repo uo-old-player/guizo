@@ -1,0 +1,243 @@
+-- What one byte, one field and one record change.
+
+from Prim.Native.Nat use ℕ
+from Rattle.coilcsv.crate.proofs.ReadLaws use append-more, append-nothing, complete, sound
+from Rattle.coilcsv.specs.Csv use
+    Field, IsCsv, IsSeparator, Record, doubled, field_text, fields_text, record_text
+from Rattle.coilcsv.specs.Machine use
+    Rest, State, closed, join, left_text, line, plain, quoted as inside, resume, return, run, start,
+    with_byte, with_field, with_record
+from native.List use get_elem?, length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The states that a separator can end.
+abbrev pub IsOpen : State → Type 0
+IsOpen inside = ⊥
+IsOpen return = ⊥
+IsOpen _ = Unit
+
+abbrev pub IsLineOrStart : State → Type 0
+IsLineOrStart line = Unit
+IsLineOrStart start = Unit
+IsLineOrStart _ = ⊥
+
+abbrev pub parsed : (sep : ℕ) (text : List ℕ) → Option (List Record)
+parsed sep text = resume sep line [] [] [] text
+
+mod _ (sep : ℕ) where
+  resume-more :
+      (state : State) (byte : ℕ) (rest : List ℕ) (records : List Record) (fields : List Field)
+      (field : Field)
+      → resume sep state records fields field (byte ∷ rest)
+        ≡ join records fields field (run sep state (byte ∷ rest))
+  resume-more line _ _ _ _ _ = refl
+  resume-more start _ _ _ _ _ = refl
+  resume-more plain _ _ _ _ _ = refl
+  resume-more inside _ _ _ _ _ = refl
+  resume-more closed _ _ _ _ _ = refl
+  resume-more return _ _ _ _ _ = refl
+
+  join-byte :
+      (records : List Record) (fields : List Field) (field : Field) (byte : ℕ) (it : Option Rest)
+      → join records fields field (with_byte byte it) ≡ join records fields (field ++ [ byte ]) it
+  join-byte records fields field byte none = refl
+  join-byte records fields field byte (some (tail, more, others)) =
+      ap (λ list. some (records ++ (fields ++ list ∷ more) ∷ others))
+        (sym (append-more field [ byte ] tail))
+
+  join-field : (records : List Record) (fields : List Field) (field : Field) (it : Option Rest)
+      → join records fields field (with_field it) ≡ join records (fields ++ [ field ]) [] it
+  join-field records fields field none = refl
+  join-field records fields field (some (next, more, others)) =
+      ap (λ list. some (records ++ list ∷ others))
+        (ap (λ it. fields ++ it ∷ next ∷ more) (append-nothing field)
+          ∙ sym (append-more fields [ field ] (next ∷ more)))
+
+  join-record : (records : List Record) (fields : List Field) (field : Field) (rest : List ℕ)
+      → join records fields field (with_record rest (run sep start rest))
+        ≡ resume sep line (records ++ [ fields ++ [ field ] ]) [] [] rest
+  join-record records fields field [] =
+      ap (λ it. some (records ++ [ fields ++ [ it ] ])) (append-nothing field)
+  join-record records fields field (byte ∷ rest) = go (run sep start (byte ∷ rest))
+    where
+      go : (it : Option Rest)
+          → join records fields field (with_record (byte ∷ rest) it)
+            ≡ join (records ++ [ fields ++ [ field ] ]) [] [] it
+      go none = refl
+      go (some (next, more, others)) =
+          ap (λ it. some (records ++ (fields ++ [ it ]) ∷ (next ∷ more) ∷ others))
+            (append-nothing field)
+          ∙ ap some (sym (append-more records [ fields ++ [ field ] ] ((next ∷ more) ∷ others)))
+
+  mod _ (state : State) (byte : ℕ) (records records2 : List Record) (fields fields2 : List Field)
+      (field field2 : Field) where
+    -- One more byte of the field.
+    pub pushes : (next : State)
+        → ((rest : List ℕ) → run sep state (byte ∷ rest) ≡ with_byte byte (run sep next rest))
+        → ((rest : List ℕ)
+            → resume sep next records fields (field ++ [ byte ]) rest
+              ≡ join records fields (field ++ [ byte ]) (run sep next rest))
+        → records2 ≡ records
+        → fields2 ≡ fields
+        → field2 ≡ field ++ [ byte ]
+        → (rest : List ℕ)
+        → resume sep state records fields field (byte ∷ rest)
+          ≡ resume sep next records2 fields2 field2 rest
+    pushes next runs goes-on same-records same-fields new rest =
+        resume-more state byte rest records fields field
+        ∙ ap (join records fields field) (runs rest)
+        ∙ join-byte records fields field byte (run sep next rest)
+        ∙ sym (goes-on rest)
+        ∙ ap (λ it. resume sep next it fields (field ++ [ byte ]) rest) (sym same-records)
+        ∙ ap (λ it. resume sep next records2 it (field ++ [ byte ]) rest) (sym same-fields)
+        ∙ ap (λ it. resume sep next records2 fields2 it rest) (sym new)
+
+    pub splits :
+        IsOpen state
+        → byte ≡ sep
+        → records2 ≡ records
+        → fields2 ≡ fields ++ [ field ]
+        → field2 ≡ []
+        → (rest : List ℕ)
+        → resume sep state records fields field (byte ∷ rest)
+          ≡ resume sep start records2 fields2 field2 rest
+    splits ready is same-records new nothing rest =
+        resume-more state byte rest records fields field
+        ∙ ap (join records fields field) (runs state ready)
+        ∙ join-field records fields field (run sep start rest)
+        ∙ ap (λ it. join it (fields ++ [ field ]) [] (run sep start rest)) (sym same-records)
+        ∙ ap (λ it. join records2 it [] (run sep start rest)) (sym new)
+        ∙ ap (λ it. join records2 fields2 it (run sep start rest)) (sym nothing)
+      where
+        runs : (state : State)
+            → IsOpen state
+            → run sep state (byte ∷ rest) ≡ with_field (run sep start rest)
+        runs line _ = grind only is
+        runs start _ = grind only is
+        runs plain _ = grind only is
+        runs closed _ = grind only is
+        runs inside it = elim it [ ]
+        runs return it = elim it [ ]
+
+    pub ends :
+        ((rest : List ℕ) → run sep state (byte ∷ rest) ≡ with_record rest (run sep start rest))
+        → records2 ≡ records ++ [ fields ++ [ field ] ]
+        → fields2 ≡ []
+        → field2 ≡ []
+        → (rest : List ℕ)
+        → resume sep state records fields field (byte ∷ rest)
+          ≡ resume sep line records2 fields2 field2 rest
+    ends runs new no-fields nothing rest =
+        resume-more state byte rest records fields field
+        ∙ ap (join records fields field) (runs rest)
+        ∙ join-record records fields field rest
+        ∙ ap (λ it. resume sep line it [] [] rest) (sym new)
+        ∙ ap (λ it. resume sep line records2 it [] rest) (sym no-fields)
+        ∙ ap (λ it. resume sep line records2 fields2 it rest) (sym nothing)
+
+  pub open-lf : (state : State) (byte : ℕ)
+      → IsOpen state
+      → byte ≢ sep
+      → byte ≡ 10
+      → (rest : List ℕ) → run sep state (byte ∷ rest) ≡ with_record rest (run sep start rest)
+  open-lf line byte _ other is rest = grind only (other, is)
+  open-lf start byte _ other is rest = grind only (other, is)
+  open-lf plain byte _ other is rest = grind only (other, is)
+  open-lf closed byte _ other is rest = grind only (other, is)
+  open-lf inside byte it _ _ _ = elim it [ ]
+  open-lf return byte it _ _ _ = elim it [ ]
+
+  -- A text's end.
+  pub at-end : (state : State) (records : List Record) (fields : List Field) (field : Field)
+      → IsOpen state
+      → state ≢ line
+      → resume sep state records fields field [] ≡ some (records ++ [ fields ++ [ field ] ])
+  at-end line records fields field _ other = absurd (other refl)
+  at-end start records fields field _ _ =
+      ap (λ it. some (records ++ [ fields ++ [ it ] ])) (append-nothing field)
+  at-end plain records fields field _ _ =
+      ap (λ it. some (records ++ [ fields ++ [ it ] ])) (append-nothing field)
+  at-end closed records fields field _ _ =
+      ap (λ it. some (records ++ [ fields ++ [ it ] ])) (append-nothing field)
+  at-end inside records fields field it _ = elim it [ ]
+  at-end return records fields field it _ = elim it [ ]
+
+pub exactly : (sep : ℕ) (text : List ℕ) (result : Option (List Record))
+    → IsSeparator sep
+    → parsed sep text ≡ result
+    → (records : List Record) → result ≡ some records ↔ IsCsv sep text records
+exactly sep text result valid is records = (λ it. sound sep valid text records (is ∙ it),
+    λ it. sym is ∙ complete sep valid text records it)
+
+-- ---- Writing
+
+pub next-field : (sep : ℕ) (is_first : Bool) (field : Field) (fields : List Field)
+    → left_text sep is_first (field ∷ fields)
+      ≡ left_text sep is_first [ field ] ++ left_text sep false fields
+next-field sep true field [] = sym (append-nothing (field_text sep field))
+next-field sep true field (next ∷ fields) = refl
+next-field sep false field [] = sym (append-nothing (sep ∷ field_text sep field))
+next-field sep false field (next ∷ fields) = refl
+
+pub none-left : (sep : ℕ) (is_first : Bool) → left_text sep is_first [] ≡ []
+none-left sep true = refl
+none-left sep false = refl
+
+pub field-written :
+    (sep : ℕ) (is_first : Bool) (text middle after : List ℕ) (field : Field) (fields : List Field)
+    → ((is_first ≡ false) × (middle ≡ text ++ [ sep ])) ⊎ ((is_first ≡ true) × (middle ≡ text))
+    → after ≡ middle ++ field_text sep field
+    → after ++ left_text sep false fields ≡ text ++ left_text sep is_first (field ∷ fields)
+field-written sep is_first text middle after field fields before is =
+    ap (λ it. it ++ left_text sep false fields) (is ∙ one before)
+    ∙ append-more text (left_text sep is_first [ field ]) (left_text sep false fields)
+    ∙ ap (λ it. text ++ it) (sym (next-field sep is_first field fields))
+  where
+    one :
+        ((is_first ≡ false) × (middle ≡ text ++ [ sep ])) ⊎ ((is_first ≡ true) × (middle ≡ text))
+        → middle ++ field_text sep field ≡ text ++ left_text sep is_first [ field ]
+    one (inl (other, same)) =
+        ap (λ it. it ++ field_text sep field) same
+        ∙ append-more text [ sep ] (field_text sep field)
+        ∙ ap (λ it. text ++ left_text sep it [ field ]) (sym other)
+    one (inr (first, same)) =
+        ap (λ it. it ++ field_text sep field) same
+        ∙ ap (λ it. text ++ left_text sep it [ field ]) (sym first)
+
+pub byte-written : (text middle after rest : List ℕ) (byte : ℕ)
+    → ((byte ≡ 34) × (middle ≡ text ++ [ 34 ])) ⊎ ((byte ≢ 34) × (middle ≡ text))
+    → after ≡ middle ++ [ byte ]
+    → after ++ (doubled rest ++ [ 34 ]) ≡ text ++ (doubled (byte ∷ rest) ++ [ 34 ])
+byte-written text middle after rest byte (inl (quote, same)) is =
+    let twice : 34 ∷ byte ∷ doubled rest ++ [ 34 ] ≡ doubled (byte ∷ rest) ++ [ 34 ] =
+      grind only quote in
+    ap (λ it. it ++ (doubled rest ++ [ 34 ])) (is ∙ ap (λ it. it ++ [ byte ]) same)
+    ∙ append-more (text ++ [ 34 ]) [ byte ] (doubled rest ++ [ 34 ])
+    ∙ append-more text [ 34 ] (byte ∷ doubled rest ++ [ 34 ])
+    ∙ ap (λ it. text ++ it) twice
+byte-written text middle after rest byte (inr (other, same)) is =
+    let once : byte ∷ doubled rest ++ [ 34 ] ≡ doubled (byte ∷ rest) ++ [ 34 ] = grind only other in
+    ap (λ it. it ++ (doubled rest ++ [ 34 ])) (is ∙ ap (λ it. it ++ [ byte ]) same)
+    ∙ append-more text [ byte ] (doubled rest ++ [ 34 ])
+    ∙ ap (λ it. text ++ it) once
+
+pub lonely : (row : Record) (field : Field)
+    → length row ≡ 1
+    → get_elem? row 0 ≡ some field
+    → length field ≡ 0
+    → row ≡ [ [] ]
+lonely [] field one _ _ = absurd (omega only one)
+lonely [ [] ] field _ _ _ = refl
+lonely [ byte ∷ first ] field _ is nothing = absurd (grind only (is, nothing))
+lonely (_ ∷ _ ∷ _) field one _ _ = absurd (omega only one)
+
+pub usual :
+    (sep : ℕ) (row : Record) → (row ≡ [ [] ] → ⊥) → record_text sep row ≡ fields_text sep row
+usual sep [] _ = refl
+usual sep [ [] ] other = absurd (other refl)
+usual sep ([] ∷ _ ∷ _) _ = refl
+usual sep ((_ ∷ _) ∷ _) _ = refl

@@ -1,0 +1,14 @@
+itoa 1.0.19, MIT OR Apache-2.0, https://github.com/dtolnay/itoa
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -249,7 +249,7 @@
+     let written = unsafe { buf.get_unchecked(offset..) };
+     // SAFETY: (`assume_init_ref`) All buf content since offset is set.
+     // SAFETY: (`from_utf8_unchecked`) Writes use ASCII from the lookup table exclusively.
+-    unsafe { str::from_utf8_unchecked(&*(written as *const [MaybeUninit<u8>] as *const [u8])) }
++    unsafe { str::from_utf8_unchecked(core::slice::from_raw_parts(written.as_ptr() as *const u8, written.len())) }
+ }
+ 
+ trait Unsigned: Integer {

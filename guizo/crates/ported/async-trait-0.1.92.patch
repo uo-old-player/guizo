@@ -1,0 +1,25 @@
+async-trait 0.1.92, MIT OR Apache-2.0, https://github.com/dtolnay/async-trait
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/bound.rs
++++ b/src/bound.rs
+@@ -13,7 +13,7 @@
+ pub fn has_bound(supertraits: &Supertraits, bound: &InferredBound) -> bool {
+     for supertrait in supertraits {
+         if let TypeParamBound::Trait(supertrait) = supertrait {
+-            if supertrait.path.is_ident(bound)
++            if supertrait.path.is_ident(bound.as_str())
+                 || supertrait.path.segments.len() == 3
+                     && (supertrait.path.segments[0].ident == "std"
+                         || supertrait.path.segments[0].ident == "core")
+--- a/src/receiver.rs
++++ b/src/receiver.rs
+@@ -81,7 +81,7 @@
+ pub struct ReplaceSelf;
+ 
+ fn prepend_underscore_to_self(ident: &mut Ident) -> bool {
+-    let modified = ident == "self";
++    let modified = *ident == "self";
+     if modified {
+         *ident = Ident::new("__self", ident.span());
+     }

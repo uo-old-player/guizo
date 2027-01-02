@@ -1,7 +1,7 @@
 # Copyright 2026 Caio Figueirôa
 # SPDX-License-Identifier: Apache-2.0
 
-"""The page of the changes, from CHANGELOG.md. A line there that this does not know is an error, and not left out."""
+"""The page of the changes, from CHANGELOG.md and guizo/changes. A line there that this does not know is an error, and not left out."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import re
 from html import escape
 from pathlib import Path
 
-from wording import FORGE, Unfit, day, prose
+from wording import FORGE, Unfit, day, lists, prose
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -32,7 +32,7 @@ def addressed(text: str, folder: str = "") -> str:
 
 def versions(root: Path = ROOT) -> list[tuple[str, str]]:
     """The versions, the newest first: where each one is on the page, and its name."""
-    names = re.findall(r"^## (.+)$", (root / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
+    names = re.findall(r"^## (.+)$", lists.changelog(root), re.M)
     return [(re.sub(r"[^a-z0-9]+", "-", re.split(r", of ", name)[0].lower()).strip("-"), name) for name in names]
 
 
@@ -49,7 +49,7 @@ def page(root: Path = ROOT) -> str:
             parts.append("</li></ul>")
             depth -= 1
 
-    text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    text = lists.changelog(root)
     for number, line in enumerate(text[text.index("\n## ") + 1 :].rstrip("\n").split("\n"), 1):
         if item := re.match(r"( *)- (.+)$", line):
             wanted = len(item[1]) // 2 + 1

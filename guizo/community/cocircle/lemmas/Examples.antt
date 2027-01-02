@@ -1,0 +1,48 @@
+-- Values worked out by hand first, so that a definition with a wrong sign or order is refused here.
+
+from Rattle.cocircle.specs use circle, cross, sign
+from Rattle.cocircle.types use Negative, Point, Positive
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from std.Path use refl, ◌≡◌
+
+at : ℤ → ℤ → Point
+at x y = record { x = x; y = y }
+
+unit_triangle : cross (at (pos 0) (pos 0)) (at (pos 1) (pos 0)) (at (pos 0) (pos 1)) ≡ pos 1
+unfolding at
+unit_triangle = refl
+
+on_a_line : cross (at (pos 0) (pos 0)) (at (pos 1) (pos 1)) (at (pos 3) (pos 3)) ≡ pos 0
+unfolding at
+on_a_line = refl
+
+-- The circle of radius 1 around the origin, and the origin.
+inside :
+    circle (at (pos 1) (pos 0)) (at (pos 0) (pos 1)) (at (negsuc 0) (pos 0)) (at (pos 0) (pos 0))
+    ≡ pos 2
+unfolding at
+inside = refl
+
+on_the_circle :
+    circle (at (pos 1) (pos 0)) (at (pos 0) (pos 1)) (at (negsuc 0) (pos 0)) (at (pos 0) (negsuc 0))
+    ≡ pos 0
+unfolding at
+on_the_circle = refl
+
+outside :
+    sign (
+      circle
+        (at (pos 1) (pos 0))
+        (at (pos 0) (pos 1))
+        (at (negsuc 0) (pos 0))
+        (at (pos 0) (negsuc 1)))
+    ≡ Negative
+unfolding at
+outside = refl
+
+-- Three distinct collinear corners do not force a zero determinant.
+flat_nonzero :
+    sign (circle (at (pos 0) (pos 0)) (at (pos 1) (pos 0))
+      (at (pos 2) (pos 0)) (at (pos 0) (pos 1))) ≡ Positive
+unfolding at
+flat_nonzero = refl

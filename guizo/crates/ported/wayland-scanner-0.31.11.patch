@@ -1,0 +1,14 @@
+wayland-scanner 0.31.11, MIT, https://github.com/smithay/wayland-rs
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/parse.rs
++++ b/src/parse.rs
+@@ -30,7 +30,7 @@
+         None => panic!(
+             "Invalid value '{}' for parsing type '{}'",
+             String::from_utf8_lossy(txt),
+-            std::any::type_name::<T>()
++            "the type that it needs"
+         ),
+     }
+ }

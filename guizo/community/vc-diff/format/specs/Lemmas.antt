@@ -1,0 +1,176 @@
+-- One contract for all implementations, including the order of errors on short buffers.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.format.specs.Instructions use State, execute, finish, initial, pair, steps, then_ok
+from Rattle.format.specs.Reader use Bytes, Parsed, bind, byte, integer, piece
+from Rattle.format.specs.Window use
+    decode, decode_bounded, decode_with, delta, width, verified, fits, header, sections, segment, window, windows
+from Rattle.format.types use DecodeError as Error
+from RattleGenerated.Prelude use Err, Ok, Result, None, Some
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, length-append, length-take, take
+from std.Bool use Bool, cond, false, true
+from std.List use [], ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌≡◌
+
+abbrev pub Matches : Bytes → Bytes → Bytes → Bytes → Result ℕ Error → Type 0
+Matches source patch old new (Ok n) =
+    (n ≤ length old)
+    × (decode_bounded source patch (length old) ≡ Ok (take n new))
+    × (drop n new ≡ drop n old)
+Matches source patch old new (Err e) =
+    decode_bounded source patch (length old) ≡ Err e
+
+then_success : {A B : Type 0} (r : Result A Error) (k : A → Result B Error) (b : B)
+    → then_ok r k ≡ Ok b → (a : A) × (r ≡ Ok a) × (k a ≡ Ok b)
+then_success (Err e) k b h = absurd cc
+then_success (Ok a) k b h = (a, refl, h)
+
+steps_length : (fuel : ℕ) (source : Bytes) (target : ℕ) (s : State) (out : Bytes)
+    → steps fuel source target s ≡ Ok out → length out ≡ target
+steps_length zero source target s out h = grind
+steps_length (suc fuel) source target s out h =
+    let cases : (length s.instructions ≡ 0) ⊎ (0 < length s.instructions) = omega in
+    elim cases [
+      | inl empty ↦ grind
+      | inr more ↦
+          let next = steps fuel source target in
+          let ran : then_ok (pair source target s) next ≡ Ok out = grind in
+          let (after, _, ok) = then_success (pair source target s) next out ran in
+          steps_length fuel source target after out ok
+    ]
+
+bind_success : {A B : Type 0} (r : Parsed A) (k : A → Bytes → Result B Error) (b : B)
+    → bind r k ≡ Ok b → (a : A) × (tail : Bytes) × (r ≡ Ok (a, tail)) × (k a tail ≡ Ok b)
+bind_success (Err e) k b h = absurd cc
+bind_success (Ok (a, rest)) k b h = (a, rest, refl, h)
+
+verified_success : (check : Bool) (p : Bytes) (r : Result Bytes Error) (out : Bytes)
+    → verified check p r ≡ Ok out → r ≡ Ok out
+verified_success false p r out ok = ok
+verified_success true p (Err e) out ok = absurd cc
+verified_success true p (Ok bytes) out ok = grind
+
+-- Every successful window contributes exactly the number of bytes checked for room.
+sections_bound : (check : Bool) (cap written : ℕ) (source : Bytes) (target : ℕ) (body out : Bytes)
+    → sections check None written source target body ≡ Ok out
+    → sections check (Some cap) written source target body
+        ≡ cond (leb (written + length out) cap) (Ok out) (Err Error.OutputTooSmall)
+sections_bound check cap written source target body out ok =
+    let (d, r, one, h1) = bind_success (integer body) _ out ok in
+    let (i, t, two, h2) = bind_success (integer r) _ out h1 in
+    let (a, p, three, h3) = bind_success (integer t) _ out h2 in
+    let content = drop (width check) p in
+    let input = initial (take d content) (take i (drop d content)) (drop i (drop d content)) in
+    let run = steps (length (take i (drop d content))) source target input in
+    let valid : verified check p run ≡ Ok out = grind in
+    let good = verified_success check p run out valid in
+    let size = steps_length (length (take i (drop d content))) source target input out good in
+    grind
+
+delta_bound : (check : Bool) (cap written : ℕ) (source body out : Bytes)
+    → delta check None written source body ≡ Ok out
+    → delta check (Some cap) written source body
+        ≡ cond (leb (written + length out) cap) (Ok out) (Err Error.OutputTooSmall)
+delta_bound check cap written source body out ok =
+    let (n, r, one, h1) = bind_success (integer body) _ out ok in
+    let (flag, t, two, h2) = bind_success (byte r) _ out h1 in
+    let good : sections check None written source n t ≡ Ok out = grind in
+    grind (sections_bound check cap written source n t out good)
+
+window_bound : (cap : ℕ) (source prior input win tail : Bytes)
+    → window None source prior input ≡ Ok (win, tail)
+    → window (Some cap) source prior input
+        ≡ cond (leb (length prior + length win) cap) (Ok (win, tail)) (Err Error.OutputTooSmall)
+window_bound cap source prior input win tail ok =
+    let (dict, r, one, h1) = bind_success (segment source prior input) _ (win, tail) ok in
+    let (n, t, two, h2) = bind_success (integer r) _ (win, tail) h1 in
+    let (body, rest, three, h3) = bind_success (piece n t) _ (win, tail) h2 in
+    let good : delta dict.1 None (length prior) dict.0 body ≡ Ok win = grind in
+    grind (delta_bound dict.1 cap (length prior) dict.0 body win good)
+
+-- The capacity-free result determines success and short output exactly.
+windows_bound : (fuel cap : ℕ) (source prior input out : Bytes)
+    → length prior ≤ cap
+    → windows fuel None source prior input ≡ Ok out
+    → (length prior ≤ length out)
+      × (windows fuel (Some cap) source prior input
+          ≡ cond (leb (length out) cap) (Ok out) (Err Error.OutputTooSmall))
+windows_bound zero cap source prior input out room ok = grind
+windows_bound (suc fuel) cap source prior input out room ok =
+    let cases : (length input ≡ 0) ⊎ (0 < length input) = omega in
+    elim cases [
+      | inl empty ↦ grind
+      | inr more ↦
+          let k = λ (win tail : Bytes). windows fuel None source (prior ++ win) tail in
+          let good : bind (window None source prior input) k ≡ Ok out = grind in
+          let (win, tail, step, later) = bind_success (window None source prior input) k out good in
+          let large = window_bound cap source prior input win tail step in
+          let bigger = windows_bound fuel (cap + length (prior ++ win)) source (prior ++ win) tail out (omega) later in
+          let enough : (length (prior ++ win) ≤ cap) ⊎ (cap < length (prior ++ win)) = omega in
+          elim enough [
+            | inl fit ↦ grind (length-append prior win, windows_bound fuel cap source (prior ++ win) tail out fit later)
+            | inr short ↦ grind (length-append prior win, bigger.0)
+          ]
+    ]
+
+pub decoded_bound : (cap : ℕ) (source patch out : Bytes)
+    → decode source patch ≡ Ok out
+    → decode_bounded source patch cap ≡ cond (leb (length out) cap) (Ok out) (Err Error.OutputTooSmall)
+decoded_bound cap source patch out ok =
+    let (rest, one, go) = then_success (header patch) _ out ok in
+    grind (windows_bound (length rest) cap source [] rest out (omega) go)
+
+-- A limit can only interrupt decoding. It cannot alter bytes or replace one format error by another.
+abbrev pub Limited : {A : Type 0} → Result A Error → Result A Error → Type 0
+Limited full bounded = (bounded ≡ full) ⊎ (bounded ≡ Err Error.OutputTooSmall)
+
+bind_limited : {A B : Type 0} (r : Parsed A) (f g : A → Bytes → Result B Error)
+    → ((a : A) (t : Bytes) → Limited (f a t) (g a t))
+    → Limited (bind r f) (bind r g)
+bind_limited (Err _) f g agree = inl refl
+bind_limited (Ok (x, rest)) f g agree = agree x rest
+
+sections_limited : (check : Bool) (cap written : ℕ) (source : Bytes) (target : ℕ) (body : Bytes)
+    → Limited (sections check None written source target body) (sections check (Some cap) written source target body)
+sections_limited check cap written source target body =
+    bind_limited (integer body) _ _ λ d r.
+    bind_limited (integer r) _ _ λ i t.
+    bind_limited (integer t) _ _ λ a p.
+    grind
+
+delta_limited : (check : Bool) (cap written : ℕ) (source body : Bytes)
+    → Limited (delta check None written source body) (delta check (Some cap) written source body)
+delta_limited check cap written source body =
+    bind_limited (integer body) _ _ λ n r.
+    bind_limited (byte r) _ _ λ flag t.
+    grind (sections_limited check cap written source n t)
+
+window_limited : (cap : ℕ) (source prior input : Bytes)
+    → Limited (window None source prior input) (window (Some cap) source prior input)
+window_limited cap source prior input =
+    bind_limited (segment source prior input) _ _ λ dict r.
+    bind_limited (integer r) _ _ λ n t.
+    bind_limited (piece n t) _ _ λ body rest.
+    grind (delta_limited dict.1 cap (length prior) dict.0 body)
+
+windows_limited : (fuel cap : ℕ) (source prior input : Bytes)
+    → Limited (windows fuel None source prior input) (windows fuel (Some cap) source prior input)
+windows_limited zero cap source prior input = inl refl
+windows_limited (suc fuel) cap source prior input =
+    let step = window None source prior input in
+    let full = λ (win tail : Bytes). windows fuel None source (prior ++ win) tail in
+    let bounded = λ (win tail : Bytes). windows fuel (Some cap) source (prior ++ win) tail in
+    let later = bind_limited step full bounded
+          (λ win tail. windows_limited fuel cap source (prior ++ win) tail) in
+    grind (window_limited cap source prior input, later)
+
+pub decoded_limited : (cap : ℕ) (source patch : Bytes)
+    → Limited (decode source patch) (decode_bounded source patch cap)
+decoded_limited cap source patch = start (header patch)
+  where
+    start : (r : Result Bytes Error)
+        → Limited (then_ok r (λ rest. windows (length rest) None source [] rest))
+                  (then_ok r (λ rest. windows (length rest) (Some cap) source [] rest))
+    start (Err _) = inl refl
+    start (Ok rest) = windows_limited (length rest) cap source [] rest

@@ -1,0 +1,253 @@
+-- Machine-checked concrete ITU-T X.690 / RFC 3279 / RFC 5480 / BIP-66 test vectors.
+-- Proved directly by definitional reduction (`refl`) in the AnTT kernel to anchor
+-- the formal specification to external standards (preventing vacuity or symmetric spec bugs).
+
+from Rattle.strict_der.specs.Bip66 use
+    check_bip66_signature_encoding, decode_bip66, is_valid_bip66_encoding, make_bip66_unsigned
+from Rattle.strict_der.specs.Der use
+    dcons, decode_der, der_bit_string, der_bool, der_context_cons, der_context_prim, der_int,
+    der_null, der_octet_string, der_oid, der_seq, der_set, dnil, try_encode_der
+from Rattle.strict_der.specs.Ecdsa use decode_ecdsa, encode_ecdsa, make_ecdsa_unsigned
+from Rattle.strict_der.specs.Length use encode_length, parse_length
+from Rattle.strict_der.specs.Oid use
+    decode_dotted_oid, decode_oid_arcs, decode_oid_scan, is_canonical_oid
+from Rattle.strict_der.specs.Primitives use
+    be_nat, bits_from, is_canonical_bit_string, normalize_pos_int, s_neg, s_nonneg,
+    strip_sign_zero, to_bits, twos_comp
+from Rattle.strict_der.specs.Tlv use parse_tlv
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+-- ---- X.690 §8.1.3 DER lengths
+
+pub vec_len_128 : encode_length 128 ≡ [ 129, 128 ]
+vec_len_128 = refl
+pub vec_len_256 : encode_length 256 ≡ [ 130, 1, 0 ]
+vec_len_256 = refl
+pub vec_len_65536 : encode_length 65536 ≡ [ 131, 1, 0, 0 ]
+vec_len_65536 = refl
+pub vec_len_16777216 : encode_length 16777216 ≡ [ 132, 1, 0, 0, 0 ]
+vec_len_16777216 = refl
+pub vec_reject_len_leading_zero : parse_length [ 130, 0, 128 ] ≡ none
+vec_reject_len_leading_zero = refl
+pub vec_reject_len_over_4_bytes : parse_length [ 133, 1, 0, 0, 0, 0 ] ≡ none
+vec_reject_len_over_4_bytes = refl
+pub vec_reject_len_ff : parse_length [ 255, 0 ] ≡ none
+vec_reject_len_ff = refl
+
+-- ---- RFC 3279 / ANSI X9.62 ECDSA-Sig-Value (valid & adversarial)
+
+pub vec_ecdsa_small : decode_ecdsa [ 48, 6, 2, 1, 1, 2, 1, 127 ] ≡ some (record { r = [ 1 ]; s = [ 127 ] })
+vec_ecdsa_small = refl
+pub vec_ecdsa_high_bit : decode_ecdsa [ 48, 8, 2, 2, 0, 128, 2, 2, 0, 255 ] ≡ some (record { r = [ 0, 128 ]; s = [ 0, 255 ] })
+vec_ecdsa_high_bit = refl
+pub vec_ecdsa_encode_high_bit : encode_ecdsa (record { r = [ 0, 128 ]; s = [ 0, 255 ] }) ≡ [ 48, 8, 2, 2, 0, 128, 2, 2, 0, 255 ]
+vec_ecdsa_encode_high_bit = refl
+
+pub vec_reject_leading_zero : decode_ecdsa [ 48, 7, 2, 2, 0, 1, 2, 1, 1 ] ≡ none
+vec_reject_leading_zero = refl
+pub vec_reject_nonminimal_len : decode_ecdsa [ 48, 129, 6, 2, 1, 1, 2, 1, 1 ] ≡ none
+vec_reject_nonminimal_len = refl
+pub vec_reject_nonminimal_inner_len : decode_ecdsa [ 48, 7, 2, 129, 1, 1, 2, 1, 1 ] ≡ none
+vec_reject_nonminimal_inner_len = refl
+pub vec_reject_indefinite_len : decode_ecdsa [ 48, 128, 2, 1, 1, 2, 1, 1, 0, 0 ] ≡ none
+vec_reject_indefinite_len = refl
+pub vec_reject_negative_r : decode_ecdsa [ 48, 6, 2, 1, 255, 2, 1, 1 ] ≡ none
+vec_reject_negative_r = refl
+pub vec_reject_zero_r : decode_ecdsa [ 48, 6, 2, 1, 0, 2, 1, 1 ] ≡ none
+vec_reject_zero_r = refl
+pub vec_reject_negative_s : decode_ecdsa [ 48, 6, 2, 1, 1, 2, 1, 128 ] ≡ none
+vec_reject_negative_s = refl
+pub vec_reject_zero_s : decode_ecdsa [ 48, 6, 2, 1, 1, 2, 1, 0 ] ≡ none
+vec_reject_zero_s = refl
+pub vec_reject_trailing_bytes : decode_ecdsa [ 48, 6, 2, 1, 1, 2, 1, 1, 0 ] ≡ none
+vec_reject_trailing_bytes = refl
+pub vec_reject_third_int : decode_ecdsa [ 48, 9, 2, 1, 1, 2, 1, 1, 2, 1, 1 ] ≡ none
+vec_reject_third_int = refl
+pub vec_reject_missing_s : decode_ecdsa [ 48, 3, 2, 1, 1 ] ≡ none
+vec_reject_missing_s = refl
+pub vec_reject_wrong_outer_tag : decode_ecdsa [ 49, 6, 2, 1, 1, 2, 1, 1 ] ≡ none
+vec_reject_wrong_outer_tag = refl
+pub vec_reject_wrong_inner_tag : decode_ecdsa [ 48, 6, 4, 1, 1, 2, 1, 1 ] ≡ none
+vec_reject_wrong_inner_tag = refl
+pub vec_reject_truncated : decode_ecdsa [ 48, 6, 2, 1, 1, 2, 2, 1 ] ≡ none
+vec_reject_truncated = refl
+
+-- ---- Primitive & Semantic X.690 ground-truth checks
+
+pub vec_twos_zero : twos_comp [ 0 ] ≡ s_nonneg 0
+unfolding twos_comp be_nat
+vec_twos_zero = refl
+pub vec_twos_neg1 : twos_comp [ 255 ] ≡ s_neg 1
+unfolding twos_comp be_nat
+vec_twos_neg1 = refl
+pub vec_twos_neg128 : twos_comp [ 128 ] ≡ s_neg 128
+unfolding twos_comp be_nat
+vec_twos_neg128 = refl
+pub vec_twos_neg129 : twos_comp [ 255, 127 ] ≡ s_neg 129
+unfolding twos_comp be_nat
+vec_twos_neg129 = refl
+pub vec_twos_pos128 : twos_comp [ 0, 128 ] ≡ s_nonneg 128
+unfolding twos_comp be_nat
+vec_twos_pos128 = refl
+
+pub vec_reject_int_empty : decode_der 0 [ 2, 0 ] ≡ none
+vec_reject_int_empty = refl
+pub vec_reject_int_redundant_ff : decode_der 0 [ 2, 2, 255, 128 ] ≡ none
+vec_reject_int_redundant_ff = refl
+pub vec_der_int_neg1 : decode_der 0 [ 2, 1, 255 ] ≡ some (der_int [ 255 ])
+vec_der_int_neg1 = refl
+pub vec_der_bool_false : decode_der 0 [ 1, 1, 0 ] ≡ some (der_bool false)
+vec_der_bool_false = refl
+pub vec_der_bool_true : decode_der 0 [ 1, 1, 255 ] ≡ some (der_bool true)
+vec_der_bool_true = refl
+pub vec_reject_bool_01 : decode_der 4 [ 1, 1, 1 ] ≡ none
+vec_reject_bool_01 = refl
+pub vec_der_null : decode_der 0 [ 5, 0 ] ≡ some der_null
+vec_der_null = refl
+pub vec_reject_null_nonempty : decode_der 0 [ 5, 1, 0 ] ≡ none
+vec_reject_null_nonempty = refl
+pub vec_reject_bit_empty_content : decode_der 0 [ 3, 0 ] ≡ none
+vec_reject_bit_empty_content = refl
+pub vec_reject_bit_unused_8 : is_canonical_bit_string 8 [ 0 ] ≡ false
+vec_reject_bit_unused_8 = refl
+pub vec_reject_bit_pad : is_canonical_bit_string 1 [ 1 ] ≡ false
+vec_reject_bit_pad = refl
+pub vec_reject_bit_empty_unused : is_canonical_bit_string 1 [] ≡ false
+vec_reject_bit_empty_unused = refl
+
+-- ---- OIDs (RFC 5480 `id-ecPublicKey`, X.520 `commonName`, §8.19.4 dotted arcs)
+
+pub vec_oid_ec_public_key : decode_oid_arcs [ 42, 134, 72, 206, 61, 2, 1 ] ≡ some [ 42, 840, 10045, 2, 1 ]
+unfolding decode_oid_arcs decode_oid_scan
+vec_oid_ec_public_key = refl
+pub vec_oid_16384 : decode_oid_arcs [ 85, 129, 128, 0 ] ≡ some [ 85, 16384 ]
+unfolding decode_oid_arcs decode_oid_scan
+vec_oid_16384 = refl
+pub vec_reject_oid_empty : is_canonical_oid [] ≡ false
+vec_reject_oid_empty = refl
+pub vec_reject_oid_pad : is_canonical_oid [ 85, 128, 4 ] ≡ false
+vec_reject_oid_pad = refl
+pub vec_reject_oid_truncated : is_canonical_oid [ 85, 129 ] ≡ false
+vec_reject_oid_truncated = refl
+pub vec_dotted_oid_ec_public_key : decode_dotted_oid [ 42, 134, 72, 206, 61, 2, 1 ] ≡ some [ 1, 2, 840, 10045, 2, 1 ]
+unfolding decode_dotted_oid decode_oid_arcs decode_oid_scan
+vec_dotted_oid_ec_public_key = refl
+pub vec_dotted_oid_common_name : decode_dotted_oid [ 85, 4, 3 ] ≡ some [ 2, 5, 4, 3 ]
+unfolding decode_dotted_oid decode_oid_arcs decode_oid_scan
+vec_dotted_oid_common_name = refl
+pub vec_dotted_oid_arc2_large : decode_dotted_oid [ 129, 0 ] ≡ some [ 2, 48 ]
+unfolding decode_dotted_oid decode_oid_arcs decode_oid_scan
+vec_dotted_oid_arc2_large = refl
+
+-- ---- DER AST, depth bounds, validating encoder, & unsigned scalar normalization
+
+pub vec_depth_bomb_reject : decode_der 2 [ 48, 4, 48, 2, 48, 0 ] ≡ none
+vec_depth_bomb_reject = refl
+pub vec_depth_bomb_ok : decode_der 3 [ 48, 4, 48, 2, 48, 0 ] ≡ some (der_seq (dcons (der_seq (dcons (der_seq dnil) dnil)) dnil))
+vec_depth_bomb_ok = refl
+pub vec_der_bit_string : decode_der 0 [ 3, 2, 3, 248 ] ≡ some (der_bit_string 3 [ 248 ])
+vec_der_bit_string = refl
+pub vec_der_octet_string : decode_der 0 [ 4, 2, 171, 205 ] ≡ some (der_octet_string [ 171, 205 ])
+vec_der_octet_string = refl
+pub vec_der_oid : decode_der 0 [ 6, 3, 85, 4, 3 ] ≡ some (der_oid [ 85, 4, 3 ])
+vec_der_oid = refl
+pub vec_to_bits_msb_first : to_bits 2 [ 108 ] ≡ [ false, true, true, false, true, true ]
+unfolding to_bits bits_from
+vec_to_bits_msb_first = refl
+pub vec_try_encode_reject_noncanon_int : try_encode_der 1 (der_int [ 0, 1 ]) ≡ none
+vec_try_encode_reject_noncanon_int = refl
+pub vec_try_encode_reject_depth0_seq : try_encode_der 0 (der_seq dnil) ≡ none
+vec_try_encode_reject_depth0_seq = refl
+pub vec_try_encode_ok_seq : try_encode_der 1 (der_seq dnil) ≡ some [ 48, 0 ]
+vec_try_encode_ok_seq = refl
+
+pub vec_norm_high_bit : normalize_pos_int [ 0, 0, 128 ] ≡ some [ 0, 128 ]
+vec_norm_high_bit = refl
+pub vec_norm_low_bit : normalize_pos_int [ 0, 0, 127 ] ≡ some [ 127 ]
+vec_norm_low_bit = refl
+pub vec_norm_zero : normalize_pos_int [ 0, 0 ] ≡ none
+vec_norm_zero = refl
+pub vec_norm_empty : normalize_pos_int [] ≡ none
+vec_norm_empty = refl
+pub vec_ecdsa_unsigned : make_ecdsa_unsigned [ 239 ] [ 0, 127 ] ≡ some (record { r = [ 0, 239 ]; s = [ 127 ] })
+vec_ecdsa_unsigned = refl
+
+-- ---- Exact Bitcoin BIP-66 (`DER || [sighash]`)
+
+pub vec_bip66_valid_small : is_valid_bip66_encoding [ 48, 6, 2, 1, 1, 2, 1, 127, 1 ] ≡ true
+vec_bip66_valid_small = refl
+pub vec_bip66_decode_small : decode_bip66 [ 48, 6, 2, 1, 1, 2, 1, 127, 1 ] ≡ some (record { r = [ 1 ]; s = [ 127 ]; sighash = 1 })
+vec_bip66_decode_small = refl
+pub vec_bip66_accepts_zero_r : is_valid_bip66_encoding [ 48, 6, 2, 1, 0, 2, 1, 1, 1 ] ≡ true
+vec_bip66_accepts_zero_r = refl
+pub vec_bip66_rejects_empty : is_valid_bip66_encoding [] ≡ false
+vec_bip66_rejects_empty = refl
+pub vec_bip66_rejects_missing_sighash : is_valid_bip66_encoding [ 48, 6, 2, 1, 1, 2, 1, 127 ] ≡ false
+vec_bip66_rejects_missing_sighash = refl
+pub vec_bip66_rejects_leading_zero : is_valid_bip66_encoding [ 48, 7, 2, 2, 0, 1, 2, 1, 1, 1 ] ≡ false
+vec_bip66_rejects_leading_zero = refl
+pub vec_bip66_rejects_negative_s : is_valid_bip66_encoding [ 48, 6, 2, 1, 1, 2, 1, 128, 1 ] ≡ false
+vec_bip66_rejects_negative_s = refl
+pub vec_bip66_make_unsigned : make_bip66_unsigned [ 239 ] [ 0, 127 ] 1 ≡ some (record { r = [ 0, 239 ]; s = [ 127 ]; sighash = 1 })
+vec_bip66_make_unsigned = refl
+pub vec_bip66_check_empty : check_bip66_signature_encoding [] ≡ true
+vec_bip66_check_empty = refl
+
+-- ---- TLV tag boundaries (X.690 §8.1.2.4, EOC) & `strip_sign_zero`
+
+pub vec_reject_tlv_high_tag_1f : parse_tlv [ 31, 1, 0 ] ≡ none
+vec_reject_tlv_high_tag_1f = refl
+pub vec_reject_tlv_high_tag_9f : parse_tlv [ 159, 32, 2, 1, 1 ] ≡ none
+vec_reject_tlv_high_tag_9f = refl
+pub vec_reject_tlv_eoc_00 : parse_tlv [ 0, 0 ] ≡ none
+vec_reject_tlv_eoc_00 = refl
+pub vec_reject_tlv_univ0_20 : parse_tlv [ 32, 0 ] ≡ none
+vec_reject_tlv_univ0_20 = refl
+pub vec_reject_der_constructed_bit_string : decode_der 0 [ 35, 2, 0, 0 ] ≡ none
+vec_reject_der_constructed_bit_string = refl
+pub vec_strip_sign_zero_padded : strip_sign_zero [ 0, 128 ] ≡ [ 128 ]
+vec_strip_sign_zero_padded = refl
+pub vec_strip_sign_zero_zero : strip_sign_zero [ 0 ] ≡ [ 0 ]
+vec_strip_sign_zero_zero = refl
+
+-- ---- X.690 §11.6 SET (canonical sorting) & Context-Specific tags (`[0]..[30]`)
+
+pub vec_der_set_empty : decode_der 1 [ 49, 0 ] ≡ some (der_set dnil)
+vec_der_set_empty = refl
+pub vec_der_set_sorted : decode_der 1 [ 49, 6, 2, 1, 1, 2, 1, 2 ] ≡ some (der_set (dcons (der_int [ 1 ]) (dcons (der_int [ 2 ]) dnil)))
+vec_der_set_sorted = refl
+pub vec_der_set_equal_elems : decode_der 1 [ 49, 6, 2, 1, 1, 2, 1, 1 ] ≡ some (der_set (dcons (der_int [ 1 ]) (dcons (der_int [ 1 ]) dnil)))
+vec_der_set_equal_elems = refl
+pub vec_reject_set_unsorted : decode_der 1 [ 49, 6, 2, 1, 2, 2, 1, 1 ] ≡ none
+vec_reject_set_unsorted = refl
+pub vec_reject_set_unsorted_tags : decode_der 1 [ 49, 5, 5, 0, 2, 1, 1 ] ≡ none
+vec_reject_set_unsorted_tags = refl
+pub vec_reject_set_depth0 : decode_der 0 [ 49, 0 ] ≡ none
+vec_reject_set_depth0 = refl
+pub vec_try_encode_set_unsorted : try_encode_der 1 (der_set (dcons (der_int [ 2 ]) (dcons (der_int [ 1 ]) dnil))) ≡ none
+vec_try_encode_set_unsorted = refl
+pub vec_try_encode_set_sorted : try_encode_der 1 (der_set (dcons (der_int [ 1 ]) (dcons (der_int [ 2 ]) dnil))) ≡ some [ 49, 6, 2, 1, 1, 2, 1, 2 ]
+vec_try_encode_set_sorted = refl
+
+pub vec_der_ctx_prim_0 : decode_der 0 [ 128, 2, 171, 205 ] ≡ some (der_context_prim 0 [ 171, 205 ])
+vec_der_ctx_prim_0 = refl
+pub vec_der_ctx_prim_30 : decode_der 0 [ 158, 1, 7 ] ≡ some (der_context_prim 30 [ 7 ])
+vec_der_ctx_prim_30 = refl
+pub vec_reject_ctx_prim_31 : decode_der 0 [ 159, 1, 7 ] ≡ none
+vec_reject_ctx_prim_31 = refl
+pub vec_try_encode_reject_ctx_prim_31 : try_encode_der 1 (der_context_prim 31 [ 7 ]) ≡ none
+vec_try_encode_reject_ctx_prim_31 = refl
+-- X.509 v3 `[0] EXPLICIT Version` = `0xA0 0x03 0x02 0x01 0x02`
+pub vec_der_ctx_cons_0_explicit : decode_der 1 [ 160, 3, 2, 1, 2 ] ≡ some (der_context_cons 0 (dcons (der_int [ 2 ]) dnil))
+vec_der_ctx_cons_0_explicit = refl
+pub vec_der_ctx_cons_30 : decode_der 1 [ 190, 0 ] ≡ some (der_context_cons 30 dnil)
+vec_der_ctx_cons_30 = refl
+pub vec_reject_ctx_cons_31 : decode_der 1 [ 191, 0 ] ≡ none
+vec_reject_ctx_cons_31 = refl
+pub vec_reject_ctx_cons_depth0 : decode_der 0 [ 160, 0 ] ≡ none
+vec_reject_ctx_cons_depth0 = refl
+pub vec_try_encode_reject_ctx_cons_31 : try_encode_der 1 (der_context_cons 31 dnil) ≡ none
+vec_try_encode_reject_ctx_cons_31 = refl

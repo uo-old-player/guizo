@@ -1,0 +1,18 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "lsp-header-bound"
+fault = "The commit that corrected it in rattlelang (rattlelang/rattle 96705085ca220c0f1839147a05b30505c15e55a0)."
+title = "A header line with no end"
+anchor = "lsp-header-bound"
+part = "The language server"
+base = "The server read a header line of a message to its end, however long it was. A second length header took the place of the first one."
+here = "A header line has a limit, and a second length is refused."
+credit = "The correction and its tests are by Aniket Kumar, of the fork rattlelang/rattle."
+author = "Aniket Kumar"
+from = ["https://github.com/rattlelang/rattle/commit/96705085ca220c0f1839147a05b30505c15e55a0"]
+patch_ids = ["0e8a5804b66c02ac11d9738a0b9ec91ee9597b37"]
+commit = "6c866b8acf2204a7ea4e070d4424dc1322139cc7"
+tests = "-p antt-lsp --lib tests::framing_rejects"
+fails = ["tests::framing_rejects_an_overlong_header_line_and_a_duplicate_content_length"]

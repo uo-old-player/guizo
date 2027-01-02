@@ -1,0 +1,35 @@
+filetime 0.2.29, MIT OR Apache-2.0, https://github.com/alexcrichton/filetime
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/unix/linux.rs
++++ b/src/unix/linux.rs
+@@ -35,7 +35,7 @@
+         if rc == 0 {
+             return Ok(());
+         }
+-        let err = io::Error::last_os_error();
++        let err = io::Error::from_raw_os_error(unsafe { *libc::__errno_location() });
+         if err.raw_os_error() == Some(libc::ENOSYS) {
+             INVALID.store(true, SeqCst);
+         } else {
+--- a/src/unix/utimensat.rs
++++ b/src/unix/utimensat.rs
+@@ -32,6 +32,6 @@
+     if rc == 0 {
+         Ok(())
+     } else {
+-        Err(io::Error::last_os_error())
++        Err(io::Error::from_raw_os_error(unsafe { *libc::__errno_location() }))
+     }
+ }
+--- a/src/unix/utimes.rs
++++ b/src/unix/utimes.rs
+@@ -52,7 +52,7 @@
+     return if rc == 0 {
+         Ok(())
+     } else {
+-        Err(io::Error::last_os_error())
++        Err(io::Error::from_raw_os_error(unsafe { *libc::__errno_location() }))
+     };
+ }
+ 

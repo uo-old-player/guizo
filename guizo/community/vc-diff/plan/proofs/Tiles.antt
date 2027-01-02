@@ -1,0 +1,74 @@
+from Prim.Native.Nat use zero, suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, min
+from native.List use get_or, length, lengths, elements, take, take-suc, take-length
+from native.Nat use mod-eq_of_lt, mod-eq-sub-mod, add-mod_left
+from std.List use [], ◌∷◌, ◌++◌, append_assoc, append-nil
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+from Rattle.format.specs.Reader use Bytes
+from Rattle.format.specs.Instructions use copy_back
+from Rattle.plan.specs use tile, Known
+from Rattle.plan.types use Pattern
+
+pub tile_length : (s : Bytes) (n : ℕ) → length (tile s n) ≡ n
+tile_length s zero = refl
+tile_length s (suc n) = grind (lengths, tile_length s n)
+
+pub at_tile : (s : Bytes) (n i : ℕ) → i < n →
+    get_or (tile s n) i 0 ≡ get_or s (i % length s) 0
+at_tile s zero i lt = absurd omega
+at_tile s (suc n) i lt =
+    let cases : (i < n) ⊎ (i ≡ n) = omega in
+    elim cases [
+      | inl before ↦ grind (tile_length, elements, at_tile s n i before)
+      | inr last ↦ grind (tile_length, elements)
+    ]
+
+-- Relate each byte, including bytes read from the newly emitted prefix.
+extend : (p : Pattern) (xs : Bytes) (d n k : ℕ) → Known p xs →
+    p.start + d ≡ length xs → 1 ≤ d → min n d ≤ p.count →
+    (d < n → d ≡ length p.literal.now) → k ≤ n →
+    copy_back n d xs ≡ copy_back (n - k) d (xs ++ tile p.literal.now k)
+extend p xs d n zero known start positive bound period fits = grind append-nil
+extend p xs d n (suc k) known start positive bound period fits =
+    let s = p.literal.now in
+    let ys = xs ++ tile s k in
+    let prev = extend p xs d n k known start positive bound period omega in
+    let remaining : n - k ≡ suc (n - suc k) = omega in
+    let cases : (k < d) ⊎ (d ≤ k) = omega in
+    let equal : get_or ys (length ys - d) 0 ≡ get_or s (k % length s) 0 =
+        elim cases [
+          | inl old ↦ grind (lengths, elements, tile_length, known.1 k (grind))
+          | inr new ↦
+              let same = period omega in
+              let index : k % length s ≡ (k - length s) % length s = mod-eq-sub-mod omega in
+              grind (lengths, elements, tile_length, at_tile s k (k - d) omega)
+        ] in
+    prev ∙ ap (λ m. copy_back m d ys) remaining ∙ grind append_assoc
+
+pub periodic : (p : Pattern) (xs : Bytes) (d n : ℕ) → Known p xs →
+    p.start + d ≡ length xs → 1 ≤ d → min n d ≤ p.count →
+    (d < n → d ≡ length p.literal.now) →
+    copy_back n d xs ≡ xs ++ tile p.literal.now n
+periodic p xs d n known start positive bound period =
+    let ok = extend p xs d n n known start positive bound period omega in
+    let done : n - n ≡ 0 = omega in
+    ok ∙ ap (λ m. copy_back m d (xs ++ tile p.literal.now n)) done
+
+pub short : (s : Bytes) (k : ℕ) → k ≤ length s → tile s k ≡ take k s
+short s zero bound = refl
+short s (suc k) bound =
+    let lt : k < length s = omega in
+    grind (short s k omega, take-suc s k 0 lt, mod-eq_of_lt lt)
+
+plus : (s : Bytes) (n : ℕ) → tile s (length s + n) ≡ s ++ tile s n
+plus s zero = grind (short s (length s) omega, take-length, append-nil)
+plus s (suc n) =
+    let eq : length s + suc n ≡ suc (length s + n) = omega in
+    ap (tile s) eq ∙ grind (plus s n, add-mod_left (length s) n, append_assoc)
+
+pub build : (s : Bytes) (n : ℕ) → 1 ≤ length s →
+    copy_back n (length s) s ≡ tile s (length s + n)
+build s n pos =
+    let p : Pattern = record { start = 0; count = length s; literal = record { now = s } } in
+    let known : Known p s = (omega, λ i lt. grind (mod-eq_of_lt lt)) in
+    periodic p s (length s) n known omega pos (grind) (λ _. refl) ∙ sym (plus s n)

@@ -3,13 +3,13 @@
 
 -- What `print_matching_lines` prints for a pattern and a text, what it may have done at any time, and how it ends.
 --
--- What a pattern means is said in coilregex: its `specs/Syntax.antt` says which expression a pattern stands for, and
--- its `specs/Meaning.antt` which parts of a text match an expression.
+-- What a pattern means is said in coilregex: its `specs/Syntax.antt` says which expression a pattern stands for
+-- and where a match has to be, and its `specs/Meaning.antt` which parts of a text match an expression.
 
 from Prim.Native.Nat use ℕ
 use Rattle.cli.specs.Filter as filter
-from Rattle.coilregex.specs.Machine use meaning
-from Rattle.coilregex.specs.Meaning use Expression, IsMatch
+from Rattle.coilregex.specs.Meaning use IsPlaced, Pattern
+from Rattle.coilregex.specs.Results use wanted
 from Rattle.coilregex.specs.Syntax use IsPattern
 from Rattle.coilregex.types use regex-Regex as Regex
 from Rattle.std.specs.System.Io use Exchange, bytes_in, bytes_out
@@ -38,17 +38,17 @@ lines text = lines_after [] text
 
 -- ---- What is printed
 
--- Some part of the line matches the expression.
-abbrev pub HasMatch : Expression → (line : List ℕ) → Type 0
-HasMatch it line = (start : ℕ) × (end : ℕ) × IsMatch it line start end
+-- Some part of the line matches the expression, and is where ^ and $ say.
+abbrev pub HasMatch : Pattern → (line : List ℕ) → Type 0
+HasMatch it line = (start : ℕ) × (end : ℕ) × IsPlaced it line start end
 
 -- A line with a match adds itself and an end, and a line without one adds nothing.
-abbrev pub Adds : Expression → (line added : List ℕ) → Type 0
+abbrev pub Adds : Pattern → (line added : List ℕ) → Type 0
 Adds it line added =
     (HasMatch it line × (added ≡ line ++ [ 10 ])) ⊎ ((¬ HasMatch it line) × (added ≡ []))
 
 -- What the lines add, one after the other.
-abbrev pub IsReport : Expression → (lines : List (List ℕ)) (printed : List ℕ) → Type 0
+abbrev pub IsReport : Pattern → (lines : List (List ℕ)) (printed : List ℕ) → Type 0
 IsReport it [] printed = printed ≡ []
 IsReport it (line ∷ rest) printed =
     (added : List ℕ) × (others : List ℕ)
@@ -56,14 +56,14 @@ IsReport it (line ∷ rest) printed =
 
 -- ---- What it is asked
 
--- The arguments are the program's own name and a pattern, and the pattern stands for this expression.
-abbrev pub Asks : (arguments : List (List ℕ)) → Expression → Type 0
+-- The arguments are the program's own name and a pattern, and this is what the pattern stands for.
+abbrev pub Asks : (arguments : List (List ℕ)) → Pattern → Type 0
 Asks arguments it =
     (name : List ℕ) × (pattern : List ℕ) × (arguments ≡ [ name, pattern ]) × IsPattern pattern it
 
 abbrev pub IsAnswer : (arguments : List (List ℕ)) (text printed : List ℕ) → Type 0
 IsAnswer arguments text printed =
-    (it : Expression) × Asks arguments it × IsReport it (lines text) printed
+    (it : Pattern) × Asks arguments it × IsReport it (lines text) printed
 
 -- ---- What it does
 
@@ -89,7 +89,7 @@ pub data Ends (arguments : List (List ℕ)) (calls : List Exchange) (status : �
       → status ≡ cond (eqb (length (bytes_out 1 calls)) 0) 1 0
       → Ends arguments calls status
   -- The arguments ask for nothing. It has only said so.
-  refuses : ((it : Expression) → Asks arguments it → ⊥)
+  refuses : ((it : Pattern) → Asks arguments it → ⊥)
       → Says [] calls
       → status ≡ 2
       → Ends arguments calls status
@@ -102,9 +102,9 @@ pub data Ends (arguments : List (List ℕ)) (calls : List Exchange) (status : �
 
 -- ---- What its functions say
 
--- The expression that the code made from a pattern. It matches what the one of the pattern does.
-abbrev pub meant : Regex → Expression
-meant it = meaning it.node
+-- What the code made from a pattern. It matches what the pattern does, and in the same places.
+abbrev pub meant : Regex → Pattern
+meant it = wanted it
 
-abbrev pub Appends : Expression → (line before after : List ℕ) → Type 0
+abbrev pub Appends : Pattern → (line before after : List ℕ) → Type 0
 Appends it line before after = (added : List ℕ) × (after ≡ before ++ added) × Adds it line added

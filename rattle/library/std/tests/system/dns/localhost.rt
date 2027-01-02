@@ -1,0 +1,13 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! No name server is asked about `localhost` or a name under it.
+
+use std::net::ToSocketAddrs;
+
+#[unconfined]
+fn main() {
+    for host in ["localhost.", "app.localhost", "a.b.LocalHost."] {
+        println!("{host} {:?}", (host, 80).to_socket_addrs().map(|mut found| found.next()).ok());
+    }
+}

@@ -6,6 +6,8 @@
 
 use antt_elab::elab::error::ElabError;
 use antt_elab::hash::Map;
+use antt_elab::matter::Matter;
+use antt_elab::matter::scope::Finding;
 use antt_elab::session::{CheckOptions, MemoryModules, ModuleReport, Status, check_modules};
 
 const TYPES: &str = "\
@@ -122,14 +124,17 @@ fn assert_glob_covers_library(
         .find(needle)
         .unwrap_or_else(|| panic!("{label}: needle `{needle}` not found in test source"));
     let errs = all_errors(report);
-    // The words and not the kind of the refusal, so that these tests still compile where there is no such kind.
-    let words = format!("where it means the library `{expected_name}`");
-    let found = errs
-        .iter()
-        .any(|e| e.span.start as usize >= body_offset && e.message.to_string().contains(&words));
+    let found = errs.iter().any(|e| {
+        e.span.start as usize >= body_offset
+            && matches!(
+                e.message.matter(),
+                Some(Matter::Scope(f))
+                    if matches!(f.as_ref(), Finding::GlobCoversALibrary { name, .. } if name.spelled() == expected_name)
+            )
+    });
     assert!(
         found,
-        "{label}: expected a refusal of the covered library `{expected_name}` at/after byte {body_offset} (`{needle}`), got errors: {errs:?}"
+        "{label}: expected GlobCoversALibrary for `{expected_name}` at/after byte {body_offset} (`{needle}`), got errors: {errs:?}"
     );
 }
 

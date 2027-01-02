@@ -1,0 +1,88 @@
+//! Direct decoding for JSON arrays of unsigned byte literals.
+//! Reject fractions, exponents, signs and out-of-range numbers.
+use super::Parser;
+ghost { from native.List use get_elem?, get_or };
+use crate::Error;
+use std::simd::prelude::{SimdPartialOrd, u8x32};
+
+pub fn from_slice(input: &[u8]) -> Result<Vec<u8>, Error> {
+    decode(input, true)
+}
+
+/// Reference path for differential testing and performance comparisons.
+pub fn from_slice_scalar(input: &[u8]) -> Result<Vec<u8>, Error> {
+    decode(input, false)
+}
+
+#[inline(always)]
+fn decode(input: &[u8], blocks: bool) -> Result<Vec<u8>, Error> {
+    let mut p = Parser { input, pos: 0 };
+    p.space();
+    if !p.eat(b'[') { return Err(Error::Syntax(p.pos)); }
+    p.space();
+    let mut out = Vec::with_capacity(input.len() / 2);
+    if !p.eat(b']') {
+        // Stop probing at the first irregular block. Rechecking nearly the
+        // same 64 bytes at every scalar element penalizes mixed-width data.
+        if blocks { p.digit_runs(&mut out); }
+        loop {
+            p.space();
+            out.push(p.byte()?);
+            p.space();
+            if p.eat(b']') { break; }
+            if !p.eat(b',') { return Err(Error::Syntax(p.pos)); }
+        }
+    }
+    p.space();
+    if p.pos == input.len() { Ok(out) } else { Err(Error::Syntax(p.pos)) }
+}
+
+impl<'a> Parser<'a> {
+    /// Consume only complete groups of 32 digit-comma pairs. The scalar
+    /// parser must still read a value after the final comma.
+    #[inline(always)]
+    fn digit_runs(&mut self, out: &mut Vec<u8>) {
+        while self.pos < self.input.len() {
+            if self.input.len() - self.pos < 64 { break; }
+            let a = u8x32::from_slice(&self.input[self.pos..]);
+            let b = u8x32::from_slice(&self.input[self.pos + 32..]);
+            let Some(values) = unpack(a, b) else { break; };
+            out.extend_from_bytes(&values);
+            self.pos += 64;
+        }
+    }
+
+    fn byte(&mut self) -> Result<u8, Error> {
+        if self.eat(b'0') { return Ok(0); }
+        let start = self.pos;
+        let mut n: u8 = 0;
+        while self.pos < self.input.len() {
+            let c = self.input[self.pos];
+            if c < b'0' || c > b'9' { break; }
+            let next = (n as u16) * 10 + (c - b'0') as u16;
+            if next > 255 { return Err(Error::Syntax(self.pos)); }
+            n = next as u8;
+            self.pos += 1;
+        }
+        if self.pos == start { Err(Error::Syntax(start)) } else { Ok(n) }
+    }
+}
+
+/// Check both the separators and each numeric value, including wrapping subtraction.
+#[inline(always)]
+#[total]
+fn unpack(a: u8x32, b: u8x32) -> Option<[u8; 32]>
+    ensures {
+        (values : List ℕ) → result ≡ Some values → (i : ℕ) → i < 32 →
+        (get_or values i 0 < 10)
+        × (get_elem? (a ++ b) (2 * i) ≡ Some (48 + get_or values i 0))
+        × (get_elem? (a ++ b) (2 * i + 1) ≡ Some 44)
+    }
+{
+    let (digits, commas) = a.deinterleave(b);
+    let values = digits - u8x32::splat(b'0');
+    if commas != u8x32::splat(b',') || values.simd_gt(u8x32::splat(9)).any() {
+        return None;
+    }
+    Some(values.to_array())
+}

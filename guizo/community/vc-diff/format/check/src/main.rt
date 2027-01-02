@@ -1,0 +1,57 @@
+//! Candidate for oracle/run_diff.py. Usage is check SOURCE PATCH OUTPUT.
+
+#![targets("x86_64-linux")]
+
+use format::DecodeError;
+use std::{env, fs, io};
+
+const STDERR: u32 = 2;
+
+#[total]
+fn diagnostic(error: DecodeError) -> &'static str {
+    match error {
+        DecodeError::InvalidMagic => "ERR:InvalidMagic\n",
+        DecodeError::UnsupportedVersion => "ERR:UnsupportedVersion\n",
+        DecodeError::UnsupportedFeature => "ERR:UnsupportedFeature\n",
+        DecodeError::Truncated => "ERR:Truncated\n",
+        DecodeError::TruncatedVarint => "ERR:TruncatedVarint\n",
+        DecodeError::IntegerOverflow => "ERR:IntegerOverflow\n",
+        DecodeError::InvalidWindowBounds => "ERR:InvalidWindowBounds\n",
+        DecodeError::InvalidAddress => "ERR:InvalidAddress\n",
+        DecodeError::CrossSegmentCopy => "ERR:CrossSegmentCopy\n",
+        DecodeError::OutputTooSmall => "ERR:OutputTooSmall\n",
+        DecodeError::ChecksumMismatch => "ERR:ChecksumMismatch\n",
+        DecodeError::SizeMismatch => "ERR:SizeMismatch\n",
+    }
+}
+
+#[unconfined]
+fn run() -> io::Result<u8> {
+    let mut args = env::args_os();
+    let _program = args.next();
+    let (Some(source), Some(patch), Some(output), None) =
+        (args.next(), args.next(), args.next(), args.next()) else {
+        return Ok(2);
+    };
+
+    let source_bytes = fs::read(source)?;
+    let patch_bytes = fs::read(patch)?;
+    match format::decode(&source_bytes, &patch_bytes) {
+        Ok(bytes) => {
+            fs::write(output, bytes.as_slice())?;
+            Ok(0)
+        }
+        Err(error) => {
+            io::write_all(STDERR, diagnostic(error).as_bytes())?;
+            Ok(1)
+        }
+    }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    match run() {
+        Ok(status) => status,
+        Err(_) => 3,
+    }
+}

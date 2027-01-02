@@ -1,0 +1,6 @@
+pub mod Allows
+from Rattle.addresses.types use Cache
+from Rattle.format.types use instructions-Cache as Reference
+
+abbrev pub view : Cache → Reference
+view c = record { near = c.near; same = c.same; slot = c.slot }

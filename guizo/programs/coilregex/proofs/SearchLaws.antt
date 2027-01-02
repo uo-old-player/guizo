@@ -2,7 +2,7 @@
 --
 -- From iluebbe/coilregex, coilregex/proofs/SearchLaws.antt, commit
 -- 5699f986b129d503f6bdb610dc2fe2850ac99053, under Apache-2.0.
--- Modified by the Guizo project: this note was added, and nothing else changed.
+-- Modified by the Guizo project: other files may use `order`, and nothing else changed.
 
 -- What a search knows after each byte, and that it finds the first match and its longest end.
 
@@ -21,7 +21,7 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use Path, ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-order : (a b : ℕ) → (a < b) ⊎ ((a ≡ b) ⊎ (b < a))
+pub order : (a b : ℕ) → (a < b) ⊎ ((a ≡ b) ⊎ (b < a))
 order a b = grind
 
 length-more : (read : List ℕ) (byte : ℕ) → length (read ++ [ byte ]) ≡ suc (length read)

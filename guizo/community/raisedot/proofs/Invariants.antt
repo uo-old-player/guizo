@@ -1,0 +1,299 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌≤◌
+from Rattle.core.specs.Text.Utf8 use encode_all
+from Rattle.raisedot.crate.given use
+    blocks-impl-Frame-blocks-given, blocks-impl-Part-of-given, columns-one_column-given,
+    columns-spell-given, curve-impl-Canvas-curve-given, dither-impl-Canvas-dither-given,
+    edit-impl-Canvas-merge-given, frame-impl-Frame-draw-given, frame-impl-Frame-paste-given,
+    frame-impl-Frame-tint-given, frame-impl-Frame-write-given, impl-Canvas-push_row-given,
+    impl-Canvas-render-given, line-impl-Canvas-line-given, looks-impl-Frame-ascii-given,
+    picture-impl-Picture-cropped-given, picture-impl-Picture-from_fn-given,
+    picture-impl-Picture-from_rgba-given, picture-impl-Picture-scaled-given,
+    polygon-impl-Canvas-fill_polygon-given, polygon-impl-Canvas-trail-given, polygon-stretch-given,
+    raw-impl-RawPixels-a-fitted-given, screen-impl-Frame-render-given, screen-impl-Frame-text-given,
+    screen-impl-Screen-show-given, screen-impl-Screen-shows_all-given,
+    shape-impl-Canvas-ellipse-given, shape-impl-Canvas-fill_ellipse-given,
+    shape-impl-Canvas-fill_rectangle-given, shape-impl-Canvas-span_around-given, topmost-given
+from Rattle.raisedot.crate.proofs.Cells use Joined, row_done, rows_done
+from Rattle.raisedot.crate.proofs.Lengths use IsShort
+from Rattle.raisedot.crate.proofs.Line use before
+from Rattle.raisedot.crate.proofs.Polygon use FilledUpTo, StretchLeft, TrailLeft
+from Rattle.raisedot.crate.proofs.Raster use
+    CroppedUpTo, HasCells, LaysUpTo, PastesUpTo, RuledUpTo, TopmostUpTo, WritesUpTo, scanned
+from Rattle.raisedot.crate.proofs.Showing use Part, Place, SameUpTo, Start
+from Rattle.raisedot.specs use Draws, rows_text, segment, symbols
+from Rattle.raisedot.specs.Columns use in_columns
+from Rattle.raisedot.specs.Frames use Tints, shade
+from Rattle.raisedot.specs.Shapes use box, enclosed, outline, oval, pieces, run
+from Rattle.raisedot.specs.Terminal use ArePrinted, IsLine, Leads, lines, written
+from Rattle.raisedot.types use screen-Pen
+from RattleIntegers.Integer use magnitude, pos, ◌+ℤ◌, ◌-ℤ◌, ◌≤ℤ◌
+from RattleOwnership.References use MutValue
+from native.List use length
+from std.Bool use false, true
+from std.List use List, ◌++◌
+from std.Option use none
+from std.Path use ◌≡◌
+
+abbrev pub impl-Canvas-push_row {𝓁} : impl-Canvas-push_row-given {𝓁, _}
+impl-Canvas-push_row = record {
+  loop-column = λ now.
+      now.text.old ≡ now.args.text.old
+        ++ encode_all (symbols now.args.self.now now.args.row now.column);
+}
+
+abbrev pub impl-Canvas-render {𝓁} : impl-Canvas-render-given {𝓁, _}
+impl-Canvas-render = record { loop-row = λ now. now.text ≡ rows_text now.args.self.now now.row }
+
+abbrev pub line-impl-Canvas-line {𝓁} : line-impl-Canvas-line-given {𝓁, _}
+line-impl-Canvas-line = record {
+  loop-i = λ now.
+      Draws (before now.steep (segment now.args.start now.args.end) now.i) now.args.self.old
+        now.self.old;
+}
+
+abbrev pub edit-impl-Canvas-merge {𝓁} : edit-impl-Canvas-merge-given {𝓁, _}
+edit-impl-Canvas-merge = record {
+  loop-row = λ now.
+      Joined now.fields_of-self-initial.columns now.fields_of-other.columns
+        now.fields_of-self-initial.cells now.fields_of-other.cells now.fields_of-self.cells
+        (rows_done now.shared_columns now.row);
+  loop-column = λ now.
+      Joined now.fields_of-self-initial.columns now.fields_of-other.columns
+        now.fields_of-self-initial.cells now.fields_of-other.cells now.fields_of-self.cells
+        (row_done now.row now.column);
+}
+
+-- ---- Shapes
+
+abbrev pub shape-impl-Canvas-span_around {𝓁} : shape-impl-Canvas-span_around-given {𝓁, _}
+shape-impl-Canvas-span_around = record {
+  loop-x = λ now.
+      Draws
+        (before false
+          (run (now.args.centre +ℤ now.args.offsets.0) (now.args.centre +ℤ now.args.offsets.1)
+            now.args.y)
+          now.x)
+        now.args.self.old now.self.old;
+}
+
+abbrev pub shape-impl-Canvas-fill_rectangle {𝓁} : shape-impl-Canvas-fill_rectangle-given {𝓁, _}
+shape-impl-Canvas-fill_rectangle = record {
+  loop-y = λ now.
+      Draws (before true (box now.args.corner now.args.opposite) now.y) now.args.self.old
+        now.self.old;
+}
+
+abbrev pub shape-impl-Canvas-fill_ellipse {𝓁} : shape-impl-Canvas-fill_ellipse-given {𝓁, _}
+shape-impl-Canvas-fill_ellipse = record {
+  loop-y = λ now.
+      Draws (before true (oval now.args.centre now.args.radii) now.y) now.args.self.old
+        now.self.old;
+}
+
+abbrev pub shape-impl-Canvas-ellipse {𝓁} : shape-impl-Canvas-ellipse-given {𝓁, _}
+shape-impl-Canvas-ellipse = record {
+  loop-y = λ now.
+      Draws (before true (outline (oval now.args.centre now.args.radii)) now.y) now.args.self.old
+        now.self.old;
+}
+
+-- ---- Pictures
+
+abbrev pub picture-impl-Picture-from_rgba {𝓁} : picture-impl-Picture-from_rgba-given {𝓁, _}
+picture-impl-Picture-from_rgba = record {
+  loop-i = λ now. length now.fields_of-picture.pixels ≡ now.args.width * now.args.height;
+}
+
+abbrev pub picture-impl-Picture-cropped {𝓁} : picture-impl-Picture-cropped-given {𝓁, _}
+picture-impl-Picture-cropped = record {
+  loop-y = λ now.
+      CroppedUpTo 0 now.y now.args.self.now now.args.left now.args.top now.args.width
+        now.args.height now.part;
+  loop-x = λ now.
+      CroppedUpTo now.x now.y now.args.self.now now.args.left now.args.top now.args.width
+        now.args.height now.part;
+}
+
+abbrev pub picture-impl-Picture-from_fn {𝓁} :
+    (generics : _) → picture-impl-Picture-from_fn-given {𝓁, _} generics
+picture-impl-Picture-from_fn generics = record {
+  loop-y = λ now.
+      RuledUpTo generics.F-Fn.post now.args.colour 0 now.y now.args.width now.args.height
+        now.picture;
+  loop-x = λ now.
+      RuledUpTo generics.F-Fn.post now.args.colour now.x now.y now.args.width now.args.height
+        now.picture;
+}
+
+abbrev pub picture-impl-Picture-scaled {𝓁} : picture-impl-Picture-scaled-given {𝓁, _}
+picture-impl-Picture-scaled = record {
+  loop-y = λ now. (now.scaled.width ≡ now.args.width) × (now.scaled.height ≡ now.args.height);
+  loop-x = λ now. (now.scaled.width ≡ now.args.width) × (now.scaled.height ≡ now.args.height);
+}
+
+abbrev pub raw-impl-RawPixels-a-fitted {𝓁} : raw-impl-RawPixels-a-fitted-given {𝓁, _}
+raw-impl-RawPixels-a-fitted = record {
+  loop-y = λ now. (now.picture.width ≡ now.width) × (now.picture.height ≡ now.height);
+  loop-x = λ now. (now.picture.width ≡ now.width) × (now.picture.height ≡ now.height);
+}
+
+-- ---- Frames
+
+abbrev pub topmost {𝓁} : topmost-given {𝓁, _}
+topmost = record {
+  loop-i = λ now. TopmostUpTo now.i now.args.layers.now now.args.column now.args.row now.found;
+}
+
+abbrev pub frame-impl-Frame-write {𝓁} : frame-impl-Frame-write-given {𝓁, _}
+frame-impl-Frame-write = record {
+  loop-symbol = λ now.
+      WritesUpTo now.symbol-iterator now.column now.args.column now.args.row now.args.text.now
+        now.args.ink now.args.self.old now.self.old;
+}
+
+abbrev pub frame-impl-Frame-draw {𝓁} : frame-impl-Frame-draw-given {𝓁, _}
+frame-impl-Frame-draw = record {
+  loop-row =
+      λ now. LaysUpTo 0 now.row now.args.canvas.now now.args.ink now.args.self.old now.self.old;
+  loop-column = λ now.
+      LaysUpTo now.column now.row now.args.canvas.now now.args.ink now.args.self.old now.self.old;
+}
+
+abbrev pub frame-impl-Frame-tint {𝓁} : frame-impl-Frame-tint-given {𝓁, _}
+frame-impl-Frame-tint = record {
+  loop-row = λ now. Tints now.args.self.old now.self.old;
+  loop-column = λ now. Tints now.args.self.old now.self.old;
+}
+
+abbrev pub frame-impl-Frame-paste {𝓁} : frame-impl-Frame-paste-given {𝓁, _}
+frame-impl-Frame-paste = record {
+  loop-down = λ now.
+      PastesUpTo 0 now.down now.args.column now.args.row now.args.other.now now.args.self.old
+        now.self.old;
+  loop-across = λ now.
+      PastesUpTo now.across now.down now.args.column now.args.row now.args.other.now
+        now.args.self.old now.self.old;
+}
+
+abbrev pub blocks-impl-Frame-blocks {𝓁} : blocks-impl-Frame-blocks-given {𝓁, _}
+blocks-impl-Frame-blocks = record {
+  loop-row = λ now. HasCells now.args.picture.now now.frame;
+  loop-column = λ now. HasCells now.args.picture.now now.frame;
+}
+
+abbrev pub blocks-impl-Part-of {𝓁} : blocks-impl-Part-of-given {𝓁, _}
+blocks-impl-Part-of = record { loop-i = λ now. now.part.count ≤ now.i }
+
+abbrev pub looks-impl-Frame-ascii {𝓁} : looks-impl-Frame-ascii-given {𝓁, _}
+looks-impl-Frame-ascii = record {
+  loop-row = λ now. HasCells now.args.picture.now now.frame;
+  loop-column = λ now. HasCells now.args.picture.now now.frame;
+}
+
+-- ---- Dots
+
+abbrev pub dither-impl-Canvas-dither {𝓁} : dither-impl-Canvas-dither-given {𝓁, _}
+dither-impl-Canvas-dither = record {
+  loop-y =
+      λ now. Draws (before true (shade now.args.picture.now) now.y) now.args.self.old now.self.old;
+  loop-x = λ now.
+      Draws (scanned (shade now.args.picture.now) now.x now.y) now.args.self.old now.self.old;
+}
+
+-- ---- Polygons
+
+abbrev pub polygon-impl-Canvas-trail {𝓁} : polygon-impl-Canvas-trail-given {𝓁, _}
+polygon-impl-Canvas-trail = record {
+  loop-to = λ now.
+      TrailLeft now.args.start now.from now.args.points.now now.to-iterator now.args.self.old
+        now.self.old;
+}
+
+abbrev pub polygon-stretch {𝓁} : polygon-stretch-given {𝓁, _}
+polygon-stretch = record {
+  loop-to = λ now.
+      StretchLeft now.from now.args.points.now now.to-iterator now.args.x now.args.y now.args.limit
+        now.is_inside now.end;
+}
+
+abbrev pub polygon-impl-Canvas-fill_polygon {𝓁} : polygon-impl-Canvas-fill_polygon-given {𝓁, _}
+polygon-impl-Canvas-fill_polygon = record {
+  loop-y =
+      λ now. Draws (FilledUpTo now.args.points.now (pos 0) now.y) now.args.self.old now.self.old;
+  loop-x = λ now.
+      (pos 0 ≤ℤ now.x)
+      × (now.x ≤ℤ now.width)
+      × Draws (FilledUpTo now.args.points.now now.x now.y) now.args.self.old now.self.old;
+  loop-x-measure = λ now. magnitude (now.width -ℤ now.x);
+}
+
+-- ---- Curves
+
+abbrev pub curve-impl-Canvas-curve {𝓁} : curve-impl-Canvas-curve-given {𝓁, _}
+curve-impl-Canvas-curve = record {
+  loop-i = λ now.
+      Draws (pieces now.args.across now.args.down now.count now.i) now.args.self.old now.self.old;
+}
+
+-- ---- Text in columns
+
+abbrev pub columns-one_column {𝓁} : columns-one_column-given {𝓁, _}
+columns-one_column = record {
+  loop-symbol = λ now.
+      (done : List ℕ) × (now.args.text.now ≡ encode_all done ++ now.symbol-iterator)
+      × (now.shown ≡ encode_all (in_columns done));
+}
+
+abbrev pub columns-spell {𝓁} : columns-spell-given {𝓁, _}
+columns-spell = record {
+  loop-letter = λ now.
+      now.text.old ++ encode_all now.letter-iterator
+      ≡ now.args.text.old ++ encode_all now.args.letters;
+  loop-letter-measure = λ now. length now.letter-iterator;
+}
+
+-- ---- Screens
+
+abbrev pub screen-impl-Pen-number-size : MutValue screen-Pen → ℕ → ℕ
+screen-impl-Pen-number-size _ number = number
+
+abbrev pub screen-impl-Screen-shows_all {𝓁} : screen-impl-Screen-shows_all-given {𝓁, _}
+screen-impl-Screen-shows_all = record {
+  loop-row = λ now. SameUpTo 0 now.row now.args.self.now now.args.next.now;
+  loop-column = λ now. SameUpTo now.column now.row now.args.self.now now.args.next.now;
+}
+
+abbrev pub screen-impl-Screen-show {𝓁} : screen-impl-Screen-show-given {𝓁, _}
+screen-impl-Screen-show = record {
+  loop-row = λ now.
+      Leads now.pen.out (Start now.args.self.old now.args.next)
+        (Part now.args.self.old now.args.next now.is_known 0 now.row now.pen.ink now.pen.paper)
+      × IsShort now.pen.out (now.args.next.columns * now.row);
+  loop-column = λ now.
+      Leads now.pen.out (Start now.args.self.old now.args.next) (λ it.
+        Part now.args.self.old now.args.next now.is_known now.column now.row now.pen.ink
+          now.pen.paper it
+        × Place now.is_in_place now.column now.row it)
+      × IsShort now.pen.out (now.args.next.columns * now.row + now.column);
+}
+
+abbrev pub screen-impl-Frame-text {𝓁} : screen-impl-Frame-text-given {𝓁, _}
+screen-impl-Frame-text = record {
+  loop-row = λ now. now.text ≡ lines now.args.self.now now.row;
+  loop-column = λ now.
+      now.text ≡ lines now.args.self.now now.row ++ written now.args.self.now now.row now.column;
+}
+
+abbrev pub screen-impl-Frame-render {𝓁} : screen-impl-Frame-render-given {𝓁, _}
+screen-impl-Frame-render = record {
+  loop-row = λ now.
+      ArePrinted now.args.self.now now.row now.pen.out
+      × (now.pen.ink ≡ none)
+      × (now.pen.paper ≡ none);
+  loop-column = λ now.
+      (before line : List ℕ) × (now.pen.out ≡ before ++ line)
+      × ArePrinted now.args.self.now now.row before
+      × IsLine now.args.self.now now.row now.column now.pen.ink now.pen.paper line;
+}

@@ -1,0 +1,38 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "An index of one's own on text and on slices: `impl Index<I> for str` and `for [T]`, in a file `.rs`."
+files = [
+  "rattle/compiler/elaborate/src/context/lang.rt",
+  "rattle/compiler/elaborate/src/walk/slices.rt",
+  "rattle/compiler/resolve/src/macros.rt",
+  "rattle/compiler/typeck/src/checker/slices.rt",
+  "rattle/tests/dialect/unsized_index/BUILD.bazel",
+  "rattle/tests/dialect/unsized_index/expected.txt",
+  "rattle/tests/dialect/unsized_index/src/main.rs",
+  "rattle/third_party/rust/compiler/resolve/src/collect.rt",
+]
+
+[[tests]]
+text = "Chains of functions that take and give closures, as parsers are written, need no type written out."
+files = [
+  "rattle/compiler/traits/src/solver/deducing.rt",
+  "rattle/tests/dialect/combinator_chains/BUILD.bazel",
+  "rattle/tests/dialect/combinator_chains/expected.txt",
+  "rattle/tests/dialect/combinator_chains/src/main.rs",
+]
+
+[[tests]]
+text = "`char::try_from` of a byte, `LayoutErr`, and `fs::write` with a reference to a `&str`."
+files = [
+  "rattle/library/core/src/alloc.rt",
+  "rattle/library/core/src/char/convert.rt",
+  "rattle/library/third_party/rust/std/src/fs/arguments.rt",
+  "rattle/tests/dialect/byte_characters/BUILD.bazel",
+  "rattle/tests/dialect/byte_characters/expected.txt",
+  "rattle/tests/dialect/byte_characters/src/main.rs",
+  "rattle/tests/dialect/written_references/BUILD.bazel",
+  "rattle/tests/dialect/written_references/expected.txt",
+  "rattle/tests/dialect/written_references/src/main.rs",
+]

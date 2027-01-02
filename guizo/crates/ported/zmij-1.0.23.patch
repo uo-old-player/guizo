@@ -1,0 +1,436 @@
+zmij 1.0.23, MIT, https://github.com/dtolnay/zmij
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -70,20 +70,20 @@
+     clippy::wildcard_imports
+ )]
+ 
+-#[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++#[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+ mod stdarch_x86;
+ #[cfg(test)]
+ mod tests;
+ mod traits;
+ 
+-#[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++#[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+ use crate::stdarch_x86::{
+     __m128i, _mm_add_epi64, _mm_cmpgt_epi8, _mm_cvtsi128_si64, _mm_load_si128, _mm_movemask_epi8,
+     _mm_mul_epu32, _mm_mulhi_epu16, _mm_mullo_epi16, _mm_or_si128, _mm_set_epi64x,
+     _mm_setzero_si128, _mm_srli_epi64,
+ };
+ #[cfg(all(
+-    target_arch = "x86_64",
++    target_arch = "none",
+     target_feature = "sse2",
+     target_feature = "sse4.1",
+     not(miri)
+@@ -92,7 +92,7 @@
+     _mm_insert_epi64, _mm_mullo_epi32, _mm_shuffle_epi8, _mm_srli_epi32, _mm_storeu_si128,
+ };
+ #[cfg(all(
+-    target_arch = "x86_64",
++    target_arch = "none",
+     target_feature = "sse2",
+     not(target_feature = "sse4.1"),
+     not(miri)
+@@ -112,7 +112,7 @@
+     vreinterpretq_u8_s16, vreinterpretq_u8_u64, vrev64q_u8, vsetq_lane_u64, vshll_n_u16,
+     vshr_n_u32, vshrn_n_u16, vst1q_u8,
+ };
+-#[cfg(all(any(target_arch = "aarch64", target_arch = "x86_64"), not(miri)))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "none"), not(miri)))]
+ use core::arch::asm;
+ use core::mem::{self, MaybeUninit};
+ use core::ops::RangeInclusive;
+@@ -218,11 +218,9 @@
+     const FIXED_DEC_EXP: RangeInclusive<i32>;
+ 
+     const NUM_BITS: i32;
+-    const NUM_SIG_BITS: i32 = Self::MANTISSA_DIGITS as i32 - 1;
+-    const NUM_EXP_BITS: i32 = Self::NUM_BITS - Self::NUM_SIG_BITS - 1;
+-    const EXP_MASK: i32 = (1 << Self::NUM_EXP_BITS) - 1;
+-    const EXP_BIAS: i32 = (1 << (Self::NUM_EXP_BITS - 1)) - 1;
+-    const EXP_OFFSET: i32 = Self::EXP_BIAS + Self::NUM_SIG_BITS;
++    const NUM_SIG_BITS: i32;
++    const EXP_MASK: i32;
++    const EXP_OFFSET: i32;
+ 
+     type SigType: traits::UInt;
+     const IMPLICIT_BIT: Self::SigType;
+@@ -231,7 +229,7 @@
+ 
+     #[cfg(any(
+         all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+-        all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)),
++        all(target_arch = "none", target_feature = "sse4.1", not(miri)),
+     ))]
+     type DecUnshuffledType;
+ 
+@@ -270,6 +268,9 @@
+     const FIXED_DEC_EXP: RangeInclusive<i32> = -6..=12;
+ 
+     const NUM_BITS: i32 = 32;
++    const NUM_SIG_BITS: i32 = 23;
++    const EXP_MASK: i32 = 0xff;
++    const EXP_OFFSET: i32 = 127 + 23;
+     const IMPLICIT_BIT: u32 = 1 << Self::NUM_SIG_BITS;
+ 
+     type SigType = u32;
+@@ -278,7 +279,7 @@
+ 
+     #[cfg(all(target_arch = "aarch64", target_feature = "neon", not(miri)))]
+     type DecUnshuffledType = uint8x16_t;
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse4.1", not(miri)))]
+     type DecUnshuffledType = __m128i;
+ 
+     #[inline]
+@@ -320,23 +321,26 @@
+     const FIXED_DEC_EXP: RangeInclusive<i32> = -5..=15;
+ 
+     const NUM_BITS: i32 = 64;
++    const NUM_SIG_BITS: i32 = 52;
++    const EXP_MASK: i32 = 0x7ff;
++    const EXP_OFFSET: i32 = 1023 + 52;
+     const IMPLICIT_BIT: u64 = 1 << Self::NUM_SIG_BITS;
+ 
+     type SigType = u64;
+ 
+     #[cfg(all(target_arch = "aarch64", target_feature = "neon", not(miri)))]
+     type DecDigitsType = uint16x8_t;
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     type DecDigitsType = __m128i;
+     #[cfg(not(any(
+         all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+-        all(target_arch = "x86_64", target_feature = "sse2", not(miri)),
++        all(target_arch = "none", target_feature = "sse2", not(miri)),
+     )))]
+     type DecDigitsType = [u64; 2];
+ 
+     #[cfg(any(
+         all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+-        all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)),
++        all(target_arch = "none", target_feature = "sse4.1", not(miri)),
+     ))]
+     type DecUnshuffledType = ();
+ 
+@@ -497,14 +501,14 @@
+             // Picking the base so that e itself is the index lets both loads
+             // share sxtw addressing.
+             #[cfg_attr(
+-                not(all(any(target_arch = "x86_64", target_arch = "aarch64"), not(miri))),
++                not(all(any(target_arch = "none", target_arch = "aarch64"), not(miri))),
+                 allow(unused_mut)
+             )]
+             let mut p = self
+                 .data
+                 .as_ptr()
+                 .offset(Self::NUM_POW10S as isize + DEC_EXP_MIN as isize);
+-            #[cfg(all(any(target_arch = "x86_64", target_arch = "aarch64"), not(miri)))]
++            #[cfg(all(any(target_arch = "none", target_arch = "aarch64"), not(miri)))]
+             asm!("/*{0}*/", inout(reg) p);
+             uint128 {
+                 hi: *p.offset(!(dec_exp as isize)),
+@@ -642,7 +646,7 @@
+ struct ExpFloatShuffleTableEntry {
+     #[cfg_attr(
+         not(any(
+-            all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)),
++            all(target_arch = "none", target_feature = "sse4.1", not(miri)),
+             all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+         )),
+         allow(dead_code)
+@@ -653,7 +657,7 @@
+ 
+ impl ExpFloatShuffleTable {
+     const ENABLE: bool = cfg!(any(
+-        all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)),
++        all(target_arch = "none", target_feature = "sse4.1", not(miri)),
+         all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+     )) && ExpStringTable::ENABLE;
+ 
+@@ -741,7 +745,7 @@
+ #[cfg(any(
+     not(any(
+         all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+-        all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)),
++        all(target_arch = "none", target_feature = "sse4.1", not(miri)),
+     )),
+     all(test, target_endian = "little"),
+ ))]
+@@ -794,7 +798,7 @@
+ const DIV100_EXP: i32 = 19;
+ const DIV100_SIG: u32 = (1 << DIV100_EXP) / 100 + 1;
+ #[cfg(not(all(
+-    target_arch = "x86_64",
++    target_arch = "none",
+     target_feature = "sse2",
+     not(target_feature = "sse4.1"),
+     not(miri)
+@@ -802,16 +806,16 @@
+ const NEG100: u32 = (1 << 16) - 100;
+ 
+ #[cfg(not(any(
+-    all(target_arch = "x86_64", target_feature = "sse2", not(miri)),
++    all(target_arch = "none", target_feature = "sse2", not(miri)),
+     all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+ )))]
+ const DIV10_EXP: i32 = 10;
+ #[cfg(not(any(
+-    all(target_arch = "x86_64", target_feature = "sse2", not(miri)),
++    all(target_arch = "none", target_feature = "sse2", not(miri)),
+     all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+ )))]
+ const DIV10_SIG: u32 = (1 << DIV10_EXP) / 10 + 1;
+-#[cfg(not(all(target_arch = "x86_64", target_feature = "sse2", not(miri))))]
++#[cfg(not(all(target_arch = "none", target_feature = "sse2", not(miri))))]
+ const NEG10: u32 = (1 << 8) - 10;
+ 
+ const ZEROS: u64 = 0x0101010101010101 * b'0' as u64;
+@@ -833,35 +837,35 @@
+ 
+     // Ordered so that the values used to format floats fit in a single cache
+     // line.
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     div100: u128,
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     div10: u128,
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse4.1", not(miri)))]
+     neg100: u128,
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse4.1", not(miri)))]
+     neg10: u128,
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse4.1", not(miri)))]
+     bswap: u128,
+     #[cfg(all(
+-        target_arch = "x86_64",
++        target_arch = "none",
+         target_feature = "sse2",
+         not(target_feature = "sse4.1"),
+         not(miri)
+     ))]
+     hundred: u128,
+     #[cfg(all(
+-        target_arch = "x86_64",
++        target_arch = "none",
+         target_feature = "sse2",
+         not(target_feature = "sse4.1"),
+         not(miri)
+     ))]
+     moddiv10: u128,
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     div10k: u128,
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     neg10k: u128,
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     zeros: u128,
+ 
+     exp_shifts: ExpShiftTable,
+@@ -871,22 +875,22 @@
+ }
+ 
+ impl Data {
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     const fn splat64(x: u64) -> u128 {
+         ((x as u128) << 64) | x as u128
+     }
+ 
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     const fn splat32(x: u32) -> u128 {
+         Self::splat64(((x as u64) << 32) | x as u64)
+     }
+ 
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     const fn splat16(x: u16) -> u128 {
+         Self::splat32(((x as u32) << 16) | x as u32)
+     }
+ 
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse4.1", not(miri)))]
+     const fn pack8(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) -> u64 {
+         ((h as u64) << 56)
+             | ((g as u64) << 48)
+@@ -924,36 +928,36 @@
+         mem::transmute::<[i16; 8], int16x8_t>([0xce0, NEG10 as i16, 0, 0, 0, 0, 0, 0])
+     },
+ 
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     div100: Data::splat32(DIV100_SIG),
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     div10: Data::splat16(((1u32 << 16) / 10 + 1) as u16),
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse4.1", not(miri)))]
+     neg100: Data::splat32(NEG100),
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse4.1", not(miri)))]
+     neg10: Data::splat16((1 << 8) - 10),
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse4.1", not(miri)))]
+     bswap: Data::pack8(15, 14, 13, 12, 11, 10, 9, 8) as u128
+         | (Data::pack8(7, 6, 5, 4, 3, 2, 1, 0) as u128) << 64,
+     #[cfg(all(
+-        target_arch = "x86_64",
++        target_arch = "none",
+         target_feature = "sse2",
+         not(target_feature = "sse4.1"),
+         not(miri)
+     ))]
+     hundred: Data::splat32(100),
+     #[cfg(all(
+-        target_arch = "x86_64",
++        target_arch = "none",
+         target_feature = "sse2",
+         not(target_feature = "sse4.1"),
+         not(miri)
+     ))]
+     moddiv10: Data::splat16(10 * (1 << 8) - 1),
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     div10k: Data::splat64(DIV10K_SIG as u64),
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     neg10k: Data::splat64(NEG10K as u64),
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     zeros: Data::splat64(ZEROS),
+ 
+     exp_shifts: ExpShiftTable::new(),
+@@ -1035,7 +1039,7 @@
+ 
+ // Converts four numbers < 10000, one in each 32-bit lane, to BCD digits.
+ // Digits in each 32-bit lane will be in order for SSE2, reversed for SSE4.1.
+-#[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++#[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+ #[cfg_attr(feature = "no-panic", no_panic)]
+ fn to_bcd_4x4(y: __m128i, d: &Data) -> __m128i {
+     unsafe {
+@@ -1072,7 +1076,7 @@
+ }
+ 
+ #[cfg(not(any(
+-    all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)),
++    all(target_arch = "none", target_feature = "sse4.1", not(miri)),
+     all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+ )))]
+ struct BcdResult {
+@@ -1081,12 +1085,12 @@
+ }
+ 
+ #[cfg(not(any(
+-    all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)),
++    all(target_arch = "none", target_feature = "sse4.1", not(miri)),
+     all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+ )))]
+ #[cfg_attr(feature = "no-panic", no_panic)]
+ fn to_bcd8(abcdefgh: u64) -> BcdResult {
+-    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2", not(miri))))]
++    #[cfg(not(all(target_arch = "none", target_feature = "sse2", not(miri))))]
+     let bcd = {
+         // An optimization from Xiang JunBo.
+         // Three steps BCD. Base 10000 -> base 100 -> base 10.
+@@ -1106,7 +1110,7 @@
+         a_b_c_d_e_f_g_h.to_be()
+     };
+ 
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     let bcd = {
+         // Load constants from memory.
+         let mut d = ptr::addr_of!(STATIC_DATA);
+@@ -1134,7 +1138,7 @@
+     // `unshuffled` is the byte-reversed BCD vector used by write_exp_float_simd.
+     #[cfg(any(
+         all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+-        all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)),
++        all(target_arch = "none", target_feature = "sse4.1", not(miri)),
+     ))]
+     unshuffled: Float::DecUnshuffledType,
+     num_digits: usize,
+@@ -1145,7 +1149,7 @@
+ fn to_digits_64(value: u64, #[allow(unused_variables)] d: &Data) -> DecDigits<f64> {
+     #[cfg(not(any(
+         all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+-        all(target_arch = "x86_64", target_feature = "sse2", not(miri)),
++        all(target_arch = "none", target_feature = "sse2", not(miri)),
+     )))]
+     {
+         let hi = (value / 100_000_000) as u32;
+@@ -1185,7 +1189,7 @@
+         }
+     }
+ 
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse2", not(miri)))]
+     {
+         let hi = (value / 100_000_000) as u32;
+         let lo = (value % 100_000_000) as u32;
+@@ -1243,7 +1247,7 @@
+ #[cfg_attr(feature = "no-panic", no_panic)]
+ #[inline]
+ fn to_digits_32(value: u64, #[allow(unused_variables)] d: &Data) -> DecDigits<f32> {
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse4.1", not(miri)))]
+     {
+         // Inline to_bcd8's SSE4.1 body so we can return the unshuffled xmm too;
+         // the exponential-notation path uses it to skip the bswap-via-gpr.
+@@ -1288,7 +1292,7 @@
+     }
+ 
+     #[cfg(not(any(
+-        all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)),
++        all(target_arch = "none", target_feature = "sse4.1", not(miri)),
+         all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+     )))]
+     {
+@@ -1317,7 +1321,7 @@
+     let prefix = (u32::from(b'.') << 8) + u32::from(b'0') + last_digit as u32;
+     #[cfg_attr(
+         not(any(
+-            all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)),
++            all(target_arch = "none", target_feature = "sse4.1", not(miri)),
+             all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+         )),
+         allow(unused_variables)
+@@ -1328,7 +1332,7 @@
+             .get_entry(dig.num_digits as i32, has_last_digit, has_extra_digit)
+     };
+ 
+-    #[cfg(all(target_arch = "x86_64", target_feature = "sse4.1", not(miri)))]
++    #[cfg(all(target_arch = "none", target_feature = "sse4.1", not(miri)))]
+     unsafe {
+         let ascii: __m128i = _mm_or_si128(
+             dig.unshuffled,
+@@ -1414,7 +1418,7 @@
+     #[allow(unused_unsafe)]
+     unsafe {
+         // Force 32-bit reg for sxtw addressing.
+-        #[cfg(target_arch = "x86_64")]
++        #[cfg(target_arch = "none")]
+         asm!("/*{0:e}*/", inout(reg) dec_exp);
+         #[cfg(target_arch = "aarch64")]
+         asm!("/*{0:w}*/", inout(reg) dec_exp);
+@@ -1524,7 +1528,7 @@
+     let mut d = ptr::addr_of!(STATIC_DATA);
+     let d = unsafe {
+         // Load constants from memory.
+-        #[cfg(all(any(target_arch = "aarch64", target_arch = "x86_64"), not(miri)))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "none"), not(miri)))]
+         asm!("/*{0}*/", inout(reg) d);
+         &*d
+     };

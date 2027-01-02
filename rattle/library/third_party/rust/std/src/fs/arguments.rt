@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Modified by the Guizo project: a reference to a `&str` or a `&[u8]` passes as bytes.
 
 //! What can be passed as a path, or as a file's contents.
 
@@ -184,6 +185,18 @@ impl AsBytes for Vec<u8> {
 impl AsBytes for &str {
     fn as_bytes(&self) -> &[u8] {
         (*self).as_bytes()
+    }
+}
+
+impl AsBytes for &&str {
+    fn as_bytes(&self) -> &[u8] {
+        (**self).as_bytes()
+    }
+}
+
+impl AsBytes for &&[u8] {
+    fn as_bytes(&self) -> &[u8] {
+        **self
     }
 }
 

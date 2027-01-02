@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Modified by the Guizo project: correction 1457 of guizo/registry/corrections.toml.
 
+// Modified by the Guizo project: correction report-values of guizo/registry/corrections.toml.
 //! `grind` (spec §4.13, "`grind L`"), through the built binary, over the real libraries: what it proves, what it refutes, and what it says where it does neither.
 
 mod common;
@@ -234,7 +235,8 @@ fn run_with(words: &[&str], tag: &str, files: &[(&str, &str)]) -> std::process::
     let dir = tmp.join(format!("grind-{tag}-{}", common::unique()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let at = |p: &str| root.join(p).display().to_string();
+    // (slashes: a backslash is no letter of a JSON string)
+    let at = |p: &str| root.join(p).display().to_string().replace('\\', "/");
     let project = format!(
         r#"{{ "name": "scratch", "src": ".", "native-extensions": ["nat"],
   "mounts": {{ "native": "{}", "std": "{}" }} }}"#,
@@ -2027,6 +2029,64 @@ v x y a b h k q = search (arith, base, step, lift) steps 4700
     }
 }
 
+/// The guard is the only difference between the two functions. Keep its value
+/// in both the text and the structured refusal even when the list is cut.
+#[test]
+fn a_refusal_keeps_the_fields_before_their_combinations() {
+    let source = r#"from std.Bool use Bool, false, not, ◌&&◌, ◌||◌
+from std.Path use ◌≡◌
+
+record Flags : Type 0 where
+  a : Bool
+  b : Bool
+  c : Bool
+  d : Bool
+  e : Bool
+  f : Bool
+  enabled : Bool
+
+active : Flags → Bool
+active s = (s.a && not s.b) || (s.c && not s.d) || (s.e && not s.f)
+
+guarded : Flags → Bool
+guarded s = active s && s.enabled
+
+same : (s : Flags) → guarded s ≡ false → active s ≡ false
+unfolding active guarded
+same s h = grind_qf
+"#;
+    let out = run("guard", &[("Lib.antt", source)]);
+    assert_eq!(out.status.code(), Some(1));
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a report");
+    let last = doc["declarations"].as_array().unwrap().last().unwrap();
+    let err = &last["errors"][0];
+    assert_eq!(err["matter"]["code"], "grind-goal-fails");
+    let at = &err["matter"]["found"]["at"];
+    let rows = at["values"].as_array().unwrap();
+    // (the report has every value, and the words below name the first twelve)
+    assert_eq!(rows.len(), 16);
+    let text = |part: &serde_json::Value| {
+        let i = part["term"].as_u64().unwrap() as usize;
+        err["terms"][i]["text"].as_str().unwrap()
+    };
+    let values: BTreeMap<_, _> = rows
+        .iter()
+        .map(|pair| (text(&pair["term"]), text(&pair["value"])))
+        .collect();
+    assert_eq!(values.get("s.enabled"), Some(&"false"), "{values:?}");
+    for name in ["s.a", "s.b", "s.c", "s.d", "s.e", "s.f"] {
+        assert!(values.contains_key(name), "{values:?}");
+    }
+    let message = err["message"].as_str().unwrap();
+    assert!(message.contains("`s.enabled` = `false`"), "{message}");
+    assert_eq!(message.matches("` = `").count(), 12, "{message}");
+    let left = rows.len() - 12 + at["more"].as_u64().unwrap() as usize;
+    assert!(
+        message.contains(&format!("and {left} more terms")),
+        "{message}"
+    );
+}
+
 #[test]
 fn a_refusal_gives_the_goals_own_terms_first_and_counts_long_ones() {
     let far: String = (0..14).map(|i| format!("f {i} ≤ 3 → ")).collect();
@@ -2045,6 +2105,47 @@ u : (f : ℕ → ℕ) ({names} : ℕ) → 5 ≤ x13 → f ({sum}) + x0 ≡ {sum}
         words.contains(" at `f (") && words.contains("`x13` = `"),
         "{words}"
     );
+}
+
+/// A refusal's words name twelve of the values at which the goal fails; the report has every one that the tactic handed over, so the one that decides is not lost with the rest.
+#[test]
+fn the_report_has_every_value_that_the_words_leave_out() {
+    let text = "record Request : Type 0 where
+  force : Bool
+  dry : Bool
+  mirror : Bool
+  hard : Bool
+  unread : Bool
+  skip : Bool
+  amend : Bool
+  pushed : Bool
+
+abbrev one_of : Bool → Bool → Bool
+one_of a b = not (not a && not b)
+
+abbrev old : Request → Bool
+old r = one_of (one_of (one_of (one_of (r.force && not r.dry) (r.mirror && not r.dry)) r.unread) r.skip) (r.amend && r.pushed)
+
+abbrev new : Request → Bool
+new r = one_of (one_of (one_of (one_of (r.force && not r.dry && r.hard) (r.mirror && not r.dry)) r.unread) r.skip) (r.amend && r.pushed)
+
+same : (r : Request) → new r ≡ false → old r ≡ false
+same r h = grind_qf
+";
+    let out = run("every-value", &[("Lib.antt", &format!("{HEAD}{text}"))]);
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("stdout is JSON");
+    let declarations = doc["declarations"].as_array().expect("declarations");
+    let same = (declarations.iter())
+        .find(|d| d["name"] == "same")
+        .expect("same");
+    let (first, words) = (&same["errors"][0], same["errors"][0]["message"].to_string());
+    let at = &first["matter"]["found"]["at"];
+    let values = at["values"].as_array().expect("values").len();
+    let more = at["more"].as_u64().expect("more") as usize;
+    assert!(values > 13, "{values}: {words}");
+    let named = words.matches("` = `").count();
+    let left = common::num_before(&words, " more terms").expect("more terms");
+    assert_eq!((named, named + left), (12, values + more), "{words}");
 }
 
 /// A shut definition in the goal or in a hypothesis is tried on an `unfolding` line; in a signature, where no line serves, it is named.
@@ -10253,6 +10354,46 @@ fn a_literal_is_not_taken_apart() {
     assert!(said.contains("6 declaration(s) admitted"), "{said}");
 }
 
+/// A text or a character has no constant to try: the literals of its type that the later fields name are proposed. Where none of them serves, the goal is refused as before.
+#[test]
+fn a_literal_that_later_fields_name_is_proposed() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let project = format!(
+        r#"{{ "name": "scratch", "src": ".", "native-extensions": ["nat", "char", "string"],
+  "mounts": {{ "native": "{}", "std": "{}", "text": "{}" }} }}"#,
+        root.join("lib/native").display(),
+        root.join("lib").display(),
+        root.join("lib/native-text").display(),
+    );
+    let text = r#"from Prim.Native.String use String
+from std.Bool use false, true, ◌&&◌
+from std.Path use ◌≡◌
+from text.Text use ◌==◌
+
+a_text : (s : String) × ((s == "stash") ≡ true)
+a_text = grind
+
+the_second : (s : String) × ((s == "none") ≡ false) × ((s == "stash") ≡ true)
+the_second = grind
+
+no_such : (s : String) × (((s == "none") && (s == "stash")) ≡ true)
+no_such = grind
+"#;
+    let files = [("antt-project.json", project.as_str()), ("Lib.antt", text)];
+    let out = run_as("check", "a-literal", &files);
+    let said =
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{said}");
+    assert!(
+        said.contains("2 declaration(s) admitted, 1 rejected"),
+        "{said}"
+    );
+    assert!(said.contains("in `no_such`"), "{said}");
+}
+
 /// The closure in `search` goes ahead whatever its first turn has spent.
 #[test]
 fn search_follows_a_block_of_five_binds() {
@@ -13483,4 +13624,103 @@ by_steps = refl
     for name in ["is_7", "left", "by_steps"] {
         assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
     }
+}
+
+/// Powers of one base are monotone in their exponents, including against folded numeral upper bounds.
+#[test]
+fn powers_are_monotone_in_their_exponents() {
+    let said = report(
+        "pow-monotone",
+        "pow_63 : (k : ℕ) → k ≤ 63 → 2 ^ k ≤ 2 ^ 63
+pow_63 k h = grind arith
+
+pow_u64 : (place : ℕ) → place < 64 → 2 ^ place < 18446744073709551616
+pow_u64 place h = grind arith
+
+pow_u64_pow : (place : ℕ) → place < 64 → 2 ^ place < 2 ^ 64
+pow_u64_pow place h = grind arith
+
+pow_le_2 : (a b : ℕ) → a ≤ b → 2 ^ a ≤ 2 ^ b
+pow_le_2 a b h = grind arith
+
+pow_lt_2 : (a b : ℕ) → a < b → 2 ^ a < 2 ^ b
+pow_lt_2 a b h = grind arith
+
+pow_double_2 : (a b : ℕ) → a < b → 2 * 2 ^ a ≤ 2 ^ b
+pow_double_2 a b h = grind arith
+
+pow_le_sym : (c a b : ℕ) → 1 ≤ c → a ≤ b → c ^ a ≤ c ^ b
+pow_le_sym c a b hc h = grind arith
+
+pow_lt_sym : (c a b : ℕ) → 2 ≤ c → a < b → c ^ a < c ^ b
+pow_lt_sym c a b hc h = grind arith
+
+pow_false : (a b : ℕ) → a ≤ b → 2 ^ a < 2 ^ b
+pow_false a b h = grind arith
+",
+    );
+    for name in [
+        "pow_63",
+        "pow_u64",
+        "pow_u64_pow",
+        "pow_le_2",
+        "pow_lt_2",
+        "pow_double_2",
+        "pow_le_sym",
+        "pow_lt_sym",
+    ] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+    assert_eq!(said["pow_false"].0, "rejected", "{}", said["pow_false"].2);
+}
+
+/// Listed lemmas match closed numbers and affine-by-numeral arguments (`suc k`, `k + c`, `k - c`) modulo linear arithmetic.
+#[test]
+fn listed_lemmas_match_affine_and_closed_numbers() {
+    let said = report(
+        "affine-match",
+        "bump : ℕ → ℕ → ℕ
+bump a b = a + b + 1
+
+bump_step : (k : ℕ) → bump (k + 1) k ≡ 2 * k + 2
+unfolding bump
+bump_step k = omega arith
+
+bump_sub : (k : ℕ) → 1 ≤ k → bump (k - 1) k ≡ 2 * k
+unfolding bump
+bump_sub k h = omega arith
+
+bump_zero : (k : ℕ) → bump 0 k ≡ k + 1
+unfolding bump
+bump_zero k = omega arith
+
+g_add_ineq : (i n : ℕ) → i < n → n ≤ i + 1 → bump n i ≡ 2 * i + 2
+g_add_ineq i n h1 h2 = grind (arith, bump_step)
+
+g_sub_eq : (i n : ℕ) → i + 1 ≡ n → bump i n ≡ 2 * n
+g_sub_eq i n h = grind (arith, bump_sub)
+
+g_zero_lt1 : (i k : ℕ) → i < 1 → bump i k ≡ k + 1
+g_zero_lt1 i k h = grind (arith, bump_zero)
+
+g_add1_vs_suc : (f : ℕ → List ℕ → ℕ) (step : (k : ℕ) (xs : List ℕ) → f (k + 1) xs ≡ 42) (i : ℕ) (xs : List ℕ) → f (suc i) xs ≡ 42
+g_add1_vs_suc f step i xs = grind (arith, step)
+
+g_suc_repeated : (f : ℕ → ℕ → ℕ) (step : (k : ℕ) → f (k + 1) k ≡ 42) (i : ℕ) → f (suc i) i ≡ 42
+g_suc_repeated f step i = grind (arith, step)
+
+g_false : (i n : ℕ) → i ≤ n → bump n i ≡ 2 * i + 2
+g_false i n h = grind (arith, bump_step)
+",
+    );
+    for name in [
+        "g_add_ineq",
+        "g_sub_eq",
+        "g_zero_lt1",
+        "g_add1_vs_suc",
+        "g_suc_repeated",
+    ] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+    assert_eq!(said["g_false"].0, "rejected", "{}", said["g_false"].2);
 }

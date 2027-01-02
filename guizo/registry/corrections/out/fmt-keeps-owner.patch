@@ -1,0 +1,47 @@
+diff --git a/antt/crates/antt-cli/src/lib.rs b/antt/crates/antt-cli/src/lib.rs
+index 7f7dd7d4e..55b38da35 100644
+--- a/antt/crates/antt-cli/src/lib.rs
++++ b/antt/crates/antt-cli/src/lib.rs
+@@ -696,15 +696,6 @@ fn replace(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+         .write(true)
+         .open(&path)?;
+     let meta = old.metadata()?;
+-    #[cfg(unix)]
+-    let has_hard_links = std::os::unix::fs::MetadataExt::nlink(&meta) > 1;
+-    #[cfg(windows)]
+-    let has_hard_links = antt_process_sys::link_count(&old).is_some_and(|links| links > 1);
+-    #[cfg(not(any(unix, windows)))]
+-    let has_hard_links = false;
+-    if has_hard_links {
+-        return write_in_place(&path, &mut old, text);
+-    }
+     let (beside, new) = create_temp_beside(&path)?;
+     match write_replacement(&beside, &path, new, &meta, text) {
+         Ok(true) => Ok(()),
+@@ -732,7 +723,8 @@ fn create_temp_beside(
+         .map_or(0, |it| it.as_nanos());
+     for attempt in 0u32..16 {
+         let name = if attempt == 0 {
+-            format!(".antt-fmt.{pid}.{now:x}")
++            let name = path.file_name().unwrap_or_default().display();
++            format!("{name}.{pid}.{now:x}.fmt")
+         } else {
+             format!(".antt-fmt.{pid}.{now:x}.{attempt}")
+         };
+@@ -760,16 +752,6 @@ fn write_replacement(
+     meta: &std::fs::Metadata,
+     text: &str,
+ ) -> std::io::Result<bool> {
+-    #[cfg(unix)]
+-    {
+-        use std::os::unix::fs::MetadataExt;
+-        match std::os::unix::fs::fchown(&new, Some(meta.uid()), Some(meta.gid())) {
+-            Ok(()) => {}
+-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Ok(false),
+-            Err(e) => return Err(e),
+-        }
+-    }
+-    // Set permissions after fchown so setuid/setgid bits are not cleared.
+     new.set_permissions(meta.permissions())?;
+     std::io::Write::write_all(&mut new, text.as_bytes())?;
+     drop(new);

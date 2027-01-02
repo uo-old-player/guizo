@@ -1,0 +1,109 @@
+error: not supported yet: an operand of `asm!` that isn't `in`, `out`, `lateout`, `inout`, `inlateout` or `const`, such as `sym` or `label`
+  --> inline_assembly.rt:32:14
+   |
+32 |     unsafe { asm!("lea rax, [rip + {}]", sym WORD, out("rax") _) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: not supported yet: an operand of `asm!` that isn't `in`, `out`, `lateout`, `inout`, `inlateout` or `const`, such as `sym` or `label`
+  --> inline_assembly.rt:36:14
+   |
+36 |     unsafe { asm!("jmp {}", label { return; }) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: not supported yet: an option of `asm!` other than `pure`, `nomem`, `readonly`, `preserves_flags`, `nostack` and `att_syntax`, or a `clobber_abi` other than "C", "system" and "sysv64"
+  --> inline_assembly.rt:40:14
+   |
+40 |     unsafe { asm!("ud2", options(noreturn)) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: not supported yet: a `const` operand of `asm!` that isn't an integer literal of up to 64 bits
+  --> inline_assembly.rt:45:14
+   |
+45 |     unsafe { asm!("shl rax, {}", const COUNT, out("rax") _) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `asm!` can't have the registers `rsp`, `rbp`, `rbx` and `rip` as operands, as in Rust; to use `rbx`, save it in the text and restore it
+  --> inline_assembly.rt:49:14
+   |
+49 |     unsafe { asm!("nop", in("rbx") value) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `asm!` has no such register or class for an operand; it takes `reg`, `reg_abcd`, `reg_byte` and names like `"eax"`
+  --> inline_assembly.rt:53:14
+   |
+53 |     unsafe { asm!("nop", in("eaxx") value) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: not supported yet: a value of `asm!` in a vector, mask or x87 register; `out("xmm0") _` says that one is overwritten
+  --> inline_assembly.rt:57:14
+   |
+57 |     unsafe { asm!("sqrtsd {0}, {0}", inout(xmm_reg) value => _) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: an operand of `asm!` in a register like `"eax"` can't have a name, since the text names the register
+  --> inline_assembly.rt:61:14
+   |
+61 |     unsafe { asm!("nop", a = in("rax") value) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: not supported yet: an output of `asm!` that isn't a variable or a field of one; use a variable, and then move its value
+  --> inline_assembly.rt:65:14
+   |
+65 |     unsafe { asm!("mov {}, 1", out(reg) values[at]) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: the text of this `asm!` has a `{}` with no operand, or for one in a register like `"eax"`; a brace is written `{{` or `}}`
+  --> inline_assembly.rt:69:14
+   |
+69 |     unsafe { asm!("mov {0}, {1}", in(reg) value) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: the text of this `asm!` has a `{}` with no operand, or for one in a register like `"eax"`; a brace is written `{{` or `}}`
+  --> inline_assembly.rt:73:14
+   |
+73 |     unsafe { asm!("inc {other}", value = in(reg) value) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: the text of this `asm!` has a `{}` with no operand, or for one in a register like `"eax"`; a brace is written `{{` or `}}`
+  --> inline_assembly.rt:77:14
+   |
+77 |     unsafe { asm!("inc {}", in("rax") value) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: the text of this `asm!` has a `{:x}` whose letter doesn't fit the operand: `reg` takes `l`, `x`, `e` and `r`, `reg_abcd` also `h`, and the others none
+  --> inline_assembly.rt:81:14
+   |
+81 |     unsafe { asm!("inc {:k}", in(reg) value) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: the text of this `asm!` doesn't use one of its operands
+  --> inline_assembly.rt:85:14
+   |
+85 |     unsafe { asm!("nop", in(reg) value) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `asm!` can't be both `nomem` and `readonly`, and a `pure` one is one of them and has an output
+  --> inline_assembly.rt:89:14
+   |
+89 |     unsafe { asm!("inc {}", in(reg) value, options(nomem, readonly)) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `asm!` can't be both `nomem` and `readonly`, and a `pure` one is one of them and has an output
+  --> inline_assembly.rt:93:14
+   |
+93 |     unsafe { asm!("inc {}", in(reg) value, options(pure, nomem)) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: an `asm!` starts with its text, as one or more string literals, which can't come from a macro yet
+  --> inline_assembly.rt:97:14
+   |
+97 |     unsafe { asm!(in(reg) value) };
+   |              ^^^^^^^^^^^^^^^^^^^
+
+error: not supported yet: an operand of `asm!` that isn't `in`, `out`, `lateout`, `inout`, `inlateout` or `const`, such as `sym` or `label`
+   --> inline_assembly.rt:101:14
+    |
+101 |     unsafe { asm!("inc {}", in(reg) value, "nop") };
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 18 errors

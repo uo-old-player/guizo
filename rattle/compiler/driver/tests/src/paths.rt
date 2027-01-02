@@ -54,6 +54,83 @@ fn a_path_stays_in_the_crate() {
     assert_eq!(load_error(&[(ROOT, "#[path] mod a;")]), "PathOutside");
 }
 
+/// What it leads to when the build gives a wider folder for the crate's files.
+fn load_in(folder: &str, root: &str, files: &[(&str, &str)]) -> String {
+    let mut session = open();
+    session.set_source_folder(Some(String::from(folder)));
+    match session.load(&memory(files), root, &Pool::new(1)) {
+        Ok(()) => String::new(),
+        Err((_, error)) => format!("{error:?}"),
+    }
+}
+
+#[test]
+fn a_path_may_stay_in_a_wider_folder() {
+    const INNER: &str = "all/app/src/lib.rs";
+
+    let files = [
+        (INNER, "#[path = \"../../other/a.rs\"] mod a;"),
+        ("all/other/a.rs", "mod b;"),
+        ("all/other/b.rs", ""),
+    ];
+    assert_eq!(load_in("all", INNER, &files), "");
+    assert_eq!(load_in("all/", INNER, &files), "");
+    assert_eq!(load_in("all/app", INNER, &files), "PathOutside");
+    assert_eq!(load_in("all/app/src", INNER, &files), "PathOutside");
+
+    let further = [
+        (INNER, "#[path = \"../../../a.rs\"] mod a;"),
+        ("a.rs", ""),
+    ];
+    assert_eq!(load_in("all", INNER, &further), "PathOutside");
+}
+
+#[test]
+fn a_wider_folder_has_the_root_in_it() {
+    for (folder, root) in [
+        ("other", "all/lib.rs"),
+        ("al", "all/lib.rs"),
+        ("all/app", "all/lib.rs"),
+        ("all", "all/../lib.rs"),
+        (".", "all/lib.rs"),
+    ] {
+        assert_eq!(load_in(folder, root, &[(root, "")]), "RootOutside");
+    }
+}
+
+#[test]
+fn an_included_file_may_be_in_a_wider_folder() {
+    const INNER: &str = "all/app/lib.rs";
+
+    let files = memory(&[
+        (INNER, "const TEXT: &str = include_str!(\"../a.txt\");"),
+        ("all/a.txt", "text"),
+    ]);
+    for (folder, count) in [(None, 0usize), (Some(String::from("all")), 1)] {
+        let mut session = open();
+        session.set_source_folder(folder);
+        assert!(session.load(&files, INNER, &Pool::new(1)).is_ok());
+        let found: usize = session.modules().iter().map(|it| it.included_files().len()).sum();
+        assert_eq!(found, count);
+        assert!(session.is_as_read(&files, INNER, 0));
+    }
+}
+
+#[test]
+fn a_raw_path_is_plain() {
+    let files = [
+        (ROOT, "#[path = r\"a.rs\"] mod a;"),
+        ("src/a.rs", ""),
+    ];
+    assert_eq!(load_error(&files), "");
+
+    let escaped = [
+        (ROOT, "#[path = r\"a\\b.rs\"] mod a;"),
+        ("src/a/b.rs", ""),
+    ];
+    assert_eq!(load_error(&escaped), "PathOutside");
+}
+
 #[test]
 fn a_path_leads_to_no_contract() {
     let chosen = "#[cfg_attr(unix, path = \"b.rt\")] mod a;";
@@ -123,4 +200,48 @@ fn a_new_path_loads_the_crate_again() {
 
     files.insert(ROOT, b"#[path = \"c.rs\"] mod a;".to_vec());
     assert!(session.read_again(&files, ROOT, 0) == Change::Structure);
+}
+
+#[test]
+fn included_files_follow_tokens_not_comments_or_strings() {
+    let cases = [
+        "// include_str!(\"a.txt\")",
+        "/// include_str!(\"a.txt\")",
+        "/* include_str!(\"a.txt\") */",
+        "/* /* nested */ include_str!(\"a.txt\") */",
+        "/* unclosed include_str!(\"a.txt\")",
+        "const S: &str = \"include_str!(\\\"a.txt\\\")\";",
+        "const R: &str = r#\"include_str!(\"a.txt\")\"#;",
+        "const B: &[u8] = br#\"include_bytes!(\"a.txt\")\"#;",
+        "fn f() { my_include_str!(\"a.txt\"); }",
+    ];
+    for text in cases {
+        let files = memory(&[(ROOT, text), ("src/a.txt", "hello")]);
+        let mut session = open();
+        assert!(session.load(&files, ROOT, &Pool::new(1)).is_ok());
+        let found: usize = session
+            .modules()
+            .iter()
+            .map(|it| it.included_files().len())
+            .sum();
+        assert_eq!(found, 0, "{text}");
+    }
+
+    let real = [
+        "const S: &str = include_str /* note */ !(\"a.txt\");",
+        "const S: &str = include_str\n!(\"a.txt\");",
+        "const S: &str = core::include_str!(\"a.txt\");",
+        "const B: &[u8] = std::include_bytes!(\"a.txt\");",
+    ];
+    for text in real {
+        let files = memory(&[(ROOT, text), ("src/a.txt", "hello")]);
+        let mut session = open();
+        assert!(session.load(&files, ROOT, &Pool::new(1)).is_ok());
+        let found: usize = session
+            .modules()
+            .iter()
+            .map(|it| it.included_files().len())
+            .sum();
+        assert_eq!(found, 1, "{text}");
+    }
 }

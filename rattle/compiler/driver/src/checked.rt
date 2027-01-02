@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: a function in a `.rs` file that calls itself with a larger type each time is refused.
 
 //! What the front end makes of a batch.
 
@@ -86,6 +87,16 @@ impl Checked {
                 &functions[part.functions.start..part.functions.end],
                 &declarations[part.declarations.start..part.declarations.end],
             ));
+        }
+        items
+    }
+
+    /// Each item's functions, with those that lowering made up for it.
+    pub fn functions_by_item(&self) -> Vec<(ItemId, &[Named<PackedFunction>])> {
+        let functions = self.unit.functions();
+        let mut items = Vec::with_capacity(self.parts.len());
+        for part in &self.parts {
+            items.push((part.id, &functions[part.functions.start..part.functions.end]));
         }
         items
     }

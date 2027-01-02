@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: correction E278 of guizo/registry/corrections.toml.
 
 //! The session's entry below the parser (src/session/entry.rs), driven here by antt's own scope
 //! checker one group at a time, so that what it returns can be held against a file check of the
@@ -5017,10 +5018,13 @@ fn a_run_lists_the_imports_it_took_from_the_cache() {
             .iter()
             .all(|m| !m.group_records.is_empty())
     );
+    // (a program with no build id, as the tests are on Windows, keeps no built-in modules)
+    let derive = crate::tests::has_a_build_id().then_some("Prim.Derive");
+    let imports = ["incr.Base", "incr.Defs", "incr.Mid"];
     for fin in [&warm, &from_records] {
         assert_eq!(
             fin.elaboration_from_cache(),
-            ["Prim.Derive", "incr.Base", "incr.Defs", "incr.Mid"]
+            Vec::from_iter(derive.into_iter().chain(imports))
         );
         assert!(fin.elaboration_from_records().is_empty());
         assert!(
@@ -6174,6 +6178,143 @@ fn a_host_lends_names_behind_a_declaration_and_a_refusal_writes_them() {
     assert!(read("T.ty.row").is_err() && read("Unit {0}").is_err());
     assert!(read("Unit.x").is_ok() && read("Prim.Unit {0}").is_ok());
     assert!(read("D.other").is_ok() && read("T.con").is_ok());
+}
+
+/// `M` is a module with an operator, and a type behind which a host lends a path of the operator's spelling. In front of its
+/// arguments `M.◌+◌` is what the host lends, so between them `M.+` must not be the module's operator (soundness record, row E278).
+#[test]
+fn a_lent_path_and_a_modules_operator_are_not_told_apart_by_position() {
+    use crate::session::entry::{GuestBrings, GuestScope, GuestUse, Lent::Global};
+    let files = [
+        ("lib.N", "pub data N : Type 0 where\n  z : N\n"),
+        (
+            "lib.M",
+            "from lib.N use N\n\ninfixl 6 ◌+◌\nabbrev pub ◌+◌ : N → N → N\na + b = a\n",
+        ),
+        (
+            "lib.T",
+            "from lib.N use N\n\npub data M : Type 0 where\n  m : M\n\npub other : N → N → N\nother a b = b\n",
+        ),
+    ];
+    let mut resolve = MemoryModules(
+        (files.into_iter())
+            .map(|(n, s)| (n.to_string(), s.to_string()))
+            .collect(),
+    );
+    let lines = ["lib.N", "lib.M", "lib.T"].map(|it| ImportLine::new(it, Span::default()));
+    let mut entry =
+        Entry::open("Host", &lines, &mut resolve, CheckOptions::on(UNLIMITED)).expect("opens");
+    let named = |k: usize, x: &str| {
+        let table = entry.imports()[k].1.as_ref().expect("a table");
+        table.named(x)[0].global
+    };
+    let (z, ty, other) = (named(0, "z"), named(2, "M"), named(2, "other"));
+    let src = "z M.+ z|M.◌+◌ z z";
+    let place = |word: &str| {
+        let from = src.find(word).expect(word);
+        Span::new(from, from + word.len())
+    };
+    let lent = |x: &str, g| crate::scope::Import::lent(&nm(x), g, None);
+    let of = |path: &[&str], brings| {
+        GuestUse::new(path.iter().map(|it| nm(it)).collect(), false, brings)
+    };
+    let module = of(&["lib", "M"], GuestBrings::Module { rename: None });
+    let type_too = of(&["lib", "T", "M"], GuestBrings::Item { rename: None });
+    let plain = GuestScope {
+        uses: vec![module, type_too],
+        globals: vec![lent("z", z)],
+        ..GuestScope::default()
+    };
+    let behind = GuestScope {
+        paths: vec![path(Some(Global(ty)), "◌+◌", Global(other), "")],
+        ..plain.clone()
+    };
+    let (mut names, mut builder) = (NameTable::unbranded(src), entry.builder());
+    let mut read = |term, scope: &GuestScope<'static>| {
+        let mut g = builder.group(&[], &[]);
+        entry.term(&mut names, &mut g, place(term), scope).map(drop)
+    };
+    read("z M.+ z", &plain).expect("nothing is lent");
+    read("M.◌+◌ z z", &behind).expect("in front, what is lent");
+    let said = read("z M.+ z", &behind).expect_err("two readings");
+    let said = said.message.to_string();
+    assert!(said.contains("`M.+` is ambiguous"), "{said}");
+}
+
+/// A third module passes on both the type `M` and the module `M`. Behind `P.M` no path that a host lends behind the type is read,
+/// so `P.M.◌+◌` and `P.M.+` are both the module's operator. Where the third module's `M` is brought by its own name, the type
+/// is at hand with what is lent behind it, and the operator between the arguments is refused (row E278).
+#[test]
+fn a_third_module_that_passes_both_on_gives_an_operator_one_reading() {
+    use crate::session::entry::{GuestBrings, GuestScope, GuestUse, Lent};
+    let files = [
+        ("lib.N", "pub data N : Type 0 where\n  z : N\n"),
+        (
+            "lib.M",
+            "from lib.N use N\n\ninfixl 6 ◌+◌\nabbrev pub ◌+◌ : N → N → N\na + b = a\n",
+        ),
+        (
+            "lib.T",
+            "from lib.N use N\n\npub data M : Type 0 where\n  m : M\n\npub other : N → N → N\nother a b = b\n",
+        ),
+        ("lib.P", "pub from lib.T use M\npub use lib.M\n"),
+    ];
+    let mut resolve = MemoryModules(
+        (files.into_iter())
+            .map(|(n, s)| (n.to_string(), s.to_string()))
+            .collect(),
+    );
+    let lines = ["lib.N", "lib.M", "lib.T", "lib.P"].map(|it| ImportLine::new(it, Span::default()));
+    let mut entry =
+        Entry::open("Host", &lines, &mut resolve, CheckOptions::on(UNLIMITED)).expect("opens");
+    let named = |k: usize, x: &str| {
+        let table = entry.imports()[k].1.as_ref().expect("a table");
+        table.named(x)[0].global
+    };
+    let (z, ty, other) = (named(0, "z"), named(2, "M"), named(2, "other"));
+    let src = "z P.M.+ z|P.M.◌+◌ z z|P.M.m|P.M.q z z|M.q z z|z M.+ z|M.◌+◌ z z";
+    let place = |word: &str| {
+        let from = src.find(word).expect(word);
+        Span::new(from, from + word.len())
+    };
+    let lent = |x: &str, g| crate::scope::Import::lent(&nm(x), g, None);
+    let of = |path: &[&str], brings| {
+        GuestUse::new(path.iter().map(|it| nm(it)).collect(), false, brings)
+    };
+    let third = of(&["lib", "P"], GuestBrings::Module { rename: None });
+    let type_too = of(&["lib", "T", "M"], GuestBrings::Item { rename: None });
+    let by_name = of(&["lib", "P", "M"], GuestBrings::Item { rename: None });
+    let scope = |uses, operator| GuestScope {
+        uses,
+        globals: vec![lent("z", z)],
+        paths: vec![
+            path(Some(Lent::Global(ty)), "◌+◌", operator, ""),
+            path(Some(Lent::Global(ty)), "q", Lent::Global(other), ""),
+        ],
+        ..GuestScope::default()
+    };
+    let (mut names, mut builder) = (NameTable::unbranded(src), entry.builder());
+    let mut read = |term, scope: &GuestScope<'static>| {
+        let mut g = builder.group(&[], &[]);
+        let read = entry.term(&mut names, &mut g, place(term), scope);
+        read.map(drop)
+            .map_err(|refusal| refusal.message.to_string())
+    };
+    // (a refused path, to tell whether it is read: a term that reads it is refused)
+    for operator in [Lent::Global(other), Lent::Refused(7)] {
+        let through = scope(vec![third.clone(), type_too.clone()], operator);
+        read("M.q z z", &through).expect("behind the type's own name, what is lent");
+        read("P.M.m", &through).expect("the type, through the third module");
+        let said = read("P.M.q z z", &through).expect_err("no lent path behind `P.M`");
+        assert!(said.contains("has no `q`"), "{said}");
+        read("P.M.◌+◌ z z", &through).expect("in front, the module's");
+        read("z P.M.+ z", &through).expect("between, the module's");
+    }
+    let module = of(&["lib", "P", "M"], GuestBrings::Module { rename: None });
+    let brought = scope(vec![module, by_name], Lent::Global(other));
+    read("M.◌+◌ z z", &brought).expect("in front, what is lent");
+    let said = read("z M.+ z", &brought).expect_err("two readings");
+    assert!(said.contains("`M.+` is ambiguous"), "{said}");
 }
 
 /// A host's list fills an omitted `⦃x⦄`, and leaves every other term as it is.

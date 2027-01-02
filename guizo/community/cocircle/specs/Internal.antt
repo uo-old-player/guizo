@@ -1,0 +1,44 @@
+-- What the private functions say of each other. No public promise names these.
+
+from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.cocircle.types use Point, digits-Digits as Digits, digits-Places as Places
+from RattleIntegers.Integer use pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from std.Logic use ◌⊎◌
+
+abbrev pub Small : (most : ℕ) (n : ℤ) → Type 0
+Small most n = (pos 0 -ℤ pos most ≤ℤ n) × (n ≤ℤ pos most)
+
+abbrev pub SmallDigits : (most : ℕ) → Digits → Type 0
+SmallDigits most n = Small most n.high × Small most n.middle × Small most n.low
+
+abbrev pub SmallPlaces : (most : ℕ) → Places → Type 0
+SmallPlaces most n =
+    Small most n.c4 × Small most n.c3 × Small most n.c2 × Small most n.c1 × Small most n.c0
+
+abbrev pub five : (c4 c3 c2 c1 c0 : ℤ) → ℤ
+five c4 c3 c2 c1 c0 =
+    let base = pos (2 ^ 43) in (((c4 *ℤ base +ℤ c3) *ℤ base +ℤ c2) *ℤ base +ℤ c1) *ℤ base +ℤ c0
+
+abbrev pub number : Digits → ℤ
+number n = five (pos 0) (pos 0) n.high n.middle n.low
+
+abbrev pub whole : Places → ℤ
+whole n = five n.c4 n.c3 n.c2 n.c1 n.c0
+
+abbrev pub Between : (n a b : ℤ) → Type 0
+Between n a b = (a ≤ℤ n × n ≤ℤ b) ⊎ (b ≤ℤ n × n ≤ℤ a)
+
+abbrev pub Opposite : (i j : ℤ) → Type 0
+Opposite i j = (i <ℤ pos 0 × pos 0 <ℤ j) ⊎ (j <ℤ pos 0 × pos 0 <ℤ i)
+
+abbrev pub MapCoordinate : ℤ → Type 0
+MapCoordinate x = (pos 0 -ℤ pos (2 ^ 31) ≤ℤ x) × (x <ℤ pos (2 ^ 31))
+
+abbrev pub MapPoint : Point → Type 0
+MapPoint p = MapCoordinate p.x × MapCoordinate p.y
+
+abbrev pub lift : Point → ℤ
+lift p = p.x *ℤ (p.x +ℤ pos 1) +ℤ p.y *ℤ (p.y +ℤ pos 1)
+
+abbrev pub minor : Point → Point → ℤ
+minor a b = a.x *ℤ b.y -ℤ a.y *ℤ b.x

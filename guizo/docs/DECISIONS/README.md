@@ -17,6 +17,10 @@ Architecture decision records. One file per decision, numbered in order, never r
 | [0011](0011-float-suffixes.md) | A decimal number with a float's suffix is read as a float. | Accepted |
 | [0012](0012-check-a-downloaded-program.md) | A program that was downloaded is checked with the scripts of rattlelang/rattle, by Rishi Jindal. | Accepted |
 | [0013](0013-sockets-of-virtual-machines.md) | A program may open a socket between a virtual machine and its host. | Accepted |
+| [0014](0014-one-source-for-other-systems.md) | A program for macOS or Windows is built by `rustc`, from the source that Guizo builds for Linux. | Accepted |
+| [0015](0015-the-core-of-open-rattle.md) | The core of Open Rattle is taken whole, and a file is compared with it too. | Accepted |
+| [0016](0016-macros-before-the-compiler.md) | The macros of a crate run in a program of their own, before the compiler. | Accepted |
+| [0017](0017-libraries-in-rust.md) | A program can keep libraries in Rust, behind an interface that it writes. | Accepted |
 
 ## When a record is needed
 

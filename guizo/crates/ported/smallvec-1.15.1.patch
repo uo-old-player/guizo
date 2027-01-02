@@ -1,0 +1,167 @@
+smallvec 1.15.1, MIT OR Apache-2.0, https://github.com/servo/rust-smallvec
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -111,7 +111,7 @@
+ mod tests;
+ 
+ #[allow(deprecated)]
+-use alloc::alloc::{Layout, LayoutErr};
++use alloc::alloc::{Layout, LayoutError as LayoutErr};
+ use alloc::boxed::Box;
+ use alloc::{vec, vec::Vec};
+ use core::borrow::{Borrow, BorrowMut};
+@@ -618,57 +618,7 @@
+     }
+ }
+ 
+-#[cfg(feature = "union")]
+-union SmallVecData<A: Array> {
+-    inline: core::mem::ManuallyDrop<MaybeUninit<A>>,
+-    heap: (NonNull<A::Item>, usize),
+-}
+ 
+-#[cfg(all(feature = "union", feature = "const_new"))]
+-impl<T, const N: usize> SmallVecData<[T; N]> {
+-    #[cfg_attr(docsrs, doc(cfg(feature = "const_new")))]
+-    #[inline]
+-    const fn from_const(inline: MaybeUninit<[T; N]>) -> Self {
+-        SmallVecData {
+-            inline: core::mem::ManuallyDrop::new(inline),
+-        }
+-    }
+-}
+-
+-#[cfg(feature = "union")]
+-impl<A: Array> SmallVecData<A> {
+-    #[inline]
+-    unsafe fn inline(&self) -> ConstNonNull<A::Item> {
+-        ConstNonNull::new(self.inline.as_ptr() as *const A::Item).unwrap()
+-    }
+-    #[inline]
+-    unsafe fn inline_mut(&mut self) -> NonNull<A::Item> {
+-        NonNull::new(self.inline.as_mut_ptr() as *mut A::Item).unwrap()
+-    }
+-    #[inline]
+-    fn from_inline(inline: MaybeUninit<A>) -> SmallVecData<A> {
+-        SmallVecData {
+-            inline: core::mem::ManuallyDrop::new(inline),
+-        }
+-    }
+-    #[inline]
+-    unsafe fn into_inline(self) -> MaybeUninit<A> {
+-        core::mem::ManuallyDrop::into_inner(self.inline)
+-    }
+-    #[inline]
+-    unsafe fn heap(&self) -> (ConstNonNull<A::Item>, usize) {
+-        (ConstNonNull(self.heap.0), self.heap.1)
+-    }
+-    #[inline]
+-    unsafe fn heap_mut(&mut self) -> (NonNull<A::Item>, &mut usize) {
+-        let h = &mut self.heap;
+-        (h.0, &mut h.1)
+-    }
+-    #[inline]
+-    fn from_heap(ptr: NonNull<A::Item>, len: usize) -> SmallVecData<A> {
+-        SmallVecData { heap: (ptr, len) }
+-    }
+-}
+ 
+ #[cfg(not(feature = "union"))]
+ enum SmallVecData<A: Array> {
+@@ -2006,8 +1956,7 @@
+     fn spec_from(slice: S) -> SmallVec<A>;
+ }
+ 
+-#[cfg(feature = "specialization")]
+-mod specialization;
++
+ 
+ #[cfg(feature = "arbitrary")]
+ mod arbitrary;
+@@ -2054,19 +2003,9 @@
+     }
+ }
+ 
+-impl<A: Array, I: SliceIndex<[A::Item]>> ops::Index<I> for SmallVec<A> {
+-    type Output = I::Output;
+ 
+-    fn index(&self, index: I) -> &I::Output {
+-        &(**self)[index]
+-    }
+-}
+ 
+-impl<A: Array, I: SliceIndex<[A::Item]>> ops::IndexMut<I> for SmallVec<A> {
+-    fn index_mut(&mut self, index: I) -> &mut I::Output {
+-        &mut (&mut **self)[index]
+-    }
+-}
++
+ 
+ #[allow(deprecated)]
+ impl<A: Array> ExtendFromSlice<A::Item> for SmallVec<A>
+@@ -2137,7 +2076,11 @@
+                 let (ptr, &mut len) = self.data.heap_mut();
+                 Vec::from_raw_parts(ptr.as_ptr(), len, self.capacity);
+             } else {
+-                ptr::drop_in_place(&mut self[..]);
++                let n = self.len();
++                let p = self.as_mut_ptr();
++                for i in 0..n {
++                    ptr::drop_in_place(p.add(i));
++                }
+             }
+         }
+     }
+@@ -2151,7 +2094,11 @@
+                 let (ptr, &mut len) = self.data.heap_mut();
+                 drop(Vec::from_raw_parts(ptr.as_ptr(), len, self.capacity));
+             } else {
+-                ptr::drop_in_place(&mut self[..]);
++                let n = self.len();
++                let p = self.as_mut_ptr();
++                for i in 0..n {
++                    ptr::drop_in_place(p.add(i));
++                }
+             }
+         }
+     }
+@@ -2166,20 +2113,7 @@
+         SmallVec::from(self.as_slice())
+     }
+ 
+-    fn clone_from(&mut self, source: &Self) {
+-        // Inspired from `impl Clone for Vec`.
+ 
+-        // drop anything that will not be overwritten
+-        self.truncate(source.len());
+-
+-        // self.len <= other.len due to the truncate above, so the
+-        // slices here are always in-bounds.
+-        let (init, tail) = source.split_at(self.len());
+-
+-        // reuse the contained values' allocations/resources.
+-        self.clone_from_slice(init);
+-        self.extend(tail.iter().cloned());
+-    }
+ }
+ 
+ impl<A: Array, B: Array> PartialEq<SmallVec<B>> for SmallVec<A>
+@@ -2467,15 +2401,7 @@
+     fn to_smallvec(&self) -> SmallVec<A>;
+ }
+ 
+-impl<A: Array> ToSmallVec<A> for [A::Item]
+-where
+-    A::Item: Copy,
+-{
+-    #[inline]
+-    fn to_smallvec(&self) -> SmallVec<A> {
+-        SmallVec::from_slice(self)
+-    }
+-}
++
+ 
+ // Immutable counterpart for `NonNull<T>`.
+ #[repr(transparent)]

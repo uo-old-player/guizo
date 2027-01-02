@@ -26,19 +26,19 @@ missing = "Procedural macros, `union`, inline `asm!`"
 id = "types"
 name = "Types and traits"
 there = "Generics, trait objects, `impl Trait`, destructors, and values that must be used up"
-missing = "A check, while it builds, of types that grow without end"
+missing = "A limit, while it builds, on generic calls that make larger types each time"
 
 [[area]]
 id = "async"
 name = "Async"
-there = "`async fn`, `.await`, a runtime with timers and sockets, `select!`"
+there = "`async fn`, `.await`, a runtime with timers and sockets, `select!`, tests in every order of the tasks"
 missing = "`async` closures that lend what they hold"
 
 [[area]]
 id = "library"
 name = "Collections, text and numbers"
 there = "`Vec`, maps, sets, strings, formatting, SIMD"
-missing = "Contracts for most of it"
+missing = "Contracts for the rest of it"
 
 [[area]]
 id = "system"
@@ -49,8 +49,8 @@ missing = "Starting another program"
 [[area]]
 id = "network"
 name = "Networking"
-there = "Addresses, TCP, UDP, and HTTP without its sockets"
-missing = "TLS, QUIC"
+there = "Addresses, TCP, UDP, HTTP/1.1, HTTP/2 and WebSocket"
+missing = "A client of QUIC, a review of the TLS"
 
 [[area]]
 id = "foreign"
@@ -68,7 +68,7 @@ missing = "A proof for every safe program, and time"
 id = "command"
 name = "The command `guizo`"
 there = "`new`, `check`, `prove`, `run` and `test`"
-missing = "Crates from crates.io"
+missing = "Most crates from crates.io"
 
 [[area]]
 id = "tools"
@@ -79,14 +79,14 @@ missing = "Line numbers in a debugger"
 [[area]]
 id = "programs"
 name = "Libraries for programs"
-there = "JSON, CSV, TOML, dates, gzip, a small database, regular expressions, SHA-256"
-missing = "A web server, an interface on a screen"
+there = "JSON, CSV, TOML, dates, gzip, a web server and a client, apps with accounts, PostgreSQL, Redis, a small database, regular expressions, SHA-256"
+missing = "A review of the encryption, an interface on a screen"
 
 [[area]]
 id = "systems"
 name = "Systems"
-there = "Linux on x86-64 with AVX2. The checker alone also on ARM64: on Linux, and in part on macOS"
-missing = "Windows, and programs for ARM64 and macOS"
+there = "Linux on a processor of the level x86-64-v3. Programs for Linux on ARM64 and for Windows, from this tree alone. The checker alone also on ARM64, on Linux and on macOS"
+missing = "The compiler itself on any other system, and programs for macOS"
 
 # The language
 
@@ -197,7 +197,7 @@ state = "works"
 origin = "rattle"
 run = "original-tests"
 test = "//tests/dialect/conditions:conditions_test"
-file = "rattle/tests/dialect/conditions/src/main.rs"
+file = "rattle/tests/dialect/conditions/src/main.rt"
 shows = "#[cfg(windows)]"
 
 [[feature]]
@@ -233,43 +233,52 @@ note = "A panic ends the process. Nothing unwinds, and no destructor runs."
 
 [[feature]]
 area = "language"
-name = "Files that end in `.rs`"
+name = 'Files that end in `.rs`'
 state = "works"
 origin = "rattle"
 run = "original-tests"
-test = "//tests/dialect/rs_files:rs_files_test"
-file = "rattle/tests/dialect/rs_files/src/main.rs"
-shows = "A `.rs` root may print"
+test = "//tests/dialect/edition_2018:edition_2018_test"
+file = "rattle/tests/dialect/edition_2018/src/main.rs"
+shows = "fn main() {"
 note = "The dialect is close to Rust, and not all of it. Expect to edit what you bring."
 
 [[feature]]
 area = "language"
 name = "Procedural macros"
-state = "not yet"
-file = "rattle/docs/REFERENCE.md"
-shows = "no procedural macro, build script or package manager"
+state = "partly"
+origin = "guizo"
+run = "crates"
+test = "handmade"
+file = "guizo/crates/from-cargo"
+shows = "what a crate of macros writes, derives among it, is written out before the compiler sees the file"
+note = "The compiler has none. `from-cargo` runs the macros of a project in a program of their own and gives the compiler what they wrote. The derives of `serde`, `thiserror`, `strum` and `bytemuck` work, and `async-trait`. So do derives, attributes and macros called by name that a project has in a crate of its own."
 
 [[feature]]
 area = "language"
-name = "`union`, `static mut` and `repr(packed)`"
-state = "not yet"
-file = "rattle/docs/REFERENCE.md"
-shows = "There is no `static mut`, `union`, `repr(packed)`, `repr(C)` or 128-bit `repr` on an enum, `asm!`, `core::arch` or `include_bytes!`"
+name = '`union`, `static mut` and `repr(packed)`'
+state = "partly"
+origin = "rattle"
+file = "rattle/tests/dialect/unions/src/main.rt"
+shows = "union Number {"
+note = 'The compiler to download does not have it yet. The one that this tree builds has them, and `unsafe` is asked for to name a `static mut`.'
 
 [[feature]]
 area = "language"
-name = "`asm!`"
-state = "not yet"
-file = "rattle/docs/REFERENCE.md"
-shows = "`asm!`, `core::arch` or `include_bytes!`"
-note = "There are whole functions in assembly instead, in [C and Rust](#c-and-rust)."
+name = '`asm!`'
+state = "partly"
+origin = "rattle"
+file = "rattle/tests/ffi/inline_assembly/src/main.rs"
+shows = 'asm!("add {0}, {1}", inout(reg) sum, in(reg) b, options(pure, nomem, nostack))'
+note = "The compiler to download does not have it yet. The one that this tree builds has it for Linux, with `rustc` in `PATH`, and a program that uses it gets no verdict. `sym`, `label`, `noreturn`, `raw`, values in vector registers, `global_asm!` and `naked` are not there. Guizo added it, and reads the operands with code of Danger."
 
 [[feature]]
 area = "language"
-name = "`include_bytes!`"
-state = "not yet"
-file = "rattle/docs/REFERENCE.md"
-shows = "`asm!`, `core::arch` or `include_bytes!`"
+name = '`include_bytes!`'
+state = "partly"
+origin = "rattle"
+file = "rattle/tests/dialect/scopes/src/literals.rt"
+shows = 'include_bytes!("greeting.txt")'
+note = "The compiler to download does not have it yet. The one that this tree builds has it."
 
 # Types and traits
 
@@ -310,7 +319,7 @@ state = "works"
 origin = "rattle"
 run = "original-tests"
 test = "//tests/dialect/upcasts:upcasts_test"
-file = "rattle/tests/dialect/upcasts/src/main.rs"
+file = "rattle/tests/dialect/upcasts/src/main.rt"
 shows = "Upcasts, boxed receivers"
 
 [[feature]]
@@ -320,7 +329,7 @@ state = "works"
 origin = "rattle"
 run = "original-tests"
 test = "//tests/dialect/downcasts:downcasts_test"
-file = "rattle/tests/dialect/downcasts/src/main.rs"
+file = "rattle/tests/dialect/downcasts/src/main.rt"
 shows = "use std::any::Any;"
 
 [[feature]]
@@ -376,11 +385,23 @@ shows = "fn touch(&pin mut self)"
 
 [[feature]]
 area = "types"
-name = "A check, while it builds, of types that grow without end"
-state = "not yet"
-file = "rattle/docs/REFERENCE.md"
-shows = "**A build-time check of generic code"
-note = "A generic type that is too large, or that contains itself, may build and then stop the program as it runs, even a proved one."
+name = "A refusal of a type that contains itself, or that is too large"
+state = "works"
+origin = "rattle"
+run = "original-tests"
+test = "//tests/errors:limits/growing_type_test"
+file = "rattle/tests/errors/limits/growing_type.rt"
+shows = "struct Grows<T>(Holder<Next<T>>);"
+note = "The compiler refuses it while it builds, also where a trait hides the circle."
+
+[[feature]]
+area = "types"
+name = "A limit, while it builds, on generic calls that make larger types each time"
+state = "partly"
+origin = "rattle"
+file = "rattle/tests/errors/dialect/endless_types.stderr"
+shows = "so there is no end to the types that it needs"
+note = "Written here. A function in a `.rs` file that calls itself with a larger type each time is refused, if its calls stay inside one crate. A call of a bound's method, of a `dyn` or by way of another crate isn't followed. Such a type may still build and then stop the program as it runs, even a proved one."
 
 # Async
 
@@ -401,7 +422,7 @@ state = "works"
 origin = "rattle"
 run = "original-tests"
 test = "//tests/language/hidden/stores:stores_test"
-file = "rattle/tests/language/hidden/stores/src/main.rs"
+file = "rattle/tests/language/hidden/stores/src/main.rt"
 shows = "async fn get(&self, key: u32) -> u32;"
 
 [[feature]]
@@ -431,7 +452,7 @@ state = "works"
 origin = "rattle"
 run = "original-tests"
 test = "//tests/dialect/executor:executor_test"
-file = "rattle/tests/dialect/executor/src/main.rs"
+file = "rattle/tests/dialect/executor/src/main.rt"
 shows = "An executor of boxed futures."
 
 [[feature]]
@@ -444,6 +465,39 @@ test = "reconnect"
 file = "guizo/stack/runtime/examples/reconnect/main.rs"
 shows = "received = socket.recv(&mut buffer) => match received"
 note = "One thread. It is tested, and only its queue of tasks is proved. A task that panics ends the whole program."
+
+[[feature]]
+area = "async"
+name = "Tests in simulated time, and in every order that the tasks can take"
+state = "works"
+origin = "runtime"
+run = "async"
+test = "runtime::tests::simulate::a_lost_update_is_found_and_runs_again"
+file = "guizo/stack/runtime/src/simulate.rs"
+shows = "pub fn every_order"
+note = "Written here, for that runtime. `every_order` gives the first order that breaks the promise of a test, and `replay` runs it again. The orders are those of tasks on one thread. Tested, not proved."
+
+[[feature]]
+area = "async"
+name = "Unix sockets, and waiting on any descriptor"
+state = "works"
+origin = "runtime"
+run = "async"
+test = "runtime::tests::unix::one_thread_serves_two_connections_and_a_clock_at_once"
+file = "guizo/stack/runtime/src/net/unix.rs"
+shows = "pub struct UnixListener"
+note = "Written here, for that runtime. Tested, not proved."
+
+[[feature]]
+area = "async"
+name = "Running a program under a limit of time and of output"
+state = "works"
+origin = "runtime"
+run = "async"
+test = "unproved"
+file = "guizo/stack/runtime/src/process.rs"
+shows = "pub async fn run"
+note = "Written here, for that runtime. Linux only, in a build with `--unproved`. The program that passes a limit is killed, and those that it started are not."
 
 [[feature]]
 area = "async"
@@ -601,7 +655,7 @@ state = "works"
 origin = "rattle"
 run = "original-tests"
 test = "//tests/library/errors:downcasts_test"
-file = "rattle/tests/library/errors/downcasts.rs"
+file = "rattle/tests/library/errors/downcasts.rt"
 shows = "Box<dyn Error>"
 
 [[feature]]
@@ -616,11 +670,67 @@ shows = "use std::simd::prelude::*;"
 
 [[feature]]
 area = "library"
+name = "Pages made from the doc comments of a crate"
+state = "works"
+origin = "docs"
+run = "stack"
+test = "docs::tests::public_items_are_listed_with_their_docs_and_declarations"
+file = "guizo/stack/docs/src/run.rs"
+shows = "pub fn generate(dir: &Path, out: &Path) -> Result<Vec<String>, String>"
+note = "A program and a library, as rustdoc is for Rust. It reads the text and compiles nothing. Fields, `pub use` and `/** */` comments are not read. Tested, not proved."
+
+[[feature]]
+area = "library"
+name = "Declarations made from a C header"
+state = "works"
+origin = "bindgen"
+run = "stack"
+test = "bindgen::tests::the_c_compiler_agrees_with_every_layout_and_constant"
+file = "guizo/stack/bindgen/src/run.rs"
+shows = "pub fn generate(options: &Options) -> Result<write::Written, String>"
+note = "As bindgen is for Rust. It asks a C compiler for the text of the header and for every size. What it cannot say is left out, with the reason. Tested, not proved."
+
+[[feature]]
+area = "library"
+name = "What a terminal shows after a program wrote to it"
+state = "works"
+origin = "terminal"
+run = "stack"
+test = "terminal::tests::recorded_screens_show_what_fleetmates_reads_from_them"
+file = "guizo/stack/terminal/src/lib.rs"
+shows = "pub fn feed(&mut self, bytes: &[u8])"
+note = "A library to build with, and not part of `std`. It keeps the rows, the cursor and the colours, and does no IO. It does not wrap lines again at a new size. Tested, not proved."
+
+[[feature]]
+area = "library"
+name = "Regular expressions that give back their groups"
+state = "works"
+origin = "regex_lite"
+run = "stack"
+test = "regex_lite::tests::groups_are_found_by_their_names"
+file = "guizo/stack/regex-lite/src/string.rs"
+shows = "pub fn captures<'h>(&self, haystack: &'h str) -> Option<Captures<'h>>"
+note = "A library to build with, and not part of `std`. A search takes time in the length of the pattern times that of the text. `(?i)`, `\\d` and `\\w` are those of ASCII. Tested, not proved."
+
+[[feature]]
+area = "library"
+name = "The normal forms of Unicode (NFC, NFD, NFKC, NFKD)"
+state = "works"
+origin = "normalization"
+run = "stack"
+test = "normalization::tests::each_character_of_the_file"
+file = "guizo/stack/normalization/src/lib.rs"
+shows = "pub fn nfc(text: &str) -> String"
+note = "A library to build with, and not part of `std`. It passes the whole test file of the Unicode Consortium. Tested, not proved."
+
+[[feature]]
+area = "library"
 name = "Contracts for most of the library"
-state = "not yet"
-file = "rattle/docs/REFERENCE.md"
-shows = "**Contracts for most of that library.**"
-note = "The library is proved safe. Few of its functions promise more than that, so a proof of yours may have nothing to lean on."
+state = "partly"
+origin = "guizo"
+file = "guizo/tools/guizo_tools/contracts.py"
+shows = "def count(root: Path)"
+note = "All of the library is proved safe, and more than half of its public functions promise more than that: `python3 guizo/tools/run.py contracts` counts them. What some iterators yield, and most of `os` and of the files, have no contract, so a proof of yours may have nothing to lean on there."
 
 [[feature]]
 area = "library"
@@ -631,7 +741,7 @@ run = "original-tests"
 test = "//library/arena/tests/vector:vector_test"
 file = "rattle/library/arena/tests/vector/src/main.rt"
 shows = "Vec<u8, A>"
-note = "`Vec` and `Box` take one. `String`, the maps, `VecDeque`, `Rc` and `Arc` do not."
+note = "`Vec` and `Box` take one. The sources give one to `VecDeque` and `BinaryHeap` too, and no recorded run has their tests. `String`, the maps, `Rc` and `Arc` do not."
 
 # Files, time and threads
 
@@ -682,7 +792,7 @@ state = "works"
 origin = "rattle"
 run = "original-tests"
 test = "//tests/library/process:variables_test"
-file = "rattle/tests/library/process/variables.rs"
+file = "rattle/tests/library/process/variables.rt"
 shows = "env::var(&name)"
 note = "They can be read, and not set."
 
@@ -744,7 +854,7 @@ state = "works"
 origin = "rattle"
 run = "original-tests"
 test = "//tests/library/threads/dialect:channels_test"
-file = "rattle/tests/library/threads/dialect/channels.rs"
+file = "rattle/tests/library/threads/dialect/channels.rt"
 shows = "use std::sync::mpsc::"
 
 [[feature]]
@@ -779,9 +889,13 @@ note = "`Command` works, and takes a build with `--unproved`: no proof covers a 
 [[feature]]
 area = "system"
 name = "`mmap` and `io_uring`"
-state = "not yet"
-file = "rattle/docs/REFERENCE.md"
-shows = "not `mmap`, `mprotect`, `sigaltstack` or `io_uring`"
+state = "partly"
+origin = "guizo"
+run = "stack"
+test = "mmap::tests::what_is_written_and_flushed_is_read_by_another_way"
+file = "guizo/stack/mmap/src/lib.rs"
+shows = "Files and anonymous memory mapped into the program"
+note = "The library `mmap` of `guizo/stack` maps files and memory through the C library. The standard library has neither. There is no library for `io_uring`: it takes `syscall`, which is variadic, and the compiler to download refuses such a declaration. Tested, not proved."
 
 [[feature]]
 area = "system"
@@ -792,6 +906,17 @@ run = "original-tests"
 test = "//library/std/tests/system/processors:processors_test"
 file = "rattle/library/std/tests/system/processors/src/main.rt"
 shows = "std::thread::available_parallelism()"
+
+[[feature]]
+area = "system"
+name = "Hearing when the files of a folder change"
+state = "works"
+origin = "guizo"
+run = "stack"
+test = "watch::tests::a_tree_tells_of_the_folders_that_were_there_and_of_new_ones"
+file = "guizo/stack/watch/src/watcher.rs"
+shows = "pub fn add(&mut self, folder: &Path)"
+note = "A library to build with, over `inotify` of Linux. It watches folders one by one, or whole trees with `add_tree`. Tested, not proved."
 
 # Networking
 
@@ -844,46 +969,62 @@ state = "partly"
 origin = "rattle"
 file = "rattle/library/std/README.md"
 shows = "A host's name is looked up in `/etc/hosts`, and then by asking the servers"
-note = "The library does it. The test that asks a server needs a network of its own, and no run of ours has asked for it."
+note = "The DNS loopback workflow builds the resolver fixture with the published Linux toolchain. A passing public run still needs to be recorded."
 
 [[feature]]
 area = "network"
 name = "TLS and QUIC"
-state = "not yet"
-issue = 22
+state = "partly"
+origin = "tls"
+run = "stack"
+test = "tls::connection_openssl::openssl_s_client_completes_the_handshake_and_gets_its_line_back"
+file = "guizo/stack/tls/src/lib.rs"
+shows = "TLS 1.3 (RFC 9846) as pure code, in two halves"
+note = "TLS 1.3 only, and QUIC for a server alone. Experimental, and without a review. Tested, not proved."
 
 [[feature]]
 area = "network"
 name = "HTTP/1.1"
-state = "partly"
+state = "works"
 origin = "http"
 run = "stack"
-test = "http::tests::routes_match_whole_segments_first_route_wins"
+test = "client::tests::the_client_talks_to_the_stack_server"
 file = "guizo/stack/http/src/lib.rs"
 shows = "HTTP/1.1 for the Rattle back end"
-note = "It reads requests, writes responses and finds the function for a path. It opens no socket. Tested, not proved."
+note = "The library `http` opens no socket. `server` and `client` speak it over sockets. Tested, not proved."
 
 [[feature]]
 area = "network"
 name = "HTTP/2"
-state = "partly"
-origin = "http2"
+state = "works"
+origin = "server"
 run = "stack"
-test = "http2::tests::a_get_request_gets_its_response_over_one_connection"
-file = "guizo/stack/http2/src/lib.rs"
-shows = "states and flow-control windows (`stream`); and one server connection"
-note = "The server's side of a connection, from bytes to bytes. It opens no socket. Tested, not proved."
+test = "client::tests::node::http_2_with_node"
+file = "guizo/stack/server/src/lib.rs"
+shows = "The same port speaks HTTP/2 with prior knowledge"
+note = "`server` and `client` speak it over sockets, and the client was tried with a server of Node.js. Tested, not proved."
+
+[[feature]]
+area = "network"
+name = "Serving a folder of files"
+state = "works"
+origin = "files"
+run = "stack"
+test = "files::tests::files_are_served_over_a_real_socket_with_etag_range_and_conditions"
+file = "guizo/stack/files/src/lib.rs"
+shows = "serve a folder of static files, with `ETag`, conditional"
+note = "With `ETag`, conditional requests and parts of a file. The web server `server` sends the answers. Tested, not proved."
 
 [[feature]]
 area = "network"
 name = "WebSocket"
-state = "partly"
+state = "works"
 origin = "ws"
 run = "stack"
-test = "ws::tests::handshake::a_client_opening_is_accepted_by_the_server_and_its_answer_by_the_client"
+test = "client::tests::websocket::three_messages_come_back_in_order_and_the_close_is_clean"
 file = "guizo/stack/ws/src/lib.rs"
 shows = "the WebSocket protocol (RFC 6455) for the Rattle back end"
-note = "Both sides of a connection, over any stream that reads and writes. It opens no socket. Tested, not proved."
+note = "Both sides. `client` and `server` speak it over a socket. Tested, not proved."
 
 # C and Rust
 
@@ -922,11 +1063,12 @@ shows = "uint64_t triangle(uint64_t count);"
 area = "foreign"
 name = "A library for a program in Rust"
 state = "works"
-origin = "rattle"
-run = "original-tests"
-test = "//tests/ffi/rust/host:host_test"
-file = "rattle/tests/ffi/rust/host/main.rs"
-shows = "safe fn triangle(count: u64) -> u64;"
+origin = "guizo"
+run = "stack"
+test = "rust_caller::a_program_in_rust_calls_a_library_made_with_guizo"
+file = "guizo/ci/rust-caller/main.rs"
+shows = "fn a_program_in_rust_calls_a_library_made_with_guizo"
+note = "A program in Rust is linked with the library through `rattle imports` and `rattle link --image`, and its test calls it. No verdict covers the program."
 
 [[feature]]
 area = "foreign"
@@ -947,7 +1089,7 @@ run = "original-tests"
 test = "//tests/programs/assembly:assembly_test"
 file = "rattle/tests/programs/assembly/src/main.rt"
 shows = "asm fn add_scaled"
-note = "The processor needs AVX2."
+note = "The processor has to be of the level x86-64-v3, and AVX2 alone is not enough."
 
 [[feature]]
 area = "foreign"
@@ -959,10 +1101,21 @@ note = "What the C promises is taken as an axiom, and the verdict names it."
 
 [[feature]]
 area = "foreign"
-name = '`#[link]`, `extern "system"` and statics in `extern` blocks'
-state = "not yet"
-file = "rattle/docs/REFERENCE.md"
-shows = '`#[link]`, `extern "system"` and statics in `extern` blocks are refused too'
+name = '`repr(C)` on an enum, and `extern "system"`'
+state = "partly"
+origin = "rattle"
+file = "rattle/tests/ffi/tagged_enums/src/main.rt"
+shows = "enum Shape {"
+note = "An enum without fields, and `system`, came in with v0.1.0-alpha.7, by zimkk. The compiler that this tree builds also takes an enum with fields, as a tag and then a union, which came from Open Rattle. The test that gives one to C has not run in public yet."
+
+[[feature]]
+area = "foreign"
+name = '`#[link]` and statics in `extern` blocks'
+state = "partly"
+origin = "cargo_guizo"
+file = "guizo/cargo/tests/test_libc_image.py"
+shows = "def test_a_library_of_c_that_a_link_names_is_linked"
+note = 'The compiler to download does not have them yet. The one that this tree builds has the statics of `extern "C"` blocks. It takes `#[link(name = "z")]` on such a block, and `cargo-guizo` then gives the linker `-lz`. A `kind` other than "dylib", and a build with Bazel, are left out.'
 
 # Proofs
 
@@ -1120,6 +1273,87 @@ note = "A test proves nothing."
 
 [[feature]]
 area = "command"
+name = "Tests that need not run again, and `--failed`"
+state = "partly"
+origin = "cargo_guizo"
+file = "guizo/cargo/cargo-guizo"
+shows = "def _close(handle, command):"
+note = "On x86-64 Linux, a test that passed and asked the kernel for nothing but memory and a place to write is not run again while its program and the system are the same. Elsewhere every test runs. No public run of it is recorded yet."
+
+[[feature]]
+area = "command"
+name = "Warnings, as `guizo lint`"
+state = "partly"
+origin = "cargo_guizo"
+file = "guizo/cargo/cargo-guizo"
+shows = 'def cmd_lint(args):'
+note = "Some twenty lints, a few of them Clippy's, and no fixes. The compiler of v0.1.0-alpha.7 does not have them, and a later archive does. No public run of the command is recorded yet."
+
+[[feature]]
+area = "command"
+name = "A name's declaration, its uses, and a map of the project"
+state = "partly"
+origin = "cargo_guizo"
+file = "guizo/cargo/cargo-guizo"
+shows = 'def cmd_show(args):'
+note = "`guizo show` and `guizo map` ask the language server, which goes by names and not by types. A use through the name of another crate is listed apart, as a line that has the word. After v0.1.0-alpha.7, and no public run of them is recorded yet."
+
+[[feature]]
+area = "command"
+name = "A manual inside the command"
+state = "partly"
+origin = "guizo"
+file = "guizo/toolchain/guizo"
+shows = 'guide() {'
+note = "`guizo guide` prints twelve pages of this repository, a part of one, or where a word stands. The self-test of the toolchain asks for each. No archive with the pages was packed yet."
+
+[[feature]]
+area = "command"
+name = "Which functions take the time"
+state = "partly"
+origin = "cargo_guizo"
+file = "guizo/cargo/cargo-guizo"
+shows = 'def cmd_profile(args):'
+note = "`guizo profile` runs the program with `perf`. It was tried with a script in the place of `perf`, and with a real one that was not allowed to measure."
+
+[[feature]]
+area = "command"
+name = "A look at the unsafe code of packages"
+state = "partly"
+origin = "cargo_guizo"
+file = "guizo/cargo/cargo-guizo"
+shows = 'def refuse_unsafe('
+note = "`guizo tree --unsafe` counts the word `unsafe` in the code of each package, and a list in `.rattle/config.toml` makes `add` and `update` refuse the others. It goes by the word, so it does not see an axiom."
+
+[[feature]]
+area = "command"
+name = "Permissions for each package"
+state = "partly"
+origin = "cargo_guizo"
+file = "guizo/cargo/cargo-guizo"
+shows = 'def refuse_reach('
+note = "`guizo tree --can` says which packages name files, the network, other programs, C and more, and `[permissions]` in `.rattle/config.toml` makes `add`, `update` and `build` refuse the rest. It reads names, so a function that a package is given gets past it, and Bazel does not ask it."
+
+[[feature]]
+area = "command"
+name = "Why a package is here, and a limit for `target`"
+state = "partly"
+origin = "cargo_guizo"
+file = "guizo/cargo/cargo-guizo"
+shows = 'def why_lines('
+note = "`guizo tree --why` shows who needs a package. `guizo clean --keep` removes the oldest files until the rest fits. No build does that by itself."
+
+[[feature]]
+area = "command"
+name = "Files for Neovim, Helix, Sublime Text and Zed"
+state = "partly"
+origin = "lsp"
+file = "guizo/stack/lsp/editor/nvim/lsp/guizo.lua"
+shows = 'filetypes = { "rattle" }'
+note = "They start `guizo lsp`, and take the colors of Rust that each editor has. The tests read the files, and Vim colored a program with them. None of the four was opened with them."
+
+[[feature]]
+area = "command"
 name = "Packages, and the commands of Cargo"
 state = "partly"
 origin = "cargo_guizo"
@@ -1127,7 +1361,27 @@ run = "cargo"
 test = "run-with-package"
 file = "guizo/cargo/cargo-guizo"
 shows = "def cmd_add("
-note = "Packages come from a folder, an archive or a git repository, and there is a lock file. Nothing comes from crates.io. The command is `cargo-guizo`."
+note = "Packages come from a folder, an archive or a git repository, and there is a lock file. There is no central registry like crates.io, so a package is published by a push to its own repository. `fmt` and `doc` are in an archive packed after v0.1.0-alpha.7, and `doc` writes the pages of one crate, not of those below it. No public run of them is recorded yet. The command is `cargo-guizo`."
+
+[[feature]]
+area = "command"
+name = "Crates from crates.io"
+state = "partly"
+origin = "guizo"
+run = "crates"
+test = "settings"
+file = "guizo/crates/tests/compare.py"
+shows = "Both have to print the same bytes and end with the same status."
+note = "`from-cargo` builds a project of Cargo with its dependencies, and has a patch for each crate that needs one: `serde`, `serde_json`, `thiserror`, `anyhow`, `regex`, `indexmap`, `flate2`, `libc`, `hashbrown`, `sha2`, `tokio`, `clap`, `rayon`, `chrono` and some more. Most crates do not build yet."
+
+[[feature]]
+area = "command"
+name = "Libraries that `rustc` builds"
+state = "partly"
+origin = "guizo"
+file = "guizo/examples/window/Rattle.json"
+shows = "\"rust\": \"screen\""
+note = "A crate names a folder of Cargo, and calls it by an `extern \"Rust\"` block, or `from-cargo` writes the calls. SQLite, `ring`, and [a window](../examples/window/README.md) with `winit` and `wgpu` work so. Numbers, text and slices cross, and a `Vec` doesn't. Linux alone, and nothing is proved."
 
 # Tools
 
@@ -1180,7 +1434,7 @@ run = "original-tests"
 test = "//tools/format/tests:format_tests_test"
 file = "rattle/tools/format/tests/src/lib.rt"
 shows = "what formatting keeps"
-note = "It is not in the archive that you install."
+note = "An archive packed after v0.1.0-alpha.7 has it, as `guizo fmt`, built with no proof. No public run of that packing is recorded yet."
 
 [[feature]]
 area = "tools"
@@ -1220,15 +1474,59 @@ name = "Names in a debugger or a profile"
 state = "partly"
 origin = "rattle"
 file = "rattle/docs/REFERENCE.md"
-shows = "Executables name their functions, but have no line or unwind tables"
-note = "Functions have names. There are no line numbers, and an inlined function shows as its caller."
+shows = "Executables name their functions, but have no unwind tables, and line tables only of functions and of calls"
+note = 'Functions have names, and an inlined function shows as its caller. The compiler that this tree builds also gives the line where each function begins, with `-g`, and with `--baseline` that of each call of a function by its name. Other statements have no line, and nor does the inside of a function in a faster build.'
 
 [[feature]]
 area = "tools"
 name = "A language server for programs"
-state = "not yet"
-absent = ["guizo/lsp", "rattle/tools/lsp"]
-note = "There is one for proofs only."
+state = "partly"
+origin = "lsp"
+file = "guizo/stack/lsp/src/lib.rs"
+shows = "a language server for Rattle source files"
+note = "Errors come from `guizo check`. Definitions, references, completion and renaming go by names, and not by types. The packing puts it in the archive as `guizo lsp`, after v0.1.0-alpha.7, which does not have it. No public run of that is recorded yet, and no editor was tried with it. Tested, not proved."
+
+[[feature]]
+area = "tools"
+name = "Checking every state of a model"
+state = "works"
+origin = "guizo"
+run = "stack"
+test = "model::tests::the_way_to_a_broken_promise_is_the_shortest"
+file = "guizo/stack/model/src/lib.rs"
+shows = "pub fn check"
+note = "It gives the shortest way to a broken promise, and says `Part` when it met a limit. Tested, not proved."
+
+[[feature]]
+area = "tools"
+name = "Tests with files, a clock and an environment in memory, and each call failing in its turn"
+state = "works"
+origin = "guizo"
+run = "stack"
+test = "world::tests::every_failure_finds_the_call_whose_failure_loses_something"
+file = "guizo/stack/world/src/failures.rs"
+shows = "pub fn every_failure"
+note = "The program has to use the traits of `world` in place of `std::fs`. There are no links, no permissions and no sockets in memory. Tested, not proved."
+
+[[feature]]
+area = "tools"
+name = "Finding code that allocates more than agreed"
+state = "partly"
+origin = "guizo"
+file = "guizo/stack/allocations/src/lib.rs"
+shows = "pub fn at_most"
+note = "The program names the allocator that counts, and only the thread that asks is counted. With Guizo a `#[test]` can't do that, since the program that runs the tests has the default allocator: a small program has to ask."
+
+[[feature]]
+area = "tools"
+name = "Checking that a test finds the faults that it is there for"
+state = "works"
+origin = "guizo"
+run = "stack"
+test = "breaks::tests::a_fault_that_no_check_finds_is_named"
+file = "guizo/stack/breaks/src/lib.rs"
+shows = "pub fn all_found"
+note = "You write the versions with a fault. Nothing makes them for you. Tested, not proved."
 
 # Libraries for programs
 
@@ -1251,6 +1549,16 @@ run = "programs"
 test = "pattern-tests"
 file = "guizo/programs/coilregex/src/regex.rt"
 shows = "pub fn find(&self, text: &[u8])"
+
+[[feature]]
+area = "programs"
+name = "Version numbers, read, written and compared"
+state = "works"
+origin = "versions"
+run = "programs"
+test = "version-tests"
+file = "guizo/programs/versions/src/lib.rt"
+shows = "pub fn compare(a: Version, b: Version) -> Ordering"
 
 [[feature]]
 area = "programs"
@@ -1352,6 +1660,17 @@ note = "Tested, not proved."
 
 [[feature]]
 area = "programs"
+name = "Pictures in PNG, read, written and made smaller"
+state = "works"
+origin = "image"
+run = "stack"
+test = "image::png::tests::every_colour_type_depth_and_interlacing_reads_as_other_decoders_read_it"
+file = "guizo/stack/image/src/lib.rs"
+shows = "PNG read and written, and pictures made smaller"
+note = "JPEG is not read. Tested, not proved."
+
+[[feature]]
+area = "programs"
 name = "JSON Pointer and JSON Patch"
 state = "works"
 origin = "json"
@@ -1364,14 +1683,101 @@ note = "Tested, not proved."
 [[feature]]
 area = "programs"
 name = "Encryption"
-state = "not yet"
-issue = 21
+state = "partly"
+origin = "crypto"
+run = "stack"
+test = "crypto::aead::tests::rfc8439_key_generation_and_aead_vectors"
+file = "guizo/stack/crypto/src/lib.rs"
+shows = "ChaCha20-Poly1305, AES-GCM, X25519, ECDSA P-256"
+note = "Experimental, and without a review: not for a secret that matters. Tested, not proved."
 
 [[feature]]
 area = "programs"
-name = "A web server or a web framework"
-state = "not yet"
-absent = ["guizo/stack/server*", "guizo/stack/app"]
+name = "A web server"
+state = "works"
+origin = "server"
+run = "stack"
+test = "restart::tests::a_function_that_panics_does_not_end_the_server"
+file = "guizo/stack/server/src/lib.rs"
+shows = "The same port speaks HTTP/2 with prior knowledge"
+note = "HTTP/1.1 and HTTP/2, and `https` puts it behind an experimental TLS. A function that panics ends its process: with the library `restart` a new one takes its place, and the connections of the old one are lost. Tested, not proved."
+
+[[feature]]
+area = "programs"
+name = "An HTTP client"
+state = "works"
+origin = "client"
+run = "stack"
+test = "client::tests::node::https_with_node_picks_the_version_in_the_handshake"
+file = "guizo/stack/client/src/lib.rs"
+shows = "`https://` and `wss://` are TLS 1.3"
+note = "HTTP/1.1 and HTTP/2, over TLS 1.3 or plain, tried with a server of Node.js. Redirects are followed when you ask for it. The TLS is experimental, and without a review. Tested, not proved."
+
+[[feature]]
+area = "programs"
+name = "Web apps, with accounts and sessions"
+state = "works"
+origin = "notes"
+run = "stack"
+test = "notes::tests::a_person_signs_up_and_keeps_notes_through_the_api"
+file = "guizo/stack/notes/src/lib.rs"
+shows = "an example app with accounts, built from the stack"
+note = "Pages, forms, routes, a database, sign-in and signed sessions, from separate libraries. A function that panics ends its process: the library `restart` starts a new one. The encryption under it had no review. Tested, not proved."
+
+[[feature]]
+area = "programs"
+name = "Exact decimal numbers and integers of any size"
+state = "works"
+origin = "number"
+run = "stack"
+test = "number::tests::every_operation_answers_what_python_answers"
+file = "guizo/stack/number/src/decimal.rs"
+shows = "pub struct Decimal"
+note = "Sums, products, division and rounding agree with the `decimal` of Python on 4,400 cases. There is no square root and no logarithm. Tested, not proved."
+
+[[feature]]
+area = "programs"
+name = "Trying again, a limit on calls, and a pool of connections"
+state = "works"
+origin = "guizo"
+run = "stack"
+test = "retry::tests::a_call_that_fails_twice_is_made_three_times_and_takes_the_waits"
+file = "guizo/stack/retry/src/backoff.rs"
+shows = "pub async fn again"
+note = "Waits that double and are drawn at random, exact rates for all or for each key, and a pool with a limit, for the tasks of one thread. `client` does not use it yet. Tested, not proved."
+
+[[feature]]
+area = "programs"
+name = "ZIP archives, read and written"
+state = "works"
+origin = "guizo"
+run = "stack"
+test = "zip::tests::what_is_written_is_read"
+file = "guizo/stack/zip/src/read.rs"
+shows = "pub fn open(bytes"
+note = "Agrees with the `zipfile` of Python both ways on 300 archives, on a machine of the project. That comparison has no public run, and the tests of the library do. No encryption, no Zip64, and the whole archive is in memory. Tested, not proved."
+
+[[feature]]
+area = "programs"
+name = "XML, read and written"
+state = "works"
+origin = "guizo"
+run = "stack"
+test = "xml::tests::what_is_written_reads_back_the_same"
+file = "guizo/stack/xml/src/reader.rs"
+shows = "pub fn parse(bytes"
+note = "With namespaces, and without a DTD, a schema or XPath. Takes and refuses the same documents as the parser of Python on 40,000 drawn from a seed, on a machine of the project. That comparison has no public run, and the tests of the library do. Tested, not proved."
+
+[[feature]]
+area = "programs"
+name = "A server of tools for AI agents (MCP)"
+state = "works"
+origin = "guizo"
+run = "stack"
+test = "mcp::tests::a_whole_talk_goes_as_the_protocol_says"
+file = "guizo/stack/mcp/src/server.rs"
+shows = "pub fn serve("
+note = "Tools over standard input and output, in versions 2025-06-18 and 2025-11-25. No resources, prompts or HTTP. A script that plays the agent passes on a machine of the project. No agent has used it. Tested, not proved."
 
 [[feature]]
 area = "programs"
@@ -1386,9 +1792,25 @@ note = "Tested, not proved."
 
 [[feature]]
 area = "programs"
+name = "Typed queries, with a table as a struct"
+state = "works"
+origin = "orm"
+run = "stack"
+test = "orm::tests::suite::a_postgres_server_passes_the_suite"
+file = "guizo/stack/orm/src/lib.rs"
+shows = "describe a table as a struct, and read and write its rows with typed"
+note = "It works with PostgreSQL, tried with a real server, and with `db`, the database in one file of this project. There is no SQLite. Tested, not proved."
+
+[[feature]]
+area = "programs"
 name = "A client for PostgreSQL or Redis"
-state = "not yet"
-absent = ["guizo/stack/postgres", "guizo/stack/redis"]
+state = "works"
+origin = "postgres"
+run = "stack"
+test = "orm::tests::suite::a_postgres_server_passes_the_suite"
+file = "guizo/stack/postgres/src/lib.rs"
+shows = "a blocking PostgreSQL client for the Rattle back end"
+note = "One for each, over TLS 1.3 or plain. The one for PostgreSQL was tried with a real server, and the one for Redis only with a server that its tests play. The TLS is experimental, and without a review. Tested, not proved."
 
 [[feature]]
 area = "programs"
@@ -1396,10 +1818,10 @@ name = "An interface on a screen or in a browser"
 state = "partly"
 origin = "ui"
 run = "stack"
-test = "ui::tests::rendered_html_parses_back_to_the_same_tree"
+test = "ui_window::tests::a_window_paints_on_a_server_and_hears_a_click"
 file = "guizo/stack/ui/src/lib.rs"
 shows = "Owns: the element tree, server-side rendering and diffing"
-note = "It makes the HTML of a page. Nothing of it runs in the browser or draws on a screen. Tested, not proved."
+note = "It makes the HTML of a page. An app can also run on the server and drive the page in the browser, show in a terminal, or open a window on Linux, with a part of CSS and no pictures. A counter runs in the browser as WebAssembly, but only with a compiler built from this repository: the one to download does not write that yet. Tested, not proved, and the counter has no hosted run yet."
 
 # Systems
 
@@ -1417,33 +1839,51 @@ note = "The record of the run names the systems that it was tried on."
 [[feature]]
 area = "systems"
 name = "AnTT, the checker, on Linux on ARM64"
-state = "partly"
+state = "works"
 origin = "guizo"
-file = "guizo/docs/TESTING.md"
-shows = "340 programs of tests, 9,843 tests passed, none failed"
-note = "The checker builds there, checks its library, and passes all of its tests. The compiler does not go there."
+run = "antt-arm64"
+test = "build (linux)"
+file = "guizo/ci/antt-smoke.sh"
+shows = 'echo "smoke: ok"'
+note = "The recorded run built Rattle's checker, checked its library, refused a false statement and passed all five test jobs on Linux on ARM64."
 
 [[feature]]
 area = "systems"
-name = "Programs for ARM64"
-state = "not yet"
-file = "guizo/docs/GUARANTEES.md"
-shows = "Anything about ARM64, Windows and macOS as a target. There is none but Linux on x86-64."
-issue = 27
+name = "Programs for Linux on ARM64"
+state = "works"
+origin = "rattle"
+run = "arm64"
+test = "dialect_accepted_borrowed_calls__borrowed_calls"
+file = "rattle/compiler/cli/link_arm64/src/main.rt"
+shows = "aarch64-linux"
+note = "All 665 test programs of the run passed on an ARM64 machine. They are built on Linux on x86-64, by the program `link_arm64` of this tree, and nothing about them is proved. The compiler to download does not have it, and does not run on ARM64."
 
 [[feature]]
 area = "systems"
 name = "AnTT, the checker, on macOS"
-state = "partly"
+state = "works"
 origin = "guizo"
+run = "antt-arm64"
+test = "tests (macos, elaborator)"
 file = "guizo/docs/ANTT_ON_A_MAC.md"
-shows = "Not all of the tests have passed there yet."
-note = "On Apple silicon it builds, checks its library and refuses a false statement. Most of its tests passed there, 47 failed, and some have not run there yet. The compiler does not go there."
+shows = "All of its tests pass there."
+note = "On macOS 26 with Apple silicon it builds, checks its library, refuses a false statement and passes all five test jobs. A test that bounds a time passed only when it ran again by itself, as the script of the tests does with those that need a calm machine."
+
+[[feature]]
+area = "systems"
+name = "The compiler itself on macOS, Windows or ARM64"
+state = "not yet"
+file = "guizo/docs/GUARANTEES.md"
+shows = "The compiler to download has none but Linux on x86-64."
+note = "It runs on Linux on x86-64 alone, and makes programs for the others from there. None are for macOS."
 
 [[feature]]
 area = "systems"
 name = "Programs for Windows"
-state = "not yet"
-file = "guizo/docs/KNOWN_LIMITATIONS.md"
-shows = "Nothing is built or proved on Windows."
-note = "The repository checks out there. The compiler does not run there."
+state = "works"
+origin = "rattle"
+run = "windows"
+test = "programs/library_bits__bits"
+file = "rattle/compiler/cli/link_windows/src/main.rt"
+shows = "x86_64-windows"
+note = "574 test programs passed on Windows Server 2025. Another 12 end there in another way, and a table says why for each. They are built on Linux on x86-64, by the program `link_windows` of this tree, and nothing about them is proved. The compiler to download does not have it, and does not run on Windows."

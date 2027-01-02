@@ -1,0 +1,14 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "The optimizer does four turns at a time in the copy of a loop that has lost the test of its product, and keeps a loop that tests data."
+files = [
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Answers/Stages/Widening.antt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/src/stages/widening.rt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/src/steps/reshaping.rt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/src/unroll/limits.rt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/tests/limits/BUILD.bazel",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/tests/limits/src/main.rt",
+  "rattle/compiler/backend/codegen/optimizing/passes/simplify/tests/limits/stdout",
+]

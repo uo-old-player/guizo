@@ -1,0 +1,8 @@
+line 8: "soon" is not a number of minutes (invalid digit found in string)
+line 9: a street is FROM TO MINUTES
+harbour to station: 11 minutes, by harbour, market, station
+park to harbour: 19 minutes, by park, museum, station, market, harbour
+station to station: 0 minutes, by station
+harbour to island: there is no way
+harbour to airport: no street leads to airport
+line 16: a question is FROM TO

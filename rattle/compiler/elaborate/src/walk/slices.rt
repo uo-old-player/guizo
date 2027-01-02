@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: an index of the user's own may pick one element of a slice.
 
 //! `*vec` and `base[range]`, which become calls once it is known how they are borrowed.
 
@@ -19,7 +20,7 @@ use crate::walk::tasks::{Tasks, then};
 use crate::walk::{Need, Walk};
 use base::Span;
 use typeck::{Expr, ExprKind};
-use types::{Access, LangItem, Lifetime, Ty};
+use types::{Access, Head, LangItem, Lifetime, Ty};
 
 impl<'a> Walk<'a> {
     /// A temporary that holds the slice or the `dyn`, so that it can be indexed or called.
@@ -179,15 +180,31 @@ impl<'a> Walk<'a> {
         requires known { IsReady self.old × HasTy self.old slice.0 × HasTy self.old range.0 }
         ensures { Keeps self.old self.new }
     {
-        if let Some(callee) = self.subslice_callee(span, range.0, slice.0) {
+        let Some((callee, one)) = self.subslice_callee(span, range.0, slice.0) else {
+            return;
+        };
+        let Some((lent, count)) = one else {
             self.push_call(span, destination, callee, &[range.1, slice.1]);
-        }
+            return;
+        };
+        let array = self.call_into_temporary(span, lent, callee, &[range.1, slice.1]);
+        self.lend_array(span, destination, count, Value::Move(array));
     }
 
-    fn subslice_callee(&mut self, span: Span, range: Ty, slice: Ty) -> Option<Callee>
+    /// If the index picks one element, this also gives the reference to an array that it lends, and the
+    /// array's length.
+    fn subslice_callee(
+        &mut self,
+        span: Span,
+        range: Ty,
+        slice: Ty,
+    ) -> Option<(Callee, Option<(Ty, Ty)>)>
         requires known { IsReady self.old × HasTy self.old range × HasTy self.old slice }
         ensures keeps { Keeps self.old self.new }
-        ensures has { IfSome result (HasCallee self.new) }
+        ensures has {
+            IfSome result (λ it.
+              HasCallee self.new it.0 × IfSome it.1 (λ one. HasTy self.new one.0 × HasTy self.new one.1))
+        }
     {
         let trait_id = self.cx.required(span, LangItem::Subslice)?;
         let (_, given) = self.cx.method(span, trait_id, range, Some(slice))?;
@@ -198,8 +215,34 @@ impl<'a> Walk<'a> {
         };
 
         let arguments = given.as_slice();
-        self.cx.check_result(span, function, arguments, slice);
-        Some(Callee::Item(function, self.type_list(arguments)))
+        let mut one = self.array_of_one(slice);
+        if let Some((lent, _)) = one
+            && !self.cx.may_result_in(function, arguments, lent)
+        {
+            one = None;
+        }
+        let result = match one {
+            Some((lent, _)) => lent,
+            None => slice,
+        };
+        self.cx.check_result(span, function, arguments, result);
+        Some((Callee::Item(function, self.type_list(arguments)), one))
+    }
+
+    /// A reference to an array of one of the slice's elements, and that length.
+    fn array_of_one(&mut self, slice: Ty) -> Option<(Ty, Ty)>
+        requires known { IsReady self.old × HasTy self.old slice }
+        ensures keeps { Keeps self.old self.new }
+        ensures has { IfSome result (λ it. HasTy self.new it.0 × HasTy self.new it.1) }
+    {
+        let types = &mut self.cx.types;
+        let (access, element) = match types.argument_of(LangItem::RefSlice, slice) {
+            Some(element) => (Access::Shared, element),
+            None => (Access::Unique, types.argument_of(LangItem::MutSlice, slice)?),
+        };
+        let count = types.leaf(Head::Number(1));
+        let array = types.make(Head::Array, &[], &[element, count]);
+        Some((types.reference(access, array), count))
     }
 }
 

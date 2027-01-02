@@ -1,0 +1,23 @@
+get a: not here
+put a 1
+put b 2
+put c 3
+get a: 1
+put d 4
+  pushes out b
+  freed b
+get b: not here
+put c 30
+put e 5
+  pushes out a
+  freed a
+get a: not here
+get c: 30
+line 12: not `put KEY VALUE` and not `get KEY`
+line 13: not `put KEY VALUE` and not `get KEY`
+get d: 4
+get e: 5
+the cache closes
+  freed c
+  freed d
+  freed e

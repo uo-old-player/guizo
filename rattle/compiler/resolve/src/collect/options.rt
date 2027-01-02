@@ -1,13 +1,16 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Modified by the Guizo project: corrections lossy-casts, constant-values and older-editions of guizo/registry/corrections.toml.
+// Modified by the Guizo project: corrections lossy-casts, constant-values, older-editions, unpinned-lookup and
+// tried-never of guizo/registry/corrections.toml.
+// Modified by the Guizo project: a function in a `.rs` file that calls itself with a larger type each time is refused.
 
 //! What a crate or a module says of itself, and the settings that follow from that.
 //!
 //! ```text
 //! #![edition = "2026"]         // only in a crate's root
-//! #![targets("x86_64-linux")]  // likewise
+//! #![targets("x86_64-linux")]  // likewise, and `"x86_64-windows"` may stand beside it
 //! #![dialect(Rust)]            // in any module
+//! #![conditional]              // only at the start of a `.rt` file
 //! ```
 
 ghost {
@@ -19,7 +22,7 @@ use crate::collect::Source;
 use crate::error::Outcome;
 use crate::names::{Age, Names};
 use crate::{Definitions, Error, Interface};
-use base::{ItemId, Span};
+use base::ItemId;
 use encoding::{DecodeError, DecodeErrorKind, Decoder, Encode, Encoder};
 use expansion::{Conditions, Configuration, Tests};
 use std::collections::HashMap;
@@ -47,10 +50,11 @@ impl Edition {
         }
     }
 
-    /// The edition fixes these, so a new compiler never makes an old crate claim another target.
-    fn default_targets(self) -> Vec<BuildTarget> {
+    /// The edition fixes these, so a new compiler never makes an old crate claim another target. A crate that lists
+    /// none supports those of them that all its dependencies do.
+    fn known_targets(self) -> Vec<BuildTarget> {
         match self {
-            Edition::Year2026 => vec![BuildTarget::X64Linux],
+            Edition::Year2026 => vec![BuildTarget::X64Linux, BuildTarget::X64Windows],
         }
     }
 }
@@ -89,6 +93,7 @@ impl Dialect {
                 settings.resetting_patterns = true;
                 settings.comparing_patterns = true;
                 settings.unconfined_by_default = true;
+                settings.unpinned_pointers = true;
             }
         }
         settings
@@ -99,6 +104,8 @@ impl Dialect {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Extension {
     Rt,
+    /// Of a `.rt` file that says `#![conditional]`. It gives up contracts, and gets every `cfg`.
+    RtWithConditions,
     /// It picks `dialect(Rust)`, for that file alone.
     Rs,
 }
@@ -108,7 +115,12 @@ impl Extension {
     pub fn conditions(self, configuration: &Configuration) -> Conditions<'_> {
         Conditions {
             configuration,
-            allows_any: self == Extension::Rs,
+            allows_any: self != Extension::Rt,
+            edition: if self == Extension::Rs {
+                configuration.edition
+            } else {
+                Configuration::NEWEST_EDITION
+            },
         }
     }
 }
@@ -144,6 +156,14 @@ impl CrateSettings {
         settings
     }
 
+    pub(crate) fn has_rs_file(&self) -> bool {
+        self.extensions.values().any(|it| *it == Extension::Rs)
+    }
+
+    pub(crate) fn is_in_rs_file(&self, names: &Names, module: ItemId) -> bool {
+        self.extension_of(names, module) == Extension::Rs
+    }
+
     fn picked(&self, names: &Names, module: ItemId) -> Settings {
         let mut next = Some(module);
         while !self.by_module.is_empty()
@@ -158,11 +178,15 @@ impl CrateSettings {
     }
 
     pub(crate) fn conditions_in(&self, names: &Names, module: ItemId) -> Conditions<'_> {
-        let extension = match self.extensions.get(&module) {
+        self.extension_of(names, module)
+            .conditions(&self.configuration)
+    }
+
+    fn extension_of(&self, names: &Names, module: ItemId) -> Extension {
+        match self.extensions.get(&module) {
             Some(&own) => own,
             None => declared_in(names, &self.extensions, module).unwrap_or(Extension::Rt),
-        };
-        extension.conditions(&self.configuration)
+        }
     }
 
     pub(crate) fn is_same(&self, other: &CrateSettings) -> bool {
@@ -176,12 +200,14 @@ impl CrateSettings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BuildTarget {
     X64Linux,
+    X64Windows,
 }
 
 impl BuildTarget {
     fn named(name: &str) -> Option<BuildTarget> {
         match name {
             "x86_64-linux" => Some(BuildTarget::X64Linux),
+            "x86_64-windows" => Some(BuildTarget::X64Windows),
             _ => None,
         }
     }
@@ -189,6 +215,7 @@ impl BuildTarget {
     pub fn name(self) -> &'static str {
         match self {
             BuildTarget::X64Linux => "x86_64-linux",
+            BuildTarget::X64Windows => "x86_64-windows",
         }
     }
 }
@@ -226,6 +253,15 @@ impl Definitions {
         }
     }
 
+    /// Reads what the build chooses, which the rules of the crate's macros depend on.
+    pub(crate) fn read_configuration(&mut self, sources: &[Source<'_>]) {
+        if let Some(root) = sources.first()
+            && let Some(configuration) = root.configuration()
+        {
+            self.settings.configuration = configuration.clone();
+        }
+    }
+
     /// Picks the dialects that files' names imply, once the modules and their attributes are known.
     pub(crate) fn read_extensions(&mut self, sources: &[Source<'_>]) {
         let mut files = HashMap::with_capacity(sources.len());
@@ -236,19 +272,17 @@ impl Definitions {
             }
         }
 
-        let (is_before_2021, is_before_2024) = match sources.first().and_then(|it| it.configuration()) {
-            Some(it) => (it.is_before(2021), it.is_before(2024)),
-            None => (false, false),
-        };
+        let configuration = &self.settings.configuration;
+        let (is_before_2021, is_before_2024) =
+            (configuration.is_before(2021), configuration.is_before(2024));
+        let edition = configuration.edition;
         for (&module, &extension) in files.iter() {
             let is_rs = extension == Extension::Rs;
             if is_before_2024 {
-                let age = if !is_rs {
-                    Age::Newest
-                } else if is_before_2021 {
-                    Age::Before2021
+                let age = if is_rs {
+                    Age::of(edition)
                 } else {
-                    Age::Before2024
+                    Age::Newest
                 };
                 self.names_mut().set_age(module, age);
             }
@@ -260,6 +294,7 @@ impl Definitions {
                     settings.arrays_lend_items = is_before_2021;
                     settings.boxed_slices_lend_items = is_before_2024;
                     settings.diverging_is_unit = is_before_2024;
+                    settings.never_fallback = !is_before_2024;
                     settings.comparing_patterns = false;
                 }
             } else if declared_in(self.names(), &files, module) == Some(Extension::Rs)
@@ -270,11 +305,6 @@ impl Definitions {
         }
 
         self.settings.extensions = files;
-        if let Some(root) = sources.first()
-            && let Some(configuration) = root.configuration()
-        {
-            self.settings.configuration = configuration.clone();
-        }
     }
 
     /// Whether an edit to one file changes what `main` claims. That can change the prelude, and `main`'s code.
@@ -357,16 +387,25 @@ fn crate_is_total(root: &File<'_>) -> bool {
     matches!(only_attribute(root, "total"), Ok(Some(mark)) if mark.arguments().is_empty())
 }
 
-/// The targets that a crate supports, in a fixed order. Each of its dependencies has to support them too.
+/// The targets that a crate supports, in a fixed order. A crate that lists them has dependencies that support them too.
+/// One that lists none supports those of the edition's that all its dependencies support, so that it needs no line
+/// to follow them, and a crate with no dependencies supports them all.
 fn targets(
     root: &File<'_>,
     edition: Edition,
     dependencies: &[Interface],
 ) -> Outcome<Vec<BuildTarget>> {
-    let (span, targets) = match only_attribute(root, "targets")? {
-        Some(attribute) => (attribute.name().span(), written_targets(attribute)?),
-        None => (Span::new(0, 0), edition.default_targets()),
+    let Some(attribute) = only_attribute(root, "targets")? else {
+        let mut supported = Vec::new();
+        for target in edition.known_targets() {
+            if dependencies.iter().all(|it| it.targets().contains(&target)) {
+                supported.push(target);
+            }
+        }
+        return Ok(supported);
     };
+    let span = attribute.name().span();
+    let targets = written_targets(attribute)?;
 
     for dependency in dependencies {
         for target in &targets {
@@ -446,6 +485,7 @@ impl Encode for BuildTarget {
     fn encode(&self, out: &mut Encoder) {
         match self {
             BuildTarget::X64Linux => 0u8.encode(out),
+            BuildTarget::X64Windows => 1u8.encode(out),
         }
     }
 
@@ -453,6 +493,7 @@ impl Encode for BuildTarget {
     fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         match u8::decode(input)? {
             0 => Ok(BuildTarget::X64Linux),
+            1 => Ok(BuildTarget::X64Windows),
             _ => Err(input.error(DecodeErrorKind::InvalidValue)),
         }
     }

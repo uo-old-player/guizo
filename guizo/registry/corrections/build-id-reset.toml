@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "build-id-reset"
+fault = "The commit that corrected it in the Rattle Foundation (rattle-foundation/rattle da239e288e0b842c10914bf6eabfd1ff71f4419b)."
+title = "A build id that forgot what came before"
+anchor = "build-id-reset"
+part = "The compiler, where it links"
+base = "The build id is a number by which tools match a program with its symbols. One value in the program or in a patch set the state of the hash back to zero. So two programs with different contents could have the same build id."
+here = "The id is made with a hash that no value can set back. It is still not a hash for security."
+credit = "The correction, its proofs and its tests are by Justin Leitgeb, in the repository rattle-foundation/rattle."
+author = "Justin Leitgeb"
+from = ["https://github.com/rattle-foundation/rattle/commit/da239e288e0b842c10914bf6eabfd1ff71f4419b", "https://github.com/rattle-foundation/rattle/commit/5696c3905b1bd5f28e5bfe2b0d03d7a7e2d10b5e"]
+patch_ids = ["b798b4633b8e2a27b08c8a011b5c76af6cac5f9f", "79121816cbb26b0b8ca74cf20edc253531d95f4b"]
+changed = "The two commits are one here, and their notes on the changes of that fork stay outside."
+commit = "204daf4c230ece8f08d1d0289c73c16d5f9de11d"
+asks = "bazel"
+tests = "//compiler/backend/link/tests:link_tests_run"
+fails = ["//compiler/backend/link/tests:link_tests_run the_build_id_depends_on_what_is_before_any_number"]

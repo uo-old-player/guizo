@@ -1,0 +1,586 @@
+anyhow 1.0.105, MIT OR Apache-2.0, https://github.com/dtolnay/anyhow
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/context.rs
++++ b/src/context.rs
+@@ -12,17 +12,17 @@
+     pub trait StdError {
+         fn ext_context<C>(self, context: C) -> Error
+         where
+-            C: Display + Send + Sync + 'static;
++            C: Display + Send + Sync + 'static + core::any::Any;
+     }
+ 
+     #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+     impl<E> StdError for E
+     where
+-        E: crate::StdError + Send + Sync + 'static,
++        E: crate::StdError + Send + Sync + 'static + core::any::Any,
+     {
+         fn ext_context<C>(self, context: C) -> Error
+         where
+-            C: Display + Send + Sync + 'static,
++            C: Display + Send + Sync + 'static + core::any::Any,
+         {
+             let backtrace = backtrace_if_absent!(&self);
+             Error::construct_from_context(context, self, backtrace)
+@@ -32,7 +32,7 @@
+     impl StdError for Error {
+         fn ext_context<C>(self, context: C) -> Error
+         where
+-            C: Display + Send + Sync + 'static,
++            C: Display + Send + Sync + 'static + core::any::Any,
+         {
+             self.context(context)
+         }
+@@ -41,11 +41,11 @@
+ 
+ impl<T, E> Context<T, E> for Result<T, E>
+ where
+-    E: ext::StdError + Send + Sync + 'static,
++    E: ext::StdError + Send + Sync + 'static + core::any::Any,
+ {
+     fn context<C>(self, context: C) -> Result<T, Error>
+     where
+-        C: Display + Send + Sync + 'static,
++        C: Display + Send + Sync + 'static + core::any::Any,
+     {
+         // Not using map_err to save 2 useless frames off the captured backtrace
+         // in ext_context.
+@@ -57,7 +57,7 @@
+ 
+     fn with_context<C, F>(self, context: F) -> Result<T, Error>
+     where
+-        C: Display + Send + Sync + 'static,
++        C: Display + Send + Sync + 'static + core::any::Any,
+         F: FnOnce() -> C,
+     {
+         match self {
+@@ -90,7 +90,7 @@
+ impl<T> Context<T, Infallible> for Option<T> {
+     fn context<C>(self, context: C) -> Result<T, Error>
+     where
+-        C: Display + Send + Sync + 'static,
++        C: Display + Send + Sync + 'static + core::any::Any,
+     {
+         // Not using ok_or_else to save 2 useless frames off the captured
+         // backtrace.
+@@ -102,7 +102,7 @@
+ 
+     fn with_context<C, F>(self, context: F) -> Result<T, Error>
+     where
+-        C: Display + Send + Sync + 'static,
++        C: Display + Send + Sync + 'static + core::any::Any,
+         F: FnOnce() -> C,
+     {
+         match self {
+--- a/src/error.rs
++++ b/src/error.rs
+@@ -29,7 +29,7 @@
+     #[must_use]
+     pub fn new<E>(error: E) -> Self
+     where
+-        E: StdError + Send + Sync + 'static,
++        E: StdError + Send + Sync + 'static + core::any::Any,
+     {
+         let backtrace = backtrace_if_absent!(&error);
+         Error::construct_from_std(error, backtrace)
+@@ -76,7 +76,7 @@
+     #[must_use]
+     pub fn msg<M>(message: M) -> Self
+     where
+-        M: Display + Debug + Send + Sync + 'static,
++        M: Display + Debug + Send + Sync + 'static + core::any::Any,
+     {
+         Error::construct_from_adhoc(message, backtrace!())
+     }
+@@ -146,9 +146,9 @@
+     #[cold]
+     pub(crate) fn construct_from_std<E>(error: E, backtrace: Option<Backtrace>) -> Self
+     where
+-        E: StdError + Send + Sync + 'static,
++        E: StdError + Send + Sync + 'static + core::any::Any,
+     {
+-        let vtable = &ErrorVTable {
++        let vtable: &'static ErrorVTable = Box::leak(Box::new(ErrorVTable {
+             object_drop: object_drop::<E>,
+             object_ref: object_ref::<E>,
+             object_boxed: object_boxed::<E>,
+@@ -157,7 +157,7 @@
+             object_drop_rest: object_drop_front::<E>,
+             #[cfg(all(not(error_generic_member_access), feature = "std"))]
+             object_backtrace: no_backtrace,
+-        };
++        }));
+ 
+         // Safety: passing vtable that operates on the right type E.
+         unsafe { Error::construct(error, vtable, backtrace) }
+@@ -166,11 +166,11 @@
+     #[cold]
+     pub(crate) fn construct_from_adhoc<M>(message: M, backtrace: Option<Backtrace>) -> Self
+     where
+-        M: Display + Debug + Send + Sync + 'static,
++        M: Display + Debug + Send + Sync + 'static + core::any::Any,
+     {
+         use crate::wrapper::MessageError;
+         let error: MessageError<M> = MessageError(message);
+-        let vtable = &ErrorVTable {
++        let vtable: &'static ErrorVTable = Box::leak(Box::new(ErrorVTable {
+             object_drop: object_drop::<MessageError<M>>,
+             object_ref: object_ref::<MessageError<M>>,
+             #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+@@ -181,7 +181,7 @@
+             object_drop_rest: object_drop_front::<M>,
+             #[cfg(all(not(error_generic_member_access), feature = "std"))]
+             object_backtrace: no_backtrace,
+-        };
++        }));
+ 
+         // Safety: MessageError is repr(transparent) so it is okay for the
+         // vtable to allow casting the MessageError<M> to M.
+@@ -191,11 +191,11 @@
+     #[cold]
+     pub(crate) fn construct_from_display<M>(message: M, backtrace: Option<Backtrace>) -> Self
+     where
+-        M: Display + Send + Sync + 'static,
++        M: Display + Send + Sync + 'static + core::any::Any,
+     {
+         use crate::wrapper::DisplayError;
+         let error: DisplayError<M> = DisplayError(message);
+-        let vtable = &ErrorVTable {
++        let vtable: &'static ErrorVTable = Box::leak(Box::new(ErrorVTable {
+             object_drop: object_drop::<DisplayError<M>>,
+             object_ref: object_ref::<DisplayError<M>>,
+             #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+@@ -206,7 +206,7 @@
+             object_drop_rest: object_drop_front::<M>,
+             #[cfg(all(not(error_generic_member_access), feature = "std"))]
+             object_backtrace: no_backtrace,
+-        };
++        }));
+ 
+         // Safety: DisplayError is repr(transparent) so it is okay for the
+         // vtable to allow casting the DisplayError<M> to M.
+@@ -221,12 +221,12 @@
+         backtrace: Option<Backtrace>,
+     ) -> Self
+     where
+-        C: Display + Send + Sync + 'static,
+-        E: StdError + Send + Sync + 'static,
++        C: Display + Send + Sync + 'static + core::any::Any,
++        E: StdError + Send + Sync + 'static + core::any::Any,
+     {
+         let error: ContextError<C, E> = ContextError { context, error };
+ 
+-        let vtable = &ErrorVTable {
++        let vtable: &'static ErrorVTable = Box::leak(Box::new(ErrorVTable {
+             object_drop: object_drop::<ContextError<C, E>>,
+             object_ref: object_ref::<ContextError<C, E>>,
+             #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+@@ -237,7 +237,7 @@
+             object_drop_rest: context_drop_rest::<C, E>,
+             #[cfg(all(not(error_generic_member_access), feature = "std"))]
+             object_backtrace: no_backtrace,
+-        };
++        }));
+ 
+         // Safety: passing vtable that operates on the right type.
+         unsafe { Error::construct(error, vtable, backtrace) }
+@@ -251,7 +251,7 @@
+     ) -> Self {
+         use crate::wrapper::BoxedError;
+         let error = BoxedError(error);
+-        let vtable = &ErrorVTable {
++        let vtable: &'static ErrorVTable = Box::leak(Box::new(ErrorVTable {
+             object_drop: object_drop::<BoxedError>,
+             object_ref: object_ref::<BoxedError>,
+             #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+@@ -262,7 +262,7 @@
+             object_drop_rest: object_drop_front::<Box<dyn StdError + Send + Sync>>,
+             #[cfg(all(not(error_generic_member_access), feature = "std"))]
+             object_backtrace: no_backtrace,
+-        };
++        }));
+ 
+         // Safety: BoxedError is repr(transparent) so it is okay for the vtable
+         // to allow casting to Box<dyn StdError + Send + Sync>.
+@@ -281,7 +281,7 @@
+         backtrace: Option<Backtrace>,
+     ) -> Self
+     where
+-        E: StdError + Send + Sync + 'static,
++        E: StdError + Send + Sync + 'static + core::any::Any,
+     {
+         let inner: Box<ErrorImpl<E>> = Box::new(ErrorImpl {
+             vtable,
+@@ -356,14 +356,14 @@
+     #[must_use]
+     pub fn context<C>(self, context: C) -> Self
+     where
+-        C: Display + Send + Sync + 'static,
++        C: Display + Send + Sync + 'static + core::any::Any,
+     {
+         let error: ContextError<C, Error> = ContextError {
+             context,
+             error: self,
+         };
+ 
+-        let vtable = &ErrorVTable {
++        let vtable: &'static ErrorVTable = Box::leak(Box::new(ErrorVTable {
+             object_drop: object_drop::<ContextError<C, Error>>,
+             object_ref: object_ref::<ContextError<C, Error>>,
+             #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+@@ -374,7 +374,7 @@
+             object_drop_rest: context_chain_drop_rest::<C>,
+             #[cfg(all(not(error_generic_member_access), feature = "std"))]
+             object_backtrace: context_backtrace::<C>,
+-        };
++        }));
+ 
+         // As the cause is anyhow::Error, we already have a backtrace for it.
+         let backtrace = None;
+@@ -463,7 +463,7 @@
+     /// [see here]: crate::Context#effect-on-downcasting
+     pub fn is<E>(&self) -> bool
+     where
+-        E: Display + Debug + Send + Sync + 'static,
++        E: Display + Debug + Send + Sync + 'static + core::any::Any,
+     {
+         self.downcast_ref::<E>().is_some()
+     }
+@@ -471,7 +471,7 @@
+     /// Attempt to downcast the error object to a concrete type.
+     pub fn downcast<E>(mut self) -> Result<E, Self>
+     where
+-        E: Display + Debug + Send + Sync + 'static,
++        E: Display + Debug + Send + Sync + 'static + core::any::Any,
+     {
+         let target = TypeId::of::<E>();
+         let inner = self.inner.by_mut();
+@@ -535,7 +535,7 @@
+     /// ```
+     pub fn downcast_ref<E>(&self) -> Option<&E>
+     where
+-        E: Display + Debug + Send + Sync + 'static,
++        E: Display + Debug + Send + Sync + 'static + core::any::Any,
+     {
+         let target = TypeId::of::<E>();
+         unsafe {
+@@ -549,7 +549,7 @@
+     /// Downcast this error object by mutable reference.
+     pub fn downcast_mut<E>(&mut self) -> Option<&mut E>
+     where
+-        E: Display + Debug + Send + Sync + 'static,
++        E: Display + Debug + Send + Sync + 'static + core::any::Any,
+     {
+         let target = TypeId::of::<E>();
+         unsafe {
+@@ -673,7 +673,7 @@
+ #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+ impl<E> From<E> for Error
+ where
+-    E: StdError + Send + Sync + 'static,
++    E: StdError + Send + Sync + 'static + core::any::Any,
+ {
+     #[cold]
+     fn from(error: E) -> Self {
+@@ -682,21 +682,9 @@
+     }
+ }
+ 
+-#[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+-impl Deref for Error {
+-    type Target = dyn StdError + Send + Sync + 'static;
+ 
+-    fn deref(&self) -> &Self::Target {
+-        unsafe { ErrorImpl::error(self.inner.by_ref()) }
+-    }
+-}
+ 
+-#[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+-impl DerefMut for Error {
+-    fn deref_mut(&mut self) -> &mut Self::Target {
+-        unsafe { ErrorImpl::error_mut(self.inner.by_mut()) }
+-    }
+-}
++
+ 
+ impl Display for Error {
+     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+@@ -721,7 +709,7 @@
+ 
+ struct ErrorVTable {
+     object_drop: unsafe fn(Own<ErrorImpl>),
+-    object_ref: unsafe fn(Ref<ErrorImpl>) -> Ref<dyn StdError + Send + Sync + 'static>,
++    object_ref: unsafe fn(Ref<ErrorImpl>) -> &(dyn StdError + Send + Sync + 'static),
+     #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+     object_boxed: unsafe fn(Own<ErrorImpl>) -> Box<dyn StdError + Send + Sync + 'static>,
+     #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+@@ -751,22 +739,20 @@
+ }
+ 
+ // Safety: requires layout of *e to match ErrorImpl<E>.
+-unsafe fn object_ref<E>(e: Ref<ErrorImpl>) -> Ref<dyn StdError + Send + Sync + 'static>
++unsafe fn object_ref<E>(e: Ref<ErrorImpl>) -> &(dyn StdError + Send + Sync + 'static)
+ where
+-    E: StdError + Send + Sync + 'static,
++    E: StdError + Send + Sync + 'static + core::any::Any,
+ {
+     // Attach E's native StdError vtable onto a pointer to self._object.
+     let unerased_ref = e.cast::<ErrorImpl<E>>();
+-    Ref::from_raw(unsafe {
+-        NonNull::new_unchecked(ptr::addr_of!((*unerased_ref.as_ptr())._object).cast_mut())
+-    })
++    unsafe { &(*unerased_ref.as_ptr())._object }
+ }
+ 
+ // Safety: requires layout of *e to match ErrorImpl<E>.
+ #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+ unsafe fn object_boxed<E>(e: Own<ErrorImpl>) -> Box<dyn StdError + Send + Sync + 'static>
+ where
+-    E: StdError + Send + Sync + 'static,
++    E: StdError + Send + Sync + 'static + core::any::Any,
+ {
+     // Attach ErrorImpl<E>'s native StdError vtable. The StdError impl is below.
+     let unerased_own = e.cast::<ErrorImpl<E>>();
+@@ -777,7 +763,7 @@
+ #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+ unsafe fn object_reallocate_boxed<E>(e: Own<ErrorImpl>) -> Box<dyn StdError + Send + Sync + 'static>
+ where
+-    E: StdError + Send + Sync + 'static,
++    E: StdError + Send + Sync + 'static + core::any::Any,
+ {
+     // Attach E's native StdError vtable.
+     let unerased_own = e.cast::<ErrorImpl<E>>();
+@@ -796,7 +782,7 @@
+ // Safety: requires layout of *e to match ErrorImpl<E>.
+ unsafe fn object_downcast<E>(e: Ref<ErrorImpl>, target: TypeId) -> Option<Ref<()>>
+ where
+-    E: 'static,
++    E: core::any::Any,
+ {
+     if TypeId::of::<E>() == target {
+         // Caller is looking for an E pointer and e is ErrorImpl<E>, take a
+@@ -823,8 +809,8 @@
+ #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+ unsafe fn context_downcast<C, E>(e: Ref<ErrorImpl>, target: TypeId) -> Option<Ref<()>>
+ where
+-    C: 'static,
+-    E: 'static,
++    C: core::any::Any,
++    E: core::any::Any,
+ {
+     if TypeId::of::<C>() == target {
+         let unerased_ref = e.cast::<ErrorImpl<ContextError<C, E>>>();
+@@ -843,8 +829,8 @@
+ #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+ unsafe fn context_drop_rest<C, E>(e: Own<ErrorImpl>, target: TypeId)
+ where
+-    C: 'static,
+-    E: 'static,
++    C: core::any::Any,
++    E: core::any::Any,
+ {
+     // Called after downcasting by value to either the C or the E and doing a
+     // ptr::read to take ownership of that value.
+@@ -860,7 +846,7 @@
+ // Safety: requires layout of *e to match ErrorImpl<ContextError<C, Error>>.
+ unsafe fn context_chain_downcast<C>(e: Ref<ErrorImpl>, target: TypeId) -> Option<Ref<()>>
+ where
+-    C: 'static,
++    C: core::any::Any,
+ {
+     let unerased_ref = e.cast::<ErrorImpl<ContextError<C, Error>>>();
+     if TypeId::of::<C>() == target {
+@@ -877,7 +863,7 @@
+ // Safety: requires layout of *e to match ErrorImpl<ContextError<C, Error>>.
+ unsafe fn context_chain_drop_rest<C>(e: Own<ErrorImpl>, target: TypeId)
+ where
+-    C: 'static,
++    C: core::any::Any,
+ {
+     // Called after downcasting by value to either the C or one of the causes
+     // and doing a ptr::read to take ownership of that value.
+@@ -902,7 +888,7 @@
+ #[allow(clippy::unnecessary_wraps)]
+ unsafe fn context_backtrace<C>(e: Ref<ErrorImpl>) -> Option<&Backtrace>
+ where
+-    C: 'static,
++    C: core::any::Any,
+ {
+     let unerased_ref = e.cast::<ErrorImpl<ContextError<C, Error>>>();
+     let unerased = unsafe { unerased_ref.deref() };
+@@ -950,19 +936,10 @@
+     pub(crate) unsafe fn error(this: Ref<Self>) -> &(dyn StdError + Send + Sync + 'static) {
+         // Use vtable to attach E's native StdError vtable for the right
+         // original type E.
+-        unsafe { (vtable(this.ptr).object_ref)(this).deref() }
++        unsafe { (vtable(this.ptr).object_ref)(this) }
+     }
+ 
+-    #[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+-    pub(crate) unsafe fn error_mut(this: Mut<Self>) -> &mut (dyn StdError + Send + Sync + 'static) {
+-        // Use vtable to attach E's native StdError vtable for the right
+-        // original type E.
+-        unsafe {
+-            (vtable(this.ptr).object_ref)(this.by_ref())
+-                .by_mut()
+-                .deref_mut()
+-        }
+-    }
++    
+ 
+     #[cfg(feature = "std")]
+     pub(crate) unsafe fn backtrace(this: Ref<Self>) -> &Backtrace {
+@@ -1051,19 +1028,9 @@
+     }
+ }
+ 
+-#[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+-impl AsRef<dyn StdError + Send + Sync> for Error {
+-    fn as_ref(&self) -> &(dyn StdError + Send + Sync + 'static) {
+-        &**self
+-    }
+-}
+ 
+-#[cfg(any(feature = "std", not(anyhow_no_core_error)))]
+-impl AsRef<dyn StdError> for Error {
+-    fn as_ref(&self) -> &(dyn StdError + 'static) {
+-        &**self
+-    }
+-}
++
++
+ 
+ impl UnwindSafe for Error {}
+ impl RefUnwindSafe for Error {}
+--- a/src/kind.rs
++++ b/src/kind.rs
+@@ -13,7 +13,7 @@
+ //
+ //     impl<T> AnyhowNew for T
+ //     where
+-//         T: Display + Debug + Send + Sync + 'static,
++//         T: Display + Debug + Send + Sync + 'static + core::any::Any,
+ //     {
+ //         default fn new(self) -> Error {
+ //             /* no std error impl */
+@@ -22,7 +22,7 @@
+ //
+ //     impl<T> AnyhowNew for T
+ //     where
+-//         T: std::error::Error + Send + Sync + 'static,
++//         T: std::error::Error + Send + Sync + 'static + core::any::Any,
+ //     {
+ //         fn new(self) -> Error {
+ //             /* use std error's source() and backtrace() */
+@@ -68,7 +68,7 @@
+     #[cold]
+     pub fn new<M>(self, message: M) -> Error
+     where
+-        M: Display + Debug + Send + Sync + 'static,
++        M: Display + Debug + Send + Sync + 'static + core::any::Any,
+     {
+         Error::construct_from_adhoc(message, backtrace!())
+     }
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -617,13 +617,13 @@
+     /// Wrap the error value with additional context.
+     fn context<C>(self, context: C) -> Result<T, Error>
+     where
+-        C: Display + Send + Sync + 'static;
++        C: Display + Send + Sync + 'static + core::any::Any;
+ 
+     /// Wrap the error value with additional context that is evaluated lazily
+     /// only once an error does occur.
+     fn with_context<C, F>(self, f: F) -> Result<T, Error>
+     where
+-        C: Display + Send + Sync + 'static,
++        C: Display + Send + Sync + 'static + core::any::Any,
+         F: FnOnce() -> C;
+ }
+ 
+--- a/src/ptr.rs
++++ b/src/ptr.rs
+@@ -5,7 +5,7 @@
+ #[repr(transparent)]
+ pub struct Own<T>
+ where
+-    T: ?Sized,
++    T: Sized,
+ {
+     pub ptr: NonNull<T>,
+ }
+@@ -18,7 +18,7 @@
+ 
+ impl<T> Clone for Own<T>
+ where
+-    T: ?Sized,
++    T: Sized,
+ {
+     fn clone(&self) -> Self {
+         *self
+@@ -27,7 +27,7 @@
+ 
+ impl<T> Own<T>
+ where
+-    T: ?Sized,
++    T: Sized,
+ {
+     pub fn new(ptr: Box<T>) -> Self {
+         Own {
+@@ -63,7 +63,7 @@
+ #[repr(transparent)]
+ pub struct Ref<'a, T>
+ where
+-    T: ?Sized,
++    T: Sized,
+ {
+     pub ptr: NonNull<T>,
+     lifetime: PhantomData<&'a T>,
+@@ -73,7 +73,7 @@
+ 
+ impl<'a, T> Clone for Ref<'a, T>
+ where
+-    T: ?Sized,
++    T: Sized,
+ {
+     fn clone(&self) -> Self {
+         *self
+@@ -82,7 +82,7 @@
+ 
+ impl<'a, T> Ref<'a, T>
+ where
+-    T: ?Sized,
++    T: Sized,
+ {
+     pub fn new(ptr: &'a T) -> Self {
+         Ref {
+@@ -124,7 +124,7 @@
+ #[repr(transparent)]
+ pub struct Mut<'a, T>
+ where
+-    T: ?Sized,
++    T: Sized,
+ {
+     pub ptr: NonNull<T>,
+     lifetime: PhantomData<&'a mut T>,
+@@ -134,7 +134,7 @@
+ 
+ impl<'a, T> Clone for Mut<'a, T>
+ where
+-    T: ?Sized,
++    T: Sized,
+ {
+     fn clone(&self) -> Self {
+         *self
+@@ -143,7 +143,7 @@
+ 
+ impl<'a, T> Mut<'a, T>
+ where
+-    T: ?Sized,
++    T: Sized,
+ {
+     pub fn cast<U: CastTo>(self) -> Mut<'a, U::Target> {
+         Mut {

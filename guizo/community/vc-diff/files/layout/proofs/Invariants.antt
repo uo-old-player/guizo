@@ -1,0 +1,45 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.layout.crate.given {𝓁} as given
+from Rattle.layout.specs use Prefix, rank, stamped, Trace, Fits, Marked, More, Table, Batch
+from Prim.Native.Nat use ◌≤◌, ◌*◌, ◌-◌, ◌/◌, ◌+◌
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub mark : given.mark-given
+mark = record {
+  loop-i = λ now.
+      (now.index.new ≡ now.args.index.new)
+      × (now.i ≤ now.limit)
+      × (now.start / 128 ≤ now.i)
+      × stamped now.args.index.old now.index.old (now.start / 128) now.i;
+  loop-i-measure = λ now. now.limit - now.i;
+}
+
+abbrev pub compact : given.compact-given
+compact = record {
+  loop-i = λ now.
+      (now.index.new ≡ now.args.index.new)
+      × (now.i ≤ length now.args.index.old)
+      × (now.needed ≤ 128 * now.i)
+      × (now.needed ≡ rank now.args.index.old now.i)
+      × Prefix now.args.index.old now.index.old now.i;
+  loop-i-measure = λ now. length now.index - now.i;
+}
+
+abbrev pub scan : given.scan-given
+scan = record {
+  loop-part = λ now.
+      (now.index.new ≡ now.args.index.new)
+      × (now.end ≤ now.limit)
+      × (Fits now.limit 0 now.parts.now → Fits now.limit now.end now.part-iterator)
+      × ((t : Table) → More now.index.old t →
+         Trace (Marked t now.fragments) now.limit now.end now.part-iterator →
+         Trace (Marked t now.fragments) now.limit 0 now.parts.now);
+}
+
+abbrev pub batch : given.batch-given
+batch = record {
+  loop-i = λ now. Batch now.parts.now now.cached now.first now.i now.lo now.hi;
+  loop-i-measure = λ now. length now.parts - now.i;
+}

@@ -280,6 +280,32 @@ expect_status given 0 "a run without a given compiler after one with it"
 expect_events given "a run without a given compiler starts over" "stage1-work fresh" "plan starting at stage 1" "${stages[@]}"
 expect_stage1 none antt "a run without a given compiler"
 
+# A given compiler of older sources builds stage 1 without the names that it does not know, and the
+# sources are whole again after it, and after a run that was stopped in the middle of it.
+older=$work/older
+mkdir -p "$older/guizo/ci" "$older/rattle/library/core/tests" "$older/rattle/compiler/one"
+cp "$here/older_compiler.py" "$older/guizo/ci/"
+git init --quiet "$older"
+printf '#![targets("a-linux")]\n\n#[lang = "known"]\nfn known() {}\n' > "$older/rattle/library/core/lib.rt"
+printf '#![targets("a-linux")]\n' > "$older/rattle/compiler/one/lib.rt"
+git -C "$older" add .
+git -C "$older" -c user.name=test -c user.email=test@example.com commit --quiet -m one
+printf '#![targets("a-linux", "b-other")]\n\n#[lang = "known"]\nfn known() {}\n\n    #[lang = "later"]\nfn later() {}\n' > "$older/rattle/library/core/lib.rt"
+printf '#![targets("b-other")]\n' > "$older/rattle/compiler/one/lib.rt"
+ln -s ../../compiler/one/lib.rt "$older/rattle/library/core/link.rt"
+echo '#[lang = "later"]' > "$older/rattle/library/core/tests/test.rt"
+cp -a "$older/rattle" "$work/older-whole"
+python3 "$older/guizo/ci/older_compiler.py" lay HEAD "$older/aside" > "$work/said"
+grep -q "2 files go without .* items later; systems b-other" "$work/said" || fail "what an older compiler does not know: $(cat "$work/said")"
+[ "$(cat "$older/rattle/library/core/lib.rt")" = "$(printf '#![targets("a-linux")]\n\n#[lang = "known"]\nfn known() {}\n\nfn later() {}')" ] ||
+  fail "an older compiler has to be given the sources without the names that it does not know"
+[ "$(cat "$older/rattle/compiler/one/lib.rt")" = '#![targets()]' ] || fail "a crate for a later system has to stay, for no system"
+python3 "$older/guizo/ci/older_compiler.py" restore "$older/aside"
+diff --recursive --no-dereference "$work/older-whole" "$older/rattle" || fail "the sources have to come back as they were"
+[ ! -e "$older/aside" ] || fail "nothing may be left aside"
+python3 "$older/guizo/ci/older_compiler.py" restore "$older/aside" || fail "to have nothing aside is no error"
+echo "ok: an older compiler is given sources without the names that it does not know, and they come back"
+
 # Where the sources have antt.sh, build_antt is given the name of the package first.
 touch "$work/given/rattle/bootstrap/antt.sh"
 commit given "antt.sh"

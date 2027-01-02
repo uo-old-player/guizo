@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Guizo project: see guizo/registry/policy/missing-proofs.toml.
 
 """Rules for testing the compiler on whole programs."""
 
@@ -57,16 +58,19 @@ _run_test = rule(
 
 def _interpreter_test_impl(ctx):
     rattle, mir = ctx.executable._rattle, ctx.attr.program[CrateInfo].mir.to_list()
+    is_stopped = ctx.attr.status in (PANICKED, OVERFLOWED)
     text = """
-{rattle} interpret --crate-name {name} --output $TEST_TMPDIR/outcome {limits} {mir} > $TEST_TMPDIR/output || exit
+{rattle} interpret --crate-name {name} --output $TEST_TMPDIR/outcome {limits} {mir} > $TEST_TMPDIR/output
+status=$?
 cat $TEST_TMPDIR/outcome
-head -n 1 $TEST_TMPDIR/outcome | grep -qx '{outcome}' && cmp {output} $TEST_TMPDIR/output
+[ $status = {status} ] && head -n 1 $TEST_TMPDIR/outcome | grep -qx '{outcome}' && cmp {output} $TEST_TMPDIR/output
 """.format(
         rattle = rattle.short_path,
         name = ctx.attr.program.label.name,
         limits = " ".join(limit_words(ctx)),
         mir = " ".join([file.short_path for file in mir]),
-        outcome = "aborted.*" if ctx.attr.status in (PANICKED, OVERFLOWED) else "returned %d" % ctx.attr.status,
+        outcome = "aborted.*" if is_stopped else "returned %d" % ctx.attr.status,
+        status = 1 if is_stopped else 0,
         output = ctx.file.output.short_path if ctx.file.output else "/dev/null",
     )
     return _script(ctx, text, [rattle] + mir + ctx.files.output)
@@ -152,7 +156,13 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
             tags = ["manual", "needs_loopback", "runs_program"] if loopback else ["manual", "needs_processor", "runs_program"] if kwargs.get("processor") else kwargs.get("tags", []) + ["runs_program"],
         )
     if interpret and not input:
-        interpreter_test(name = name + "_interpreter_test", program = name, status = status, output = output)
+        interpreter_test(
+            name = name + "_interpreter_test",
+            program = name,
+            status = status,
+            output = output,
+            tags = [tag for tag in kwargs.get("tags", []) if tag == "manual"],
+        )
 
 def joined_test(name, status = 0, **kwargs):
     """Joins a library to an image that has a foreign `main`. NAME_test runs that, as for a program."""

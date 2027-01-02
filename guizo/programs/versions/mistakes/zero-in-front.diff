@@ -1,0 +1,14 @@
+A mistake: a number with a zero in front is taken, as in `1.02.3`.
+Refused with: `read-is_plain` has goals that its tactic doesn't prove
+
+--- a/src/read.rt
++++ b/src/read.rt
+@@ -94,7 +94,7 @@
+ fn is_plain(name: &[u8]) -> bool
+     ensures { result ≡ specs.is_plain name.now }
+ {
+-    name.len() > 0 && is_number(name) && (name.len() == 1 || name[0] != b'0')
++    name.len() > 0 && is_number(name)
+ }
+ 
+ /// The value of some digits, if it has at most 64 bits.

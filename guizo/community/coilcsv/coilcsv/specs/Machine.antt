@@ -1,0 +1,84 @@
+-- What the reader gives for the rest of a text, by its state, and what the writer still has to write. No public
+-- contract mentions it: `ReadLaws` proves that the reader takes exactly what `Csv` describes.
+
+from Prim.Native.Nat use ℕ
+from Rattle.coilcsv.specs.Csv use Field, Record, fields_text
+pub from Rattle.coilcsv.types use
+    Closed as closed, Line as line, Plain as plain, Quoted as quoted, Return as return,
+    Start as start, read-State as State
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- The rest of a field, the fields after it in its record, and the records after that.
+abbrev pub Rest : Type 0
+Rest = Field × List Field × List Record
+
+abbrev pub with_byte : ℕ → Option Rest → Option Rest
+with_byte byte none = none
+with_byte byte (some (field, fields, records)) = some (byte ∷ field, fields, records)
+
+-- The field ends here, and the rest is about the one after it.
+abbrev pub with_field : Option Rest → Option Rest
+with_field none = none
+with_field (some (field, fields, records)) = some ([], field ∷ fields, records)
+
+-- The record ends here, and the rest, if there is any, is about the one after it.
+abbrev pub with_record : (text : List ℕ) → Option Rest → Option Rest
+with_record [] _ = some ([], [], [])
+with_record (_ ∷ _) none = none
+with_record (_ ∷ _) (some (field, fields, records)) = some ([], [], (field ∷ fields) ∷ records)
+
+mod _ (separator : ℕ) where
+  -- `Line` and `Start` differ only where the text ends, which `resume` knows.
+  abbrev pub run : State → List ℕ → Option Rest
+  run quoted [] = none
+  run return [] = none
+  run _ [] = some ([], [], [])
+  run quoted (byte ∷ text) = cond (eqb byte 34) (run closed text) (with_byte byte (run quoted text))
+  run return (byte ∷ text) = cond (eqb byte 10) (with_record text (run start text)) none
+  run plain (byte ∷ text) = cond (eqb byte separator) (with_field (run start text)) (
+      cond (eqb byte 10) (with_record text (run start text)) (
+        cond (eqb byte 13) (run return text)
+          (cond (eqb byte 34) none (with_byte byte (run plain text)))))
+  run closed (byte ∷ text) = cond (eqb byte separator) (with_field (run start text)) (
+      cond (eqb byte 10) (with_record text (run start text)) (
+        cond (eqb byte 13) (run return text)
+          (cond (eqb byte 34) (with_byte 34 (run quoted text)) none)))
+  run _ (byte ∷ text) = cond (eqb byte separator) (with_field (run start text)) (
+      cond (eqb byte 10) (with_record text (run start text)) (
+        cond (eqb byte 13) (run return text)
+          (cond (eqb byte 34) (run quoted text) (with_byte byte (run plain text)))))
+
+-- The whole, from what there is of it and the rest.
+abbrev pub join : List Record → List Field → Field → Option Rest → Option (List Record)
+join records fields field none = none
+join records fields field (some (tail, more, others)) =
+    some (records ++ (fields ++ (field ++ tail) ∷ more) ∷ others)
+
+abbrev pub resume : (separator : ℕ)
+    → State
+    → List Record
+    → List Field
+    → Field
+    → (text : List ℕ) → Option (List Record)
+resume separator line records fields field [] = some records
+resume separator state records fields field text =
+    join records fields field (run separator state text)
+
+abbrev pub resume_if : (separator : ℕ)
+    → Option State
+    → List Record
+    → List Field
+    → Field
+    → (text : List ℕ) → Option (List Record)
+resume_if separator none records fields field text = none
+resume_if separator (some state) records fields field text =
+    resume separator state records fields field text
+
+-- What is left to write of a record.
+abbrev pub left_text : (separator : ℕ) (is_first : Bool) → Record → List ℕ
+left_text separator true fields = fields_text separator fields
+left_text separator false [] = []
+left_text separator false (field ∷ fields) = separator ∷ fields_text separator (field ∷ fields)

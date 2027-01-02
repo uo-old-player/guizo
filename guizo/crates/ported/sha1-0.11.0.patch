@@ -1,0 +1,93 @@
+sha1 0.11.0, MIT OR Apache-2.0, https://github.com/RustCrypto/hashes
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/block_api.rs
++++ b/src/block_api.rs
+@@ -6,7 +6,6 @@
+         AlgorithmName, Block, BlockSizeUser, Buffer, BufferKindUser, Eager, FixedOutputCore,
+         OutputSizeUser, Reset, UpdateCore,
+     },
+-    common::hazmat::{DeserializeStateError, SerializableState, SerializedState},
+     typenum::{U20, U28, U64, Unsigned},
+ };
+ 
+@@ -34,6 +33,7 @@
+ }
+ 
+ impl BufferKindUser for Sha1Core {
++    type BufferSize = digest::typenum::U64;
+     type BufferKind = Eager;
+ }
+ 
+@@ -45,7 +45,8 @@
+     #[inline]
+     fn update_blocks(&mut self, blocks: &[Block<Self>]) {
+         self.block_len += blocks.len() as u64;
+-        let blocks = Array::cast_slice_to_core(blocks);
++        // SAFETY: `Array` is a transparent wrapper of `[u8; N]` for this size.
++        let blocks = unsafe { core::slice::from_raw_parts(blocks.as_ptr().cast(), blocks.len()) };
+         compress(&mut self.h, blocks);
+     }
+ }
+@@ -53,7 +54,7 @@
+ impl FixedOutputCore for Sha1Core {
+     #[inline]
+     fn finalize_fixed_core(&mut self, buffer: &mut Buffer<Self>, out: &mut Output<Self>) {
+-        let bs = Self::BlockSize::U64;
++        let bs = Self::BlockSize::U64();
+         let bit_len = 8 * (buffer.get_pos() as u64 + bs * self.block_len);
+ 
+         let mut h = self.h;
+@@ -106,32 +107,3 @@
+ #[cfg(feature = "zeroize")]
+ impl ZeroizeOnDrop for Sha1Core {}
+ 
+-impl SerializableState for Sha1Core {
+-    type SerializedStateSize = U28;
+-
+-    fn serialize(&self) -> SerializedState<Self> {
+-        let mut serialized_h = SerializedState::<Self>::default();
+-
+-        for (val, chunk) in self.h.iter().zip(serialized_h.chunks_exact_mut(4)) {
+-            chunk.copy_from_slice(&val.to_le_bytes());
+-        }
+-
+-        serialized_h[20..].copy_from_slice(&self.block_len.to_le_bytes());
+-        serialized_h
+-    }
+-
+-    fn deserialize(
+-        serialized_state: &SerializedState<Self>,
+-    ) -> Result<Self, DeserializeStateError> {
+-        let (serialized_h, serialized_block_len) = serialized_state.split::<U20>();
+-
+-        let mut h = State::default();
+-        for (val, chunk) in h.iter_mut().zip(serialized_h.chunks_exact(4)) {
+-            *val = u32::from_le_bytes(chunk.try_into().unwrap());
+-        }
+-
+-        let block_len = u64::from_le_bytes(*serialized_block_len.as_ref());
+-
+-        Ok(Self { h, block_len })
+-    }
+-}
+--- a/src/compress.rs
++++ b/src/compress.rs
+@@ -34,7 +34,7 @@
+         mod soft;
+ 
+         cfg_if::cfg_if! {
+-            if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
++            if #[cfg(target_arch = "none")] {
+                 mod x86_sha;
+                 cpufeatures::new!(shani_cpuid, "sha", "sse2", "ssse3", "sse4.1");
+             } else if #[cfg(target_arch = "aarch64")] {
+@@ -45,7 +45,7 @@
+ 
+         pub(crate) fn compress(state: &mut [u32; 5], blocks: &[[u8; 64]]) {
+             cfg_if::cfg_if! {
+-                if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
++                if #[cfg(target_arch = "none")] {
+                     if shani_cpuid::get() {
+                         // SAFETY: we checked that required target features are available
+                         return unsafe { x86_sha::compress(state, blocks) };

@@ -1,0 +1,28 @@
+shlex 2.0.1, MIT OR Apache-2.0, https://github.com/comex/rust-shlex
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+diff --git a/src/bytes.rs b/src/bytes.rs
+index 52401fc..e2a7964 100644
+--- a/src/bytes.rs
++++ b/src/bytes.rs
+@@ -189,10 +189,17 @@ impl Quoter {
+     /// Convenience function that consumes an iterable of words and turns it into a single byte string,
+     /// quoting words when necessary. Consecutive words will be separated by a single space.
+     pub fn join<'a, I: IntoIterator<Item = &'a [u8]>>(&self, words: I) -> Result<Vec<u8>, QuoteError> {
+-        Ok(words.into_iter()
++        let quoted = words.into_iter()
+             .map(|word| self.quote(word))
+-            .collect::<Result<Vec<Cow<[u8]>>, QuoteError>>()?
+-            .join(&b' '))
++            .collect::<Result<Vec<Cow<[u8]>>, QuoteError>>()?;
++        let mut joined: Vec<u8> = Vec::new();
++        for (number, word) in quoted.iter().enumerate() {
++            if number > 0 {
++                joined.push(b' ');
++            }
++            joined.extend_from_slice(word);
++        }
++        Ok(joined)
+     }
+ 
+     /// Given a single word, return a byte string suitable to encode it as a shell argument.

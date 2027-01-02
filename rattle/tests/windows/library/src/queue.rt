@@ -1,0 +1,61 @@
+// Copyright 2026 Guizo project
+// SPDX-License-Identifier: Apache-2.0
+
+//! The queue of a window's messages: it keeps all of them, one request to paint stands for many, `WM_DESTROY` comes before the
+//! end of the loop, and a window that never paints doesn't keep the program busy.
+
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+use windows::gui::{Api, WM_CLOSE, WM_DESTROY, WM_PAINT, WM_TIMER};
+use windows::{keep_open, next_event};
+
+const WM_USER: u32 = 0x0400;
+
+fn main() {
+    let api = Api::new();
+    let window = api.open("Queue", 300, 200);
+    while next_event().is_some() {}
+
+    let send = api.user32.get("SendMessageW");
+    for i in 0..5000 {
+        unsafe { send.call(&[window.handle, WM_USER as usize, i, 0]) };
+        unsafe { send.call(&[window.handle, WM_PAINT as usize, 0, 0]) };
+    }
+    let (mut next, mut paints) = (0, 0);
+    while let Some(event) = next_event() {
+        match event.message {
+            WM_USER if event.wparam == next => next += 1,
+            WM_PAINT => paints += 1,
+            _ => {}
+        }
+    }
+    println!("in order {} paints {}", next, paints);
+
+    // Nothing here answers WM_PAINT, and the timer still comes.
+    api.repaint(&window);
+    api.timer(&window, 7, 10);
+    let mut ticks = 0;
+    let mut turns = 0;
+    while ticks < 3 {
+        for event in api.wait().expect("a message") {
+            if event.message == WM_TIMER && event.wparam == 7 {
+                ticks += 1;
+            }
+        }
+        turns += 1;
+    }
+    println!("ticks {} few turns {}", ticks, turns < 100);
+
+    keep_open(true);
+    unsafe { send.call(&[window.handle, WM_CLOSE as usize, 0, 0]) };
+    let open = unsafe { api.user32.get("IsWindow").call(&[window.handle]) } as u32 != 0;
+    println!("kept open {}", open);
+
+    api.close(&window);
+    let mut destroyed = false;
+    while let Some(events) = api.wait() {
+        destroyed = destroyed || events.iter().any(|e| e.message == WM_DESTROY);
+    }
+    println!("destroyed {}", destroyed);
+}

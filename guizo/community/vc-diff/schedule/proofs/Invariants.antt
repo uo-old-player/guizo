@@ -1,0 +1,45 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.schedule.crate.given use jobs-given, split-given, lead-given, group-given
+from Rattle.schedule.specs use Ahead, total, Covers, Frames
+from Prim.Native.Nat use ℕ, ◌<◌, ◌+◌, ◌-◌, ◌≤◌
+from native.List use take, length
+from std.Path use ◌≡◌
+
+abbrev pub split {𝓁} : split-given {𝓁, _}
+split = record {
+  loop-k = λ now. now.k ≤ length now.jobs.now;
+  loop-k-measure = λ now. length now.jobs - now.k;
+  loop-i = λ now. (now.i ≤ length now.jobs.now) × (now.size ≡ total (take now.i now.jobs.now));
+  loop-i-measure = λ now. length now.jobs - now.i;
+}
+
+abbrev pub lead {𝓁} : lead-given {𝓁, _}
+lead = record {
+  loop-i = λ now. (now.i ≤ length now.jobs.now)
+      × (now.end ≡ total (take now.i now.jobs.now))
+      × (now.declared ≤ now.size + now.pad)
+      × ((p : ℕ) → now.pad ≤ p → Ahead now.size p 0 (take now.i now.jobs.now));
+  loop-i-measure = λ now. length now.jobs - now.i;
+}
+
+abbrev pub group {𝓁} : group-given {𝓁, _}
+group = record {
+  loop-i = λ now. (now.i ≤ length now.jobs.now)
+      × (now.hi ≤ now.size) × (0 < now.hi → now.lo ≤ now.hi)
+      × (now.hi - now.lo ≤ now.capacity)
+      × (now.bytes ≡ total (take now.i now.jobs.now))
+      × ((l h : ℕ) → l ≤ now.lo → now.hi ≤ h →
+          Covers now.size l h (take now.i now.jobs.now));
+  loop-i-measure = λ now. length now.jobs - now.i;
+}
+
+abbrev pub jobs {𝓁} : jobs-given {𝓁, _}
+jobs = record {
+  loop-rest = λ now.
+      (length now.result ≤ 4096)
+      × (total now.result + now.left ≡ now.size)
+      × Frames now.args.rest.now now.result now.rest.now;
+  loop-rest-measure = λ now. length now.rest;
+}

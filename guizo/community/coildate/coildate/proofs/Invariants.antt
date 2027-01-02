@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+use Rattle.coildate.crate.given {𝓁} as given
+from Rattle.coildate.specs.Calendar use months
+from std.Path use ◌≡◌
+
+abbrev pub date-months : given.date-months-given
+date-months = record { loop-month = λ now. now.days ≡ months now.year now.month }
+
+-- The months before this one and the days that are left make up the days that there were.
+abbrev pub date-impl-Date-from_number : given.date-impl-Date-from_number-given
+date-impl-Date-from_number = record {
+  loop-month = λ now.
+      (1 ≤ now.month)
+      × (now.month ≤ 12)
+      × (months now.year (now.month - 1) + now.left ≡ now.left-initial);
+  loop-month-measure = λ now. 12 - now.month;
+}

@@ -1,0 +1,19 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "321"
+fault = "Upstream pull request 321."
+title = "A block with nothing but hints"
+anchor = "block-of-hints"
+part = "The compiler, where it reads a source file"
+base = "A block that held only inner hints, such as `{ #![allow(unused)] }`, was an error of syntax, because a hint had to stand before a statement. Rust takes it."
+here = "The hints belong to the block, which may then be empty. A hint such as `#[allow(unused)]` with nothing after it is still an error."
+credit = "The correction, its proofs and its test are by ShuoRaa, who brought them here from upstream pull request 321."
+author = "ShuoRaa"
+from = ["https://github.com/anthropics/rattle/commit/ad2591f40aeb7642a2fe3476dc8081e7289f3b75"]
+patch_ids = ["9d96cf8759618b063dab1467638af7f74e708387"]
+commit = "9934a8660dc751dafe487e65b92c0090c6927f74"
+asks = "bazel"
+tests = "//compiler/syntax/tests:syntax_tests_run"
+fails = ["//compiler/syntax/tests:syntax_tests_run inner_hints_need_no_statement"]

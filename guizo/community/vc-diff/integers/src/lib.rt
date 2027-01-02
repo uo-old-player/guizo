@@ -1,0 +1,46 @@
+//! RFC 3284 section 2. Each byte contributes seven bits, most significant group first.
+
+#![targets("x86_64-linux")]
+#![total]
+
+#[derive(Clone, Copy)]
+pub enum VarintError {
+    Truncated,
+    Overflow,
+}
+
+#[derive(Clone, Copy)]
+pub struct VarintResult {
+    pub value: u32,
+    pub next_offset: usize,
+}
+
+/// On success, next_offset points just past the first terminating byte.
+pub fn decode_varint(buf: &[u8], offset: usize) -> Result<VarintResult, VarintError>
+    ensures exact { specs.outcome result ≡ specs.read buf.now offset }
+    ensures progress {
+        elim result [
+          Ok r ↦ (offset < r.next_offset) × (r.next_offset ≤ length buf.now)
+          | Err _ ↦ ⊤ ]
+    }
+{
+    if offset > buf.len() {
+        return Err(VarintError::Truncated);
+    }
+
+    let mut value: u32 = 0;
+    let mut next = offset;
+    for &byte in buf.split_at(offset).1 {
+        // Check only when the next group arrives. At EOF the number is incomplete.
+        // 33554431 * 128 + 127 is exactly u32::MAX.
+        if value > 33554431 {
+            return Err(VarintError::Overflow);
+        }
+        value = value * 128 + (byte % 128) as u32;
+        next += 1;
+        if byte < 128 {
+            return Ok(VarintResult { value, next_offset: next });
+        }
+    }
+    Err(VarintError::Truncated)
+}

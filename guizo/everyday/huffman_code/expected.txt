@@ -1,0 +1,27 @@
+line 1
+'a'   5 0
+'b'   2 110
+'r'   2 111
+'c'   1 100
+'d'   1 101
+23 bits for 11 bytes
+01101110100010101101110
+back: abracadabra
+line 2
+'a'   4 0
+4 bits for 4 bytes
+0000
+back: aaaa
+line 3
+nothing to code
+line 4
+'a'   2 101
+'m'   2 110
+'ã'   2 111
+'ç'   2 00
+' '   1 010
+'!'   1 011
+','   1 100
+31 bits for 15 bytes
+1101010011110001011010100111011
+back: maçã, maçã!

@@ -1,0 +1,15 @@
+-- Copyright 2026 Caio Figueirôa
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use min, ◌*◌, ◌+◌, ◌≤◌
+from Rattle.guizo.crate.given use split-given
+from Rattle.guizo.specs use sum
+from std.Path use ◌≡◌
+
+-- The first `i` parts come to `i` times `least`, with one more for each of the first `left`.
+abbrev pub split {𝓁} : split-given {𝓁, _}
+split = record {
+  loop-i = λ now. (now.i ≤ now.count) × (sum now.parts ≡ now.least * now.i + min now.i now.left);
+}

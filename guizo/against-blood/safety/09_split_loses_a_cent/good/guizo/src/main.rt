@@ -1,0 +1,28 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+//! Gives what is left to the first parts.
+
+#![targets("x86_64-linux")]
+
+/// The parts of a price. They must add up to it.
+#[total]
+fn split(total: u64, count: u64) -> Vec<u64>
+    requires { 0 < count }
+    ensures nothing_is_lost { specs.sum result ≡ total }
+{
+    let least = total / count;
+    let left = total % count;
+    let mut parts = Vec::new();
+    for i in 0..count {
+        let part = if i < left { least + 1 } else { least };
+        parts.push(part);
+    }
+    parts
+}
+
+#[unconfined]
+fn main() {
+    let total = if std::env::args().count() > 1 { 10_000 } else { 9_000 };
+    println!("{:?}", split(total, 3));
+}

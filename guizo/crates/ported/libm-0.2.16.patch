@@ -1,0 +1,112 @@
+libm 0.2.16, MIT, https://github.com/rust-lang/compiler-builtins
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/math/generic/fma.rs
++++ b/src/math/generic/fma.rs
+@@ -227,13 +227,6 @@
+ }
+ 
+ impl<F: Float> Norm<F> {
+-    /// Unbias the exponent and account for the mantissa's precision, including the guard bit.
+-    const EXP_UNBIAS: u32 = F::EXP_BIAS + F::SIG_BITS + 1;
+-
+-    /// Values greater than this had a saturated exponent (infinity or NaN), OR were zero and we
+-    /// adjusted the exponent such that it exceeds this threashold.
+-    const ZERO_INF_NAN: u32 = F::EXP_SAT - Self::EXP_UNBIAS;
+-
+     fn from_float(x: F) -> Self {
+         let mut ix = x.to_bits();
+         let mut e = x.ex() as i32;
+@@ -255,7 +248,7 @@
+             };
+         }
+ 
+-        e -= Self::EXP_UNBIAS as i32;
++        e -= (F::EXP_BIAS + F::SIG_BITS + 1) as i32;
+ 
+         // Absolute  value, set the implicit bit, and shift to create a guard bit
+         ix &= F::SIG_MASK;
+@@ -267,12 +260,12 @@
+ 
+     /// True if the value was zero, infinity, or NaN.
+     fn is_zero_nan_inf(self) -> bool {
+-        self.e >= Self::ZERO_INF_NAN as i32
++        self.e >= (F::EXP_SAT - (F::EXP_BIAS + F::SIG_BITS + 1)) as i32
+     }
+ 
+     /// The only value we have
+     fn is_zero(self) -> bool {
+         // The only exponent that strictly exceeds this value is our sentinel value for zero.
+-        self.e > Self::ZERO_INF_NAN as i32
++        self.e > (F::EXP_SAT - (F::EXP_BIAS + F::SIG_BITS + 1)) as i32
+     }
+ }
+--- a/src/math/support/env.rs
++++ b/src/math/support/env.rs
+@@ -50,7 +50,7 @@
+ 
+ /// IEEE 754 exception status flags.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+-pub struct Status(u8);
++pub struct Status(pub(crate) u8);
+ 
+ impl Status {
+     /// Default status indicating no errors.
+--- a/src/math/support/float_traits.rs
++++ b/src/math/support/float_traits.rs
+@@ -54,25 +54,25 @@
+     const SIG_BITS: u32;
+ 
+     /// The bitwidth of the exponent
+-    const EXP_BITS: u32 = Self::BITS - Self::SIG_BITS - 1;
++    const EXP_BITS: u32;
+ 
+     /// The saturated (maximum bitpattern) value of the exponent, i.e. the infinite
+     /// representation.
+     ///
+     /// This shifted fully right, use `EXP_MASK` for the shifted value.
+-    const EXP_SAT: u32 = (1 << Self::EXP_BITS) - 1;
++    const EXP_SAT: u32;
+ 
+     /// The exponent bias value
+-    const EXP_BIAS: u32 = Self::EXP_SAT >> 1;
++    const EXP_BIAS: u32;
+ 
+     /// Maximum unbiased exponent value.
+-    const EXP_MAX: i32 = Self::EXP_BIAS as i32;
++    const EXP_MAX: i32;
+ 
+     /// Minimum *NORMAL* unbiased exponent value.
+-    const EXP_MIN: i32 = -(Self::EXP_MAX - 1);
++    const EXP_MIN: i32;
+ 
+     /// Minimum subnormal exponent value.
+-    const EXP_MIN_SUBNORM: i32 = Self::EXP_MIN - Self::SIG_BITS as i32;
++    const EXP_MIN_SUBNORM: i32;
+ 
+     /// A mask for the sign bit
+     const SIGN_MASK: Self::Int;
+@@ -244,6 +244,12 @@
+ 
+             const BITS: u32 = $bits;
+             const SIG_BITS: u32 = $significand_bits;
++            const EXP_BITS: u32 = Self::BITS - Self::SIG_BITS - 1;
++            const EXP_SAT: u32 = (1 << Self::EXP_BITS) - 1;
++            const EXP_BIAS: u32 = Self::EXP_SAT >> 1;
++            const EXP_MAX: i32 = Self::EXP_BIAS as i32;
++            const EXP_MIN: i32 = -(Self::EXP_MAX - 1);
++            const EXP_MIN_SUBNORM: i32 = Self::EXP_MIN - Self::SIG_BITS as i32;
+ 
+             const SIGN_MASK: Self::Int = 1 << (Self::BITS - 1);
+             const SIG_MASK: Self::Int = (1 << Self::SIG_BITS) - 1;
+--- a/src/math/support/hex_float.rs
++++ b/src/math/support/hex_float.rs
+@@ -47,7 +47,7 @@
+ ) -> Result<u128, HexFloatParseError> {
+     match parse_any(s, bits, sig_bits, Round::Nearest) {
+         Err(e) => Err(e),
+-        Ok((bits, Status::OK)) => Ok(bits),
++        Ok((bits, status)) if status.0 == 0 => Ok(bits),
+         Ok((_, status)) if status.overflow() => Err(HexFloatParseError("the value is too huge")),
+         Ok((_, status)) if status.underflow() => Err(HexFloatParseError("the value is too tiny")),
+         Ok((_, status)) if status.inexact() => Err(HexFloatParseError("the value is too precise")),

@@ -1,0 +1,922 @@
+// SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: the IPC reader checks counts, batch offsets, boolean bits and UTF-8 offsets from the file before using them.
+
+//! `rattle-arrow`: Apache Arrow 64-byte-aligned columnar arrays (`Int64`, `Float64`, `Utf8`,
+//! `Boolean`), LSB validity null bitmaps, `RecordBatch`, `ARROW1` IPC container writer/reader,
+//! and vectorized null-aware compute kernels.
+
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use std::string::String;
+use std::vec::Vec;
+
+pub const ARROW_MAGIC: [u8; 6] = *b"ARROW1";
+pub const ARROW_IPC_CONTINUATION: u32 = 0xFFFF_FFFF;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArrowError {
+    InvalidMagic,
+    UnexpectedEof,
+    InvalidUtf8,
+    SchemaColumnCountMismatch,
+    ColumnLengthMismatch,
+    MaskLengthMismatch,
+    MalformedIpcContainer,
+    UnknownColumn(String),
+    TypeMismatch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArrowDataType {
+    Int64 = 1,
+    Float64 = 2,
+    Utf8 = 3,
+    Boolean = 4,
+}
+
+impl ArrowDataType {
+    fn from_u8(v: u8) -> Result<ArrowDataType, ArrowError> {
+        match v {
+            1 => Ok(ArrowDataType::Int64),
+            2 => Ok(ArrowDataType::Float64),
+            3 => Ok(ArrowDataType::Utf8),
+            4 => Ok(ArrowDataType::Boolean),
+            _ => Err(ArrowError::MalformedIpcContainer),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArrowField {
+    pub name: String,
+    pub data_type: ArrowDataType,
+    pub nullable: bool,
+}
+
+impl ArrowField {
+    pub fn new(name: &str, data_type: ArrowDataType, nullable: bool) -> ArrowField {
+        ArrowField {
+            name: String::from(name),
+            data_type,
+            nullable,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArrowSchema {
+    pub fields: Vec<ArrowField>,
+}
+
+impl ArrowSchema {
+    pub fn new(fields: Vec<ArrowField>) -> ArrowSchema {
+        ArrowSchema { fields }
+    }
+
+    pub fn index_of(&self, name: &str) -> Option<usize> {
+        self.fields.iter().position(|f| f.name == name)
+    }
+}
+
+/// Pads `buf` with `0x00` up to an Apache Arrow 64-byte alignment boundary, returning padded byte count.
+pub fn pad_to_64(buf: &mut Vec<u8>) -> usize {
+    let rem = buf.len() % 64;
+    if rem != 0 {
+        let pad = 64 - rem;
+        buf.resize(buf.len() + pad, 0u8);
+        pad
+    } else {
+        0
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 1. Apache Arrow LSB Validity Bitmap
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ValidityBitmap {
+    bytes: Vec<u8>,
+    len: usize,
+    null_count: usize,
+}
+
+impl ValidityBitmap {
+    pub fn all_valid(len: usize) -> ValidityBitmap {
+        let mut bytes = vec![0xFFu8; len.div_ceil(8)];
+        let extra = bytes.len() * 8 - len;
+        if extra > 0 && !bytes.is_empty() {
+            let last = bytes.len() - 1;
+            bytes[last] &= 0xFFu8 >> extra;
+        }
+        ValidityBitmap {
+            bytes,
+            len,
+            null_count: 0,
+        }
+    }
+
+    pub fn from_bools(valid_flags: &[bool]) -> ValidityBitmap {
+        let mut bytes = vec![0u8; valid_flags.len().div_ceil(8)];
+        let mut nulls = 0usize;
+        for (i, &is_valid) in valid_flags.iter().enumerate() {
+            if is_valid {
+                bytes[i >> 3] |= 1u8 << (i & 7);
+            } else {
+                nulls += 1;
+            }
+        }
+        ValidityBitmap {
+            bytes,
+            len: valid_flags.len(),
+            null_count: nulls,
+        }
+    }
+
+    pub fn from_raw_bytes(raw: &[u8], len: usize) -> Result<ValidityBitmap, ArrowError> {
+        let needed = len.div_ceil(8);
+        if raw.len() < needed {
+            return Err(ArrowError::UnexpectedEof);
+        }
+        let bytes = raw[..needed].to_vec();
+        let mut nulls = 0usize;
+        for i in 0..len {
+            if ((bytes[i >> 3] >> (i & 7)) & 1) == 0 {
+                nulls += 1;
+            }
+        }
+        Ok(ValidityBitmap {
+            bytes,
+            len,
+            null_count: nulls,
+        })
+    }
+
+    pub fn is_valid(&self, idx: usize) -> bool {
+        if idx >= self.len {
+            return false;
+        }
+        ((self.bytes[idx >> 3] >> (idx & 7)) & 1) != 0
+    }
+
+    pub fn null_count(&self) -> usize {
+        self.null_count
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Typed Columnar Arrays & Vectorized Compute Kernels
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ArrowArray {
+    Int64 {
+        validity: ValidityBitmap,
+        values: Vec<i64>,
+    },
+    Float64 {
+        validity: ValidityBitmap,
+        values: Vec<f64>,
+    },
+    Utf8 {
+        validity: ValidityBitmap,
+        offsets: Vec<i32>, // length N + 1
+        data: Vec<u8>,
+    },
+    Boolean {
+        validity: ValidityBitmap,
+        bits: Vec<u8>,
+        len: usize,
+    },
+}
+
+impl ArrowArray {
+    pub fn from_i64(values: Vec<i64>) -> ArrowArray {
+        let validity = ValidityBitmap::all_valid(values.len());
+        ArrowArray::Int64 { validity, values }
+    }
+
+    pub fn from_opt_i64(items: &[Option<i64>]) -> ArrowArray {
+        let mut valid = Vec::with_capacity(items.len());
+        let mut values = Vec::with_capacity(items.len());
+        for &it in items {
+            match it {
+                Some(v) => {
+                    valid.push(true);
+                    values.push(v);
+                }
+                None => {
+                    valid.push(false);
+                    values.push(0);
+                }
+            }
+        }
+        ArrowArray::Int64 {
+            validity: ValidityBitmap::from_bools(&valid),
+            values,
+        }
+    }
+
+    pub fn from_f64(values: Vec<f64>) -> ArrowArray {
+        let validity = ValidityBitmap::all_valid(values.len());
+        ArrowArray::Float64 { validity, values }
+    }
+
+    pub fn from_utf8(strings: &[&str]) -> ArrowArray {
+        let mut offsets = Vec::with_capacity(strings.len() + 1);
+        let mut data = Vec::new();
+        offsets.push(0);
+        for &s in strings {
+            data.extend_from_slice(s.as_bytes());
+            offsets.push(data.len() as i32);
+        }
+        ArrowArray::Utf8 {
+            validity: ValidityBitmap::all_valid(strings.len()),
+            offsets,
+            data,
+        }
+    }
+
+    pub fn from_owned_utf8(strings: &[String]) -> ArrowArray {
+        let mut offsets = Vec::with_capacity(strings.len() + 1);
+        let mut data = Vec::new();
+        offsets.push(0);
+        for s in strings {
+            data.extend_from_slice(s.as_bytes());
+            offsets.push(data.len() as i32);
+        }
+        ArrowArray::Utf8 {
+            validity: ValidityBitmap::all_valid(strings.len()),
+            offsets,
+            data,
+        }
+    }
+
+    pub fn from_bools(values: &[bool]) -> ArrowArray {
+        let mut bits = vec![0u8; values.len().div_ceil(8)];
+        for (i, &b) in values.iter().enumerate() {
+            if b {
+                bits[i >> 3] |= 1u8 << (i & 7);
+            }
+        }
+        ArrowArray::Boolean {
+            validity: ValidityBitmap::all_valid(values.len()),
+            bits,
+            len: values.len(),
+        }
+    }
+
+    pub fn data_type(&self) -> ArrowDataType {
+        match self {
+            ArrowArray::Int64 { .. } => ArrowDataType::Int64,
+            ArrowArray::Float64 { .. } => ArrowDataType::Float64,
+            ArrowArray::Utf8 { .. } => ArrowDataType::Utf8,
+            ArrowArray::Boolean { .. } => ArrowDataType::Boolean,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        match self {
+            ArrowArray::Int64 { values, .. } => values.len(),
+            ArrowArray::Float64 { values, .. } => values.len(),
+            ArrowArray::Utf8 { offsets, .. } => offsets.len().saturating_sub(1),
+            ArrowArray::Boolean { len, .. } => *len,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn null_count(&self) -> usize {
+        match self {
+            ArrowArray::Int64 { validity, .. }
+            | ArrowArray::Float64 { validity, .. }
+            | ArrowArray::Utf8 { validity, .. }
+            | ArrowArray::Boolean { validity, .. } => validity.null_count(),
+        }
+    }
+
+    pub fn get_i64(&self, idx: usize) -> Option<i64> {
+        match self {
+            ArrowArray::Int64 { validity, values } if validity.is_valid(idx) => {
+                values.get(idx).copied()
+            }
+            _ => None,
+        }
+    }
+
+    pub fn get_f64(&self, idx: usize) -> Option<f64> {
+        match self {
+            ArrowArray::Float64 { validity, values } if validity.is_valid(idx) => {
+                values.get(idx).copied()
+            }
+            _ => None,
+        }
+    }
+
+    pub fn get_str(&self, idx: usize) -> Option<&str> {
+        match self {
+            ArrowArray::Utf8 {
+                validity,
+                offsets,
+                data,
+            } if validity.is_valid(idx) && idx + 1 < offsets.len() => {
+                let s = offsets[idx] as usize;
+                let e = offsets[idx + 1] as usize;
+                core::str::from_utf8(data.get(s..e)?).ok()
+            }
+            _ => None,
+        }
+    }
+
+    pub fn get_bool(&self, idx: usize) -> Option<bool> {
+        match self {
+            ArrowArray::Boolean {
+                validity,
+                bits,
+                len,
+            } if idx < *len && validity.is_valid(idx) => {
+                Some(((bits[idx >> 3] >> (idx & 7)) & 1) != 0)
+            }
+            _ => None,
+        }
+    }
+
+    /// Vectorized null-aware sum over `Int64` arrays.
+    pub fn sum_i64(&self) -> Option<i128> {
+        let ArrowArray::Int64 { validity, values } = self else {
+            return None;
+        };
+        let mut acc = 0i128;
+        if validity.null_count() == 0 {
+            for &v in values {
+                acc += v as i128;
+            }
+        } else {
+            for (i, &v) in values.iter().enumerate() {
+                if validity.is_valid(i) {
+                    acc += v as i128;
+                }
+            }
+        }
+        Some(acc)
+    }
+
+    /// Vectorized null-aware `(min, max)` over `Int64` arrays.
+    pub fn min_max_i64(&self) -> Option<(i64, i64)> {
+        let ArrowArray::Int64 { validity, values } = self else {
+            return None;
+        };
+        let mut min_v = i64::MAX;
+        let mut max_v = i64::MIN;
+        let mut any = false;
+        for (i, &v) in values.iter().enumerate() {
+            if validity.is_valid(i) {
+                any = true;
+                if v < min_v {
+                    min_v = v;
+                }
+                if v > max_v {
+                    max_v = v;
+                }
+            }
+        }
+        if any { Some((min_v, max_v)) } else { None }
+    }
+
+    /// Vectorized null-aware arithmetic mean over `Float64` arrays.
+    pub fn mean_f64(&self) -> Option<f64> {
+        let ArrowArray::Float64 { validity, values } = self else {
+            return None;
+        };
+        let mut sum = 0.0f64;
+        let mut cnt = 0usize;
+        for (i, &v) in values.iter().enumerate() {
+            if validity.is_valid(i) {
+                sum += v;
+                cnt += 1;
+            }
+        }
+        if cnt > 0 {
+            Some(sum / (cnt as f64))
+        } else {
+            None
+        }
+    }
+
+    pub fn filter_mask(&self, mask: &[bool]) -> Result<ArrowArray, ArrowError> {
+        if mask.len() != self.len() {
+            return Err(ArrowError::MaskLengthMismatch);
+        }
+        match self {
+            ArrowArray::Int64 { validity, values } => {
+                let mut v_flags = Vec::new();
+                let mut out = Vec::new();
+                for (i, &keep) in mask.iter().enumerate() {
+                    if keep {
+                        v_flags.push(validity.is_valid(i));
+                        out.push(values[i]);
+                    }
+                }
+                Ok(ArrowArray::Int64 {
+                    validity: ValidityBitmap::from_bools(&v_flags),
+                    values: out,
+                })
+            }
+            ArrowArray::Float64 { validity, values } => {
+                let mut v_flags = Vec::new();
+                let mut out = Vec::new();
+                for (i, &keep) in mask.iter().enumerate() {
+                    if keep {
+                        v_flags.push(validity.is_valid(i));
+                        out.push(values[i]);
+                    }
+                }
+                Ok(ArrowArray::Float64 {
+                    validity: ValidityBitmap::from_bools(&v_flags),
+                    values: out,
+                })
+            }
+            ArrowArray::Utf8 {
+                validity,
+                offsets,
+                data,
+            } => {
+                let mut v_flags = Vec::new();
+                let mut new_offs = vec![0i32];
+                let mut new_data = Vec::new();
+                for (i, &keep) in mask.iter().enumerate() {
+                    if keep {
+                        v_flags.push(validity.is_valid(i));
+                        let s = offsets[i] as usize;
+                        let e = offsets[i + 1] as usize;
+                        new_data.extend_from_slice(&data[s..e]);
+                        new_offs.push(new_data.len() as i32);
+                    }
+                }
+                Ok(ArrowArray::Utf8 {
+                    validity: ValidityBitmap::from_bools(&v_flags),
+                    offsets: new_offs,
+                    data: new_data,
+                })
+            }
+            ArrowArray::Boolean {
+                validity,
+                bits,
+                ..
+            } => {
+                let mut v_flags = Vec::new();
+                let mut vals = Vec::new();
+                for (i, &keep) in mask.iter().enumerate() {
+                    if keep {
+                        v_flags.push(validity.is_valid(i));
+                        vals.push(((bits[i >> 3] >> (i & 7)) & 1) != 0);
+                    }
+                }
+                let mut out_bits = vec![0u8; vals.len().div_ceil(8)];
+                for (j, &b) in vals.iter().enumerate() {
+                    if b {
+                        out_bits[j >> 3] |= 1u8 << (j & 7);
+                    }
+                }
+                Ok(ArrowArray::Boolean {
+                    validity: ValidityBitmap::from_bools(&v_flags),
+                    bits: out_bits,
+                    len: vals.len(),
+                })
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3. `RecordBatch` & `ARROW1` 64-Byte-Aligned IPC Container Writer/Reader
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordBatch {
+    pub schema: ArrowSchema,
+    pub columns: Vec<ArrowArray>,
+    pub num_rows: usize,
+}
+
+impl RecordBatch {
+    pub fn try_new(schema: ArrowSchema, columns: Vec<ArrowArray>) -> Result<RecordBatch, ArrowError> {
+        if schema.fields.len() != columns.len() {
+            return Err(ArrowError::SchemaColumnCountMismatch);
+        }
+        let num_rows = columns.first().map(ArrowArray::len).unwrap_or(0);
+        for (field, col) in schema.fields.iter().zip(columns.iter()) {
+            if col.len() != num_rows {
+                return Err(ArrowError::ColumnLengthMismatch);
+            }
+            if col.data_type() != field.data_type {
+                return Err(ArrowError::TypeMismatch);
+            }
+        }
+        Ok(RecordBatch {
+            schema,
+            columns,
+            num_rows,
+        })
+    }
+
+    pub fn column_by_name(&self, name: &str) -> Option<&ArrowArray> {
+        let idx = self.schema.index_of(name)?;
+        self.columns.get(idx)
+    }
+
+    pub fn filter_by_mask(&self, mask: &[bool]) -> Result<RecordBatch, ArrowError> {
+        let mut cols = Vec::with_capacity(self.columns.len());
+        for c in &self.columns {
+            cols.push(c.filter_mask(mask)?);
+        }
+        RecordBatch::try_new(self.schema.clone(), cols)
+    }
+}
+
+/// Encodes one or more `RecordBatch`es into an `ARROW1` 64-byte-aligned IPC file container.
+pub fn write_arrow_ipc_file(schema: &ArrowSchema, batches: &[RecordBatch]) -> Result<Vec<u8>, ArrowError> {
+    let mut out = Vec::with_capacity(4096);
+    // 8-byte header: "ARROW1\0\0"
+    out.extend_from_slice(&ARROW_MAGIC);
+    out.extend_from_slice(&[0u8, 0u8]);
+
+    let mut batch_offsets: Vec<u64> = Vec::with_capacity(batches.len());
+    for batch in batches {
+        if batch.schema != *schema {
+            return Err(ArrowError::SchemaColumnCountMismatch);
+        }
+        pad_to_64(&mut out);
+        batch_offsets.push(out.len() as u64);
+
+        // Continuation marker 0xFFFFFFFF + num_rows (u64 LE) + num_cols (u32 LE)
+        out.extend_from_slice(&ARROW_IPC_CONTINUATION.to_le_bytes());
+        out.extend_from_slice(&(batch.num_rows as u64).to_le_bytes());
+        out.extend_from_slice(&(batch.columns.len() as u32).to_le_bytes());
+
+        for col in &batch.columns {
+            match col {
+                ArrowArray::Int64 { validity, values } => {
+                    write_len_and_padded(&mut out, validity.as_bytes());
+                    let mut vbuf = Vec::with_capacity(values.len() * 8);
+                    for &v in values {
+                        vbuf.extend_from_slice(&v.to_le_bytes());
+                    }
+                    write_len_and_padded(&mut out, &vbuf);
+                }
+                ArrowArray::Float64 { validity, values } => {
+                    write_len_and_padded(&mut out, validity.as_bytes());
+                    let mut vbuf = Vec::with_capacity(values.len() * 8);
+                    for &v in values {
+                        vbuf.extend_from_slice(&v.to_bits().to_le_bytes());
+                    }
+                    write_len_and_padded(&mut out, &vbuf);
+                }
+                ArrowArray::Utf8 {
+                    validity,
+                    offsets,
+                    data,
+                } => {
+                    write_len_and_padded(&mut out, validity.as_bytes());
+                    let mut obuf = Vec::with_capacity(offsets.len() * 4);
+                    for &o in offsets {
+                        obuf.extend_from_slice(&o.to_le_bytes());
+                    }
+                    write_len_and_padded(&mut out, &obuf);
+                    write_len_and_padded(&mut out, data);
+                }
+                ArrowArray::Boolean { validity, bits, .. } => {
+                    write_len_and_padded(&mut out, validity.as_bytes());
+                    write_len_and_padded(&mut out, bits);
+                }
+            }
+        }
+    }
+
+    // Footer: field_count (u32) + fields + batch_count (u32) + batch_offsets (u64)
+    let footer_start = out.len();
+    out.extend_from_slice(&(schema.fields.len() as u32).to_le_bytes());
+    for f in &schema.fields {
+        let nb = f.name.as_bytes();
+        out.extend_from_slice(&(nb.len() as u16).to_le_bytes());
+        out.extend_from_slice(nb);
+        out.push(f.data_type as u8);
+        out.push(u8::from(f.nullable));
+    }
+    out.extend_from_slice(&(batch_offsets.len() as u32).to_le_bytes());
+    for off in batch_offsets {
+        out.extend_from_slice(&off.to_le_bytes());
+    }
+    let footer_len = (out.len() - footer_start) as i32;
+    out.extend_from_slice(&footer_len.to_le_bytes());
+    out.extend_from_slice(&ARROW_MAGIC);
+    Ok(out)
+}
+
+fn write_len_and_padded(out: &mut Vec<u8>, payload: &[u8]) {
+    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    pad_to_64(out);
+    out.extend_from_slice(payload);
+    pad_to_64(out);
+}
+
+fn read_u32_le(raw: &[u8], pos: &mut usize) -> Result<u32, ArrowError> {
+    if *pos + 4 > raw.len() {
+        return Err(ArrowError::UnexpectedEof);
+    }
+    let v = u32::from_le_bytes([raw[*pos], raw[*pos + 1], raw[*pos + 2], raw[*pos + 3]]);
+    *pos += 4;
+    Ok(v)
+}
+
+fn read_u64_le(raw: &[u8], pos: &mut usize) -> Result<u64, ArrowError> {
+    if *pos + 8 > raw.len() {
+        return Err(ArrowError::UnexpectedEof);
+    }
+    let mut b = [0u8; 8];
+    b.copy_from_slice(&raw[*pos..*pos + 8]);
+    *pos += 8;
+    Ok(u64::from_le_bytes(b))
+}
+
+fn align_pos_64(pos: &mut usize) {
+    let rem = *pos % 64;
+    if rem != 0 {
+        *pos += 64 - rem;
+    }
+}
+
+fn read_len_and_padded<'a>(raw: &'a [u8], pos: &mut usize) -> Result<&'a [u8], ArrowError> {
+    let len = read_u32_le(raw, pos)? as usize;
+    align_pos_64(pos);
+    if *pos + len > raw.len() {
+        return Err(ArrowError::UnexpectedEof);
+    }
+    let slice = &raw[*pos..*pos + len];
+    *pos += len;
+    align_pos_64(pos);
+    Ok(slice)
+}
+
+pub fn read_arrow_ipc_file(raw: &[u8]) -> Result<(ArrowSchema, Vec<RecordBatch>), ArrowError> {
+    if raw.len() < 18 {
+        return Err(ArrowError::UnexpectedEof);
+    }
+    if raw[0..6] != ARROW_MAGIC || raw[raw.len() - 6..] != ARROW_MAGIC {
+        return Err(ArrowError::InvalidMagic);
+    }
+    let flen_pos = raw.len() - 10;
+    let footer_len = i32::from_le_bytes([
+        raw[flen_pos],
+        raw[flen_pos + 1],
+        raw[flen_pos + 2],
+        raw[flen_pos + 3],
+    ]);
+    if footer_len < 0 || 8 + (footer_len as usize) + 10 > raw.len() {
+        return Err(ArrowError::MalformedIpcContainer);
+    }
+    let mut fpos = flen_pos - (footer_len as usize);
+    let field_cnt = read_u32_le(raw, &mut fpos)? as usize;
+    // A field takes at least four bytes of the file.
+    let mut fields = Vec::with_capacity(field_cnt.min(raw.len() / 4));
+    for _ in 0..field_cnt {
+        if fpos + 2 > flen_pos {
+            return Err(ArrowError::UnexpectedEof);
+        }
+        let nlen = u16::from_le_bytes([raw[fpos], raw[fpos + 1]]) as usize;
+        fpos += 2;
+        if fpos + nlen + 2 > flen_pos {
+            return Err(ArrowError::UnexpectedEof);
+        }
+        let name = String::from_utf8(raw[fpos..fpos + nlen].to_vec())
+            .map_err(|_| ArrowError::InvalidUtf8)?;
+        fpos += nlen;
+        let dt = ArrowDataType::from_u8(raw[fpos])?;
+        let nullable = raw[fpos + 1] != 0;
+        fpos += 2;
+        fields.push(ArrowField {
+            name,
+            data_type: dt,
+            nullable,
+        });
+    }
+    let schema = ArrowSchema::new(fields);
+    let batch_cnt = read_u32_le(raw, &mut fpos)? as usize;
+    let mut offsets = Vec::with_capacity(batch_cnt.min(raw.len() / 8));
+    for _ in 0..batch_cnt {
+        offsets.push(read_u64_le(raw, &mut fpos)? as usize);
+    }
+
+    let mut batches = Vec::with_capacity(offsets.len());
+    let mut batch_end = 0usize;
+    for start_off in offsets {
+        // Batches come in order and do not share bytes, so a small file cannot repeat one.
+        if start_off < batch_end || start_off > raw.len() {
+            return Err(ArrowError::MalformedIpcContainer);
+        }
+        let mut bpos = start_off;
+        let cont = read_u32_le(raw, &mut bpos)?;
+        if cont != ARROW_IPC_CONTINUATION {
+            return Err(ArrowError::MalformedIpcContainer);
+        }
+        let num_rows = read_u64_le(raw, &mut bpos)? as usize;
+        let col_cnt = read_u32_le(raw, &mut bpos)? as usize;
+        if col_cnt != schema.fields.len() {
+            return Err(ArrowError::SchemaColumnCountMismatch);
+        }
+        let mut cols = Vec::with_capacity(col_cnt);
+        for f in &schema.fields {
+            match f.data_type {
+                ArrowDataType::Int64 => {
+                    let vbytes = read_len_and_padded(raw, &mut bpos)?;
+                    let validity = ValidityBitmap::from_raw_bytes(vbytes, num_rows)?;
+                    let dbytes = read_len_and_padded(raw, &mut bpos)?;
+                    if dbytes.len() != num_rows * 8 {
+                        return Err(ArrowError::MalformedIpcContainer);
+                    }
+                    let mut values = Vec::with_capacity(num_rows);
+                    for ch in dbytes.chunks_exact(8) {
+                        let mut a = [0u8; 8];
+                        a.copy_from_slice(ch);
+                        values.push(i64::from_le_bytes(a));
+                    }
+                    cols.push(ArrowArray::Int64 { validity, values });
+                }
+                ArrowDataType::Float64 => {
+                    let vbytes = read_len_and_padded(raw, &mut bpos)?;
+                    let validity = ValidityBitmap::from_raw_bytes(vbytes, num_rows)?;
+                    let dbytes = read_len_and_padded(raw, &mut bpos)?;
+                    if dbytes.len() != num_rows * 8 {
+                        return Err(ArrowError::MalformedIpcContainer);
+                    }
+                    let mut values = Vec::with_capacity(num_rows);
+                    for ch in dbytes.chunks_exact(8) {
+                        let mut a = [0u8; 8];
+                        a.copy_from_slice(ch);
+                        values.push(f64::from_bits(u64::from_le_bytes(a)));
+                    }
+                    cols.push(ArrowArray::Float64 { validity, values });
+                }
+                ArrowDataType::Utf8 => {
+                    let vbytes = read_len_and_padded(raw, &mut bpos)?;
+                    let validity = ValidityBitmap::from_raw_bytes(vbytes, num_rows)?;
+                    let obytes = read_len_and_padded(raw, &mut bpos)?;
+                    if obytes.len() != (num_rows + 1) * 4 {
+                        return Err(ArrowError::MalformedIpcContainer);
+                    }
+                    let mut offs = Vec::with_capacity(num_rows + 1);
+                    for ch in obytes.chunks_exact(4) {
+                        offs.push(i32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]));
+                    }
+                    let dbytes = read_len_and_padded(raw, &mut bpos)?;
+                    let _ = core::str::from_utf8(dbytes).map_err(|_| ArrowError::InvalidUtf8)?;
+                    let mut last = 0i32;
+                    for &o in &offs {
+                        if o < last || o as usize > dbytes.len() {
+                            return Err(ArrowError::MalformedIpcContainer);
+                        }
+                        last = o;
+                    }
+                    cols.push(ArrowArray::Utf8 {
+                        validity,
+                        offsets: offs,
+                        data: dbytes.to_vec(),
+                    });
+                }
+                ArrowDataType::Boolean => {
+                    let vbytes = read_len_and_padded(raw, &mut bpos)?;
+                    let validity = ValidityBitmap::from_raw_bytes(vbytes, num_rows)?;
+                    let bbytes = read_len_and_padded(raw, &mut bpos)?;
+                    if bbytes.len() < num_rows.div_ceil(8) {
+                        return Err(ArrowError::MalformedIpcContainer);
+                    }
+                    cols.push(ArrowArray::Boolean {
+                        validity,
+                        bits: bbytes.to_vec(),
+                        len: num_rows,
+                    });
+                }
+            }
+        }
+        batches.push(RecordBatch::try_new(schema.clone(), cols)?);
+        batch_end = bpos;
+    }
+
+    Ok((schema, batches))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrow1_ipc_64b_aligned_roundtrip_null_bitmaps_and_vectorized_kernels() {
+        let schema = ArrowSchema::new(vec![
+            ArrowField::new("symbol", ArrowDataType::Utf8, false),
+            ArrowField::new("price_nusdt", ArrowDataType::Int64, true),
+            ArrowField::new("latency_ms", ArrowDataType::Float64, false),
+            ArrowField::new("settled", ArrowDataType::Boolean, false),
+        ]);
+
+        let batch = RecordBatch::try_new(
+            schema.clone(),
+            vec![
+                ArrowArray::from_utf8(&["DEEPSEEK_R1", "CLAUDE_SONNET", "DEEPSEEK_R1"]),
+                ArrowArray::from_opt_i64(&[Some(8_000), None, Some(8_400)]),
+                ArrowArray::from_f64(vec![40.0, 55.0, 46.0]),
+                ArrowArray::from_bools(&[true, false, true]),
+            ],
+        )
+        .unwrap();
+
+        let px_col = batch.column_by_name("price_nusdt").unwrap();
+        assert_eq!(px_col.null_count(), 1);
+        assert_eq!(px_col.sum_i64(), Some(16_400));
+        assert_eq!(px_col.min_max_i64(), Some((8_000, 8_400)));
+        assert!(
+            (batch.column_by_name("latency_ms").unwrap().mean_f64().unwrap() - 47.0).abs() < 1e-9
+        );
+
+        let filtered = batch.filter_by_mask(&[true, false, true]).unwrap();
+        assert_eq!(filtered.num_rows, 2);
+
+        let ipc_bytes = write_arrow_ipc_file(&schema, &[batch.clone()]).unwrap();
+        assert_eq!(&ipc_bytes[0..6], b"ARROW1");
+        assert_eq!(&ipc_bytes[ipc_bytes.len() - 6..], b"ARROW1");
+        let (dec_schema, dec_batches) = read_arrow_ipc_file(&ipc_bytes).unwrap();
+        assert_eq!(dec_schema, schema);
+        assert_eq!(dec_batches, vec![batch]);
+    }
+
+    // Header, body, footer, footer length and the closing magic.
+    fn file_of(body: &[u8], footer: &[u8]) -> Vec<u8> {
+        let mut out = Vec::from(&ARROW_MAGIC[..]);
+        out.extend_from_slice(&[0, 0]);
+        out.extend_from_slice(body);
+        out.extend_from_slice(footer);
+        out.extend_from_slice(&(footer.len() as i32).to_le_bytes());
+        out.extend_from_slice(&ARROW_MAGIC);
+        out
+    }
+
+    fn one_column_file(data_type: ArrowDataType, column: ArrowArray) -> Vec<u8> {
+        let schema = ArrowSchema::new(vec![ArrowField::new("c", data_type, false)]);
+        let batch = RecordBatch::try_new(schema.clone(), vec![column]).unwrap();
+        write_arrow_ipc_file(&schema, &[batch]).unwrap()
+    }
+
+    #[test]
+    fn a_huge_field_count_is_an_error() {
+        let file = file_of(&[], &[0xFF, 0xFF, 0xFF, 0xFF]);
+        assert!(read_arrow_ipc_file(&file).is_err());
+    }
+
+    #[test]
+    fn a_huge_batch_count_is_an_error() {
+        let file = file_of(&[], &[0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]);
+        assert!(read_arrow_ipc_file(&file).is_err());
+    }
+
+    #[test]
+    fn a_batch_offset_past_the_end_is_an_error() {
+        let mut footer = vec![0, 0, 0, 0, 1, 0, 0, 0];
+        footer.extend_from_slice(&u64::MAX.to_le_bytes());
+        assert!(read_arrow_ipc_file(&file_of(&[], &footer)).is_err());
+    }
+
+    #[test]
+    fn a_batch_listed_twice_is_an_error() {
+        // One empty batch with no columns at offset 8, listed two times.
+        let mut body = Vec::from(&ARROW_IPC_CONTINUATION.to_le_bytes()[..]);
+        body.extend_from_slice(&[0u8; 12]);
+        let mut footer = vec![0, 0, 0, 0, 2, 0, 0, 0];
+        footer.extend_from_slice(&8u64.to_le_bytes());
+        footer.extend_from_slice(&8u64.to_le_bytes());
+        assert!(read_arrow_ipc_file(&file_of(&body, &footer)).is_err());
+    }
+
+    #[test]
+    fn boolean_column_shorter_than_its_rows_is_an_error() {
+        let mut file = one_column_file(ArrowDataType::Boolean, ArrowArray::from_bools(&[true]));
+        // The batch starts at 64: its validity is at 128, then the length of the bits at 192.
+        assert_eq!(file[192], 1);
+        file[192] = 0;
+        assert!(read_arrow_ipc_file(&file).is_err());
+    }
+
+    #[test]
+    fn utf8_offsets_outside_the_data_are_an_error() {
+        let mut file = one_column_file(ArrowDataType::Utf8, ArrowArray::from_utf8(&["ab"]));
+        // The offsets 0 and 2 are at 256.
+        assert_eq!(file[260], 2);
+        file[260] = 9;
+        assert!(read_arrow_ipc_file(&file).is_err());
+    }
+}

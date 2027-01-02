@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: the corrections of Onyx Box, from OnyxBoxApp/rattle.
 
 //! Rules for case splits in proofs. Lean eliminates into Prop through a motive, so the goal and the branches would be under El.
 //! Here a structure is taken apart by its projections, and other splits call the lemmas of Base.Cases, which keep the goal's shape.
@@ -102,7 +103,7 @@ impl Tr {
     /// If c is casesOn, recOn or rec of a structure: the structure, the places of the major premise and the branch, and the number of fields.
     fn record_cases(&self, c: Name) -> Option<(Name, usize, usize, usize)> {
         let (t, k) = show(c).rsplit_once('.')?;
-        if !matches!(k, "casesOn" | "recOn" | "rec") { return None }
+        if !matches!(k, "casesOn" | "recOn" | "rec") || !decl(c).aux_rec && !matches!(decl(c).kind, Kind::Rec(_)) { return None }
         let t = find(t)?;
         let Kind::Ind(d) = &env().decls[t as usize].as_ref()?.kind else { return None };
         if !d.structure_like() || matches!(&decl(c).kind, Kind::Rec(r) if r.motives > 1) { return None }
@@ -153,7 +154,8 @@ impl Tr {
         if self.cx.is_proof(x) {
             let Const(_, ls) = self.cx.n(self.cx.head(e)) else { unreachable!() };
             let (k, ls) = (ind(t).ctors[0], self.cx.ls(ls));
-            let ls = self.cx.levels(&ls[ls.len() - decl(t).levels.len()..]);
+            // A constant with the name of Lean's `recOn` may have fewer levels than the type.
+            let ls = self.cx.levels(&ls[ls.len().checked_sub(decl(t).levels.len())?..]);
             let u = self.cx.const_type(k, ls);
             let ys = self.cx.open_pis(u, 1, usize::MAX).0;
             if !ys[ind(t).params..].iter().all(|&y| self.cx.is_proof(y)) { return None }

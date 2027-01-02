@@ -1,0 +1,66 @@
+-- Copyright 2026
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget, ◌*◌, ◌+◌, ◌≤◌, ◌<◌
+from RattleIntegers.Integer use positive_part, pos, ◌≤ℤ◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.semver.crate.given as given
+from native.List use length
+
+-- Each loop keeps its cursor inside the input it scans. The invariants are
+-- written with `≤` because a loop may start with an empty list: the init
+-- obligation is `0 ≤ length`, which holds for any list, and the preservation
+-- step only ever grows the cursor behind a guard that says the next byte
+-- exists. Answering a loop's invariant with these facts lets the prover
+-- re-establish the struct invariant at every iteration (the
+-- `invariant_of-self` goals) and keeps every `pos += 1` inside the address
+-- space.
+
+-- `compare_prerelease`: the shared-identifier loop stays in bounds of both
+-- lists; `i ≤ min a.len b.len` pins that.
+abbrev pub compare-compare_prerelease {𝓁} : given.compare-compare_prerelease-given {𝓁, _}
+compare-compare_prerelease = record {
+  loop-i = λ now. now.i ≤ length now.args.a.now × now.i ≤ length now.args.b.now;
+}
+
+-- `all_digits`: every byte is checked against the digit range while the
+-- cursor stays inside `xs`.
+abbrev pub compare-all_digits {𝓁} : given.compare-all_digits-given {𝓁, _}
+compare-all_digits = record {
+  loop-i = λ now. now.i ≤ length now.args.xs.now;
+}
+
+-- `compare_digits`: both leading-zero scans keep their cursors in bounds.
+abbrev pub compare-compare_digits {𝓁} : given.compare-compare_digits-given {𝓁, _}
+compare-compare_digits = record {
+  loop-ai = λ now. now.ai ≤ length now.args.a.now;
+  loop-bi = λ now. now.bi ≤ length now.args.b.now;
+}
+
+-- `lex_at`: both cursors stay in bounds while they move in lockstep.
+abbrev pub compare-lex_at {𝓁} : given.compare-lex_at-given {𝓁, _}
+compare-lex_at = record {
+  loop-a0 = λ now. now.args.a0 + now.i ≤ length now.args.a.now
+                 × now.args.b0 + now.i ≤ length now.args.b.now;
+}
+
+-- `number`: the single scan-and-accumulate loop keeps `pos` inside `bytes`
+-- (`pos-in-bounds`) and records that `pos` only ever grows (`pos-monotone`).
+-- The digit value `d` is computed inside the loop while `b` is in scope and
+-- bounded, so the overflow guard sees the digit bound and `value * 10 + d`
+-- stays inside 64 bits — the same shape as std's proved `parse_digits`.
+abbrev pub version-impl-Scanner-a-number {𝓁} : given.version-impl-Scanner-a-number-given {𝓁, _}
+version-impl-Scanner-a-number = record {
+  loop-self = λ now. record {
+    pos-in-bounds : now.self.old.pos ≤ length now.self.old.bytes.now;
+    pos-monotone : now.args.self.old.pos ≤ now.self.old.pos;
+  };
+}
+
+-- `dot_list`: the outer identifier loop keeps `pos` inside `bytes`; the inner
+-- byte loop too.
+abbrev pub version-impl-Scanner-a-dot_list {𝓁} : given.version-impl-Scanner-a-dot_list-given {𝓁, _}
+version-impl-Scanner-a-dot_list = record {
+  loop-self = λ now. now.self.old.pos ≤ length now.self.old.bytes.now;
+  loop-self-2 = λ now. now.self.old.pos ≤ length now.self.old.bytes.now;
+}

@@ -1,0 +1,293 @@
+//! A Number stores the exact bytes recognized by the number automaton.
+pub(crate) mod fixed;
+use crate::Error;
+use std::simd::prelude::{u8x32, SimdPartialOrd};
+ghost { from Rattle.core.specs.Numbers.Simd use leading_unset };
+ghost { from std.Bool use not };
+ghost { from Rattle.core.specs.Numbers.FloatText use binary64, float_of };
+ghost { from Rattle.core.specs.Numbers.F64.Plain use is_finite };
+ghost { from std.List use map };
+ghost { from Rattle.rason.types use Start, Integer, ZeroInt };
+
+#[derive(Drop)]
+pub struct Number {
+    spelling: String,
+    ghost valid: { specs.valid_number spelling ≡ true },
+}
+
+impl Number {
+    /// Accept exactly one number, without surrounding whitespace.
+    #[total]
+    pub fn from_str(text: &str) -> Result<Number, Error>
+        ensures {
+            elim result [
+              Ok number ↦ (number.spelling ≡ text.now) × (specs.valid_number text.now ≡ true)
+            | Err _ ↦ specs.valid_number text.now ≡ false
+            ]
+        }
+    {
+        let used = scan(text.as_bytes()).ok_or(Error::Syntax(0))?;
+        if used != text.len() {
+            return Err(Error::Syntax(used));
+        }
+        Ok(Number { spelling: String::from(text) })
+    }
+
+    /// Round to binary64, returning None on overflow. Keep the original spelling.
+    #[total]
+    pub fn as_f64(&self) -> Option<f64>
+        ensures {
+            (x : _) → result ≡ Some x ↔
+                ((float_of binary64 self.now.spelling ≡ Some x) × (is_finite x ≡ true))
+        }
+    {
+        finite(self.spelling.as_str())
+    }
+
+    pub fn as_str(&self) -> &str
+        ensures valid { specs.valid_number result.now ≡ true }
+        ensures exact { result.now ≡ self.now.spelling }
+    {
+        self.spelling.as_str()
+    }
+}
+
+/// All callers already have a JSON number. The core parser alone accepts
+/// other spellings, including a leading plus and named non-finite values.
+#[total]
+pub(crate) fn finite(text: &str) -> Option<f64>
+    ensures {
+        (x : _) → result ≡ Some x ↔
+            ((float_of binary64 text.now ≡ Some x) × (is_finite x ≡ true))
+    }
+{
+    let Ok(x) = text.parse::<f64>() else { return None; };
+    if x.is_finite() { Some(x) } else { None }
+}
+
+/// The number automaton accepts only ASCII. The proof of the conversion
+/// precondition applies to the consumed prefix, never to the rest of the input.
+#[inline(always)]
+#[total]
+pub(crate) fn spelling(bytes: &[u8]) -> &str
+    requires { specs.valid_number bytes.now ≡ true }
+    ensures { result.now ≡ bytes.now }
+{
+    unsafe { std::str::from_utf8_unchecked(bytes) }
+}
+
+/// Return a borrowed numeric spelling and the offset immediately after it.
+#[inline(always)]
+#[total]
+pub(crate) fn number_at(input: &[u8], pos: usize) -> Result<(&str, usize), Error>
+    ensures extent {
+        (p : _) → result ≡ Ok p →
+        (pos < p.1) × (p.1 ≤ length input.now) × (p.1 ≡ pos + length p.0.now)
+    }
+    ensures exact {
+        (p : _) → result ≡ Ok p →
+        (p.0.now ≡ take (length p.0.now) (drop pos input.now)) × (specs.valid_number p.0.now ≡ true)
+    }
+{
+    if pos >= input.len() { return Err(Error::Syntax(pos)); }
+    let rest = &input[pos..];
+    let n = scan(rest).ok_or(Error::Syntax(pos))?;
+    Ok((spelling(&rest[..n]), pos + n))
+}
+
+pub(crate) fn prefix(bytes: &[u8]) -> Option<(Number, usize)>
+    ensures size { (pair : _) → result ≡ Some pair → pair.1 ≤ length bytes.now }
+    ensures exact { (pair : _) → result ≡ Some pair → pair.0.spelling ≡ take pair.1 bytes.now }
+{
+    let used = scan(bytes)?;
+    let text = spelling(&bytes[..used]);
+    Some((Number { spelling: String::from(text) }, used))
+}
+
+#[derive(Clone, Copy)]
+enum State {
+    Start, Minus, ZeroInt, Integer, Dot, Fraction, Exp, ExpSign, Exponent, Invalid,
+}
+
+use State::{Start, Minus, ZeroInt, Integer, Dot, Fraction, Exp, ExpSign, Exponent, Invalid};
+
+#[inline(always)]
+#[total]
+fn step(state: State, byte: u8) -> State
+    ensures { result ≡ specs.step state byte }
+{
+    let digit = byte >= b'0' && byte <= b'9';
+    let exp = byte == b'e' || byte == b'E';
+    match state {
+        Start | Minus => {
+            if let Start = state {
+                if byte == b'-' { return Minus; }
+            }
+            if byte == b'0' { ZeroInt } else if digit { Integer } else { Invalid }
+        }
+        Integer | ZeroInt => {
+            if let Integer = state {
+                if digit { return Integer; }
+            }
+            if byte == b'.' { Dot } else if exp { Exp } else { Invalid }
+        }
+        Dot => if digit { Fraction } else { Invalid },
+        Fraction => if digit { Fraction } else if exp { Exp } else { Invalid },
+        Exp => {
+            if byte == b'+' || byte == b'-' { ExpSign } else if digit { Exponent } else { Invalid }
+        }
+        ExpSign | Exponent => if digit { Exponent } else { Invalid },
+        Invalid => Invalid,
+    }
+}
+
+#[total]
+fn accepts(state: State) -> bool
+    ensures { result ≡ specs.accepts state }
+{
+    matches!(state, ZeroInt | Integer | Fraction | Exponent)
+}
+
+#[inline(always)]
+#[total]
+fn digits(block: u8x32) -> usize
+    ensures fits { result ≤ 32 }
+    ensures count { result ≡ leading_unset (map not (map specs.digit block)) }
+{
+    let valid = block.simd_ge(u8x32::splat(b'0')) & block.simd_le(u8x32::splat(b'9'));
+    (!valid).first_set().unwrap_or(32)
+}
+
+#[inline(always)]
+#[total]
+fn extend(bytes: &[u8], start: usize, state: State) -> usize
+    requires bound { start ≤ length bytes.now }
+    requires prefix { specs.run Start (take start bytes.now) ≡ state }
+    requires suffix { specs.run state (drop start bytes.now) ≡ specs.run Start bytes.now }
+    ensures range { (start ≤ result) × (result ≤ length bytes.now) }
+    ensures prefix { specs.run Start (take result bytes.now) ≡ state }
+    ensures suffix { specs.run state (drop result bytes.now) ≡ specs.run Start bytes.now }
+{
+    let mut i = start;
+    // Only these three states loop on every digit. Keep ZeroInt scalar.
+    if matches!(state, Integer | Fraction | Exponent) {
+        let mut full = true;
+        while full && bytes.len() - i >= 32 {
+            let n = digits(u8x32::from_slice(&bytes[i..]));
+            if n == 32 {
+                i += 32;
+            } else {
+                i += n;
+                full = false;
+            }
+        }
+    }
+    i
+}
+
+#[inline(always)]
+#[total]
+fn integer(bytes: &[u8]) -> Option<(State, usize)>
+    ensures complete { specs.valid_number bytes.now ≡ true → result ≢ None }
+    ensures leading {
+        (p : _) → result ≡ Some p →
+        (p.1 ≤ length bytes.now) × ((p.0 ≡ Integer) ⊎ (p.0 ≡ ZeroInt))
+        × (specs.run Start (take p.1 bytes.now) ≡ p.0)
+        × (specs.run p.0 (drop p.1 bytes.now) ≡ specs.run Start bytes.now)
+    }
+{
+    let mut i = 0;
+    // After the optional sign, both branches require an initial digit.
+    if i < bytes.len() && bytes[i] == b'-' {
+        i += 1;
+    }
+    if i == bytes.len() { return None; }
+    let state = step(Minus, bytes[i]);
+    if let Invalid = state { return None; }
+    i += 1;
+    if let Integer = state {
+        // Short integers can reach the separator before a SIMD load pays off.
+        let stop = i + 3;
+        while i < bytes.len() && i < stop {
+            if bytes[i] < b'0' || bytes[i] > b'9' { return Some((Integer, i)); }
+            i += 1;
+        }
+        i = extend(bytes, i, Integer);
+    }
+    Some((state, i))
+}
+
+/// Return a syntactically complete numeric prefix. The enclosing parser
+/// checks the delimiter or EOF, so '01' cannot be accepted as a document.
+#[total]
+pub(crate) fn scan(bytes: &[u8]) -> Option<usize>
+    ensures complete { specs.valid_number bytes.now ≡ true → result ≡ Some (length bytes.now) }
+    ensures sound {
+        (n : ℕ) → result ≡ Some n →
+        (n ≤ length bytes.now) × (specs.valid_number (take n bytes.now) ≡ true)
+    }
+{
+    let (mut state, mut i) = integer(bytes)?;
+    if i < bytes.len() && bytes[i] == b'.' {
+        i += 1;
+        if i == bytes.len() { return None; }
+        state = step(Dot, bytes[i]);
+        if let Invalid = state { return None; }
+        i += 1;
+        i = extend(bytes, i, state);
+    }
+    if i < bytes.len() && matches!(bytes[i], b',' | b']' | b'}') { return Some(i); }
+    finish(bytes, i, state)
+}
+
+// Handle scalar tails and exponents.
+#[inline(never)]
+#[total]
+fn finish(bytes: &[u8], start: usize, initial: State) -> Option<usize>
+    requires bound { start ≤ length bytes.now }
+    requires prefix { specs.run Start (take start bytes.now) ≡ initial }
+    requires suffix { specs.run initial (drop start bytes.now) ≡ specs.run Start bytes.now }
+    ensures complete { specs.valid_number bytes.now ≡ true → result ≡ Some (length bytes.now) }
+    ensures sound {
+        (n : ℕ) → result ≡ Some n →
+        (n ≤ length bytes.now) × (specs.valid_number (take n bytes.now) ≡ true)
+    }
+{
+    let mut state = initial;
+    let mut i = start;
+    while i < bytes.len() {
+        let next = step(state, bytes[i]);
+        if let Invalid = next { break; }
+        state = next;
+        i += 1;
+        i = extend(bytes, i, state);
+    }
+    if accepts(state) { Some(i) } else { None }
+}
+
+/// Recognize an unsigned integer prefix while computing its numeric value.
+/// The caller handles other token kinds, overflow and document delimiters.
+#[total]
+pub(crate) fn unsigned(bytes: &[u8]) -> Option<(u64, usize)>
+    ensures sound {
+        (pair : _) → result ≡ Some pair →
+        (0 < pair.1) × (pair.1 ≤ length bytes.now)
+        × (specs.valid_number (take pair.1 bytes.now) ≡ true)
+        × (pair.0 ≡ specs.decimal 0 (take pair.1 bytes.now))
+    }
+{
+    let mut value = 0u64;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        if byte < b'0' || byte > b'9' { break; }
+        if i != 0 && value == 0 { break; }
+        let wide = (value as u128) * 10 + (byte - b'0') as u128;
+        if wide > u64::MAX as u128 { return None; }
+        value = wide as u64;
+        i += 1;
+    }
+    if i == 0 { return None; }
+    if i < bytes.len() && matches!(bytes[i], b'.' | b'e' | b'E') { return None; }
+    Some((value, i))
+}

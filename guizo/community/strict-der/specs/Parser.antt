@@ -1,0 +1,122 @@
+-- Strict ASN.1 DER: Byte-list parser combinators and byte-validity predicates.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+infix 40 ◌==◌
+abbrev pub ◌==◌ : ℕ → ℕ → Bool
+◌==◌ = eqb
+
+infix 40 ◌<?◌
+abbrev pub ◌<?◌ : ℕ → ℕ → Bool
+◌<?◌ = ltb
+
+infix 40 ◌≤?◌
+abbrev pub ◌≤?◌ : ℕ → ℕ → Bool
+◌≤?◌ = leb
+
+infixr 5 if◌then◌else◌
+abbrev pub if◌then◌else◌ {ℓ} : {X : Type ℓ} → Bool → X → X → X
+if true then x else y = x
+if false then x else y = y
+
+-- ---- Byte validity
+
+abbrev pub IsByte : ℕ → Type 0
+IsByte b = b < 256
+
+abbrev pub IsBytes : List ℕ → Type 0
+IsBytes [] = Unit {0}
+IsBytes (b ∷ rest) = IsByte b × IsBytes rest
+
+pub is_bytes_append : (xs ys : List ℕ) → IsBytes xs → IsBytes ys → IsBytes (xs ++ ys)
+is_bytes_append [] ys _ hy = hy
+is_bytes_append (x ∷ xs) ys hx hy = (hx.0, is_bytes_append xs ys hx.1 hy)
+
+pub is_bytes_take : (n : ℕ) (xs : List ℕ) → IsBytes xs → IsBytes (take n xs)
+is_bytes_take zero xs _ = tt
+is_bytes_take (suc n) [] _ = tt
+is_bytes_take (suc n) (x ∷ xs) h = (h.0, is_bytes_take n xs h.1)
+
+pub is_bytes_drop : (n : ℕ) (xs : List ℕ) → IsBytes xs → IsBytes (drop n xs)
+is_bytes_drop zero xs h = h
+is_bytes_drop (suc n) [] _ = tt
+is_bytes_drop (suc n) (x ∷ xs) h = is_bytes_drop n xs h.1
+
+-- ---- Byte-list parser combinators
+
+abbrev pub Parser : Type 0 → Type 0
+Parser A = List ℕ → Option (A × List ℕ)
+
+-- Connects a Rattle function returning `Option<A>` and mutating `input: &mut &[u8]` to its spec twin.
+infix 60 ◌leaving◌
+abbrev pub ◌leaving◌ : {A : Type 0} → Option A → List ℕ → Option (A × List ℕ)
+none leaving rest = none
+some x leaving rest = some (x, rest)
+
+abbrev pub option_map {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} → (A → B) → Option A → Option B
+option_map _ none = none
+option_map f (some x) = some (f x)
+
+abbrev pub and_then {ℓ} :
+    {A : Type 0} {X : Type ℓ} → Option (A × List ℕ) → (A → List ℕ → Option X) → Option X
+and_then none _ = none
+and_then (some found) rest = rest found.0 found.1
+
+-- Generic inversion lemmas (eliminates nested `where go` boilerplate across specs).
+pub and_then_some : {A X : Type 0}
+    (r : Option (A × List ℕ)) (f : A → List ℕ → Option X) (z : X)
+    → and_then r f ≡ some z
+    → (a : A) × (rest : List ℕ) × (r ≡ some (a, rest)) × (f a rest ≡ some z)
+and_then_some none _ _ h = absurd (grind_qf only (h))
+and_then_some (some (a, rest)) _ _ h = (a, rest, refl, h)
+
+pub option_bind_some : {A B : Type 0}
+    (r : Option A) (f : A → Option B) (z : B)
+    → elim r [ none ↦ none | some a ↦ f a ] ≡ some z
+    → (a : A) × (r ≡ some a) × (f a ≡ some z)
+option_bind_some none _ _ h = absurd (grind_qf only (h))
+option_bind_some (some a) _ _ h = (a, refl, h)
+
+pub option_map_some_inv : {A B : Type 0}
+    (f : A → B) (r : Option A) (z : B)
+    → option_map f r ≡ some z
+    → (a : A) × (r ≡ some a) × (f a ≡ z)
+option_map_some_inv _ none _ h = absurd (grind_qf only (h))
+option_map_some_inv _ (some a) _ h = (a, refl, grind_qf only (h))
+
+pub if_some : {A : Type 0} (b : Bool) (t : Option A) (z : A)
+    → (if b then t else none) ≡ some z
+    → (b ≡ true) × (t ≡ some z)
+if_some false _ _ h = absurd (grind_qf only (h))
+if_some true _ _ h = (refl, h)
+
+pub eq_of_eqb : (a b : ℕ) → (a == b) ≡ true → a ≡ b
+eq_of_eqb a b h = grind only (h)
+
+-- Succeeds only when `p` consumes the entire input with zero trailing bytes.
+abbrev pub all_of : {A : Type 0} → Parser A → List ℕ → Option A
+all_of p input = and_then (p input) λ x rest. if length rest == 0 then some x else none
+
+pub all_of_roundtrip : {A : Type 0} (p : Parser A) (bs : List ℕ) (v : A)
+    → p bs ≡ some (v, [])
+    → all_of p bs ≡ some v
+all_of_roundtrip p bs v h = rw h refl
+
+pub all_of_consumed : {A : Type 0} (p : Parser A) (bs : List ℕ) (v : A)
+    → all_of p bs ≡ some v
+    → p bs ≡ some (v, [])
+all_of_consumed {A} p bs v h =
+    let q = and_then_some (p bs) (λ x rest. if length rest == 0 then some x else none) v h in
+    let r = if_some (length q.1 == 0) (some q.0) v q.3 in
+    let nil_eq : q.1 ≡ [] = elim q.1 as (λ xs. (length xs == 0) ≡ true → xs ≡ []) [
+      | [] ↦ λ _. refl
+      | _ ∷ _ ↦ λ e. absurd (grind_qf only (e))
+    ] r.0 in
+    let qv : q.0 ≡ v = grind_qf only (r.1) in
+    q.2 ∙ rw (nil_eq, qv) refl

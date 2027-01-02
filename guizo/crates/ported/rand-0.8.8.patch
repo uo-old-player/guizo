@@ -1,0 +1,210 @@
+rand 0.8.8, MIT OR Apache-2.0, https://github.com/rust-random/rand
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/rng.rs
++++ b/src/rng.rs
+@@ -424,9 +424,6 @@
+ }
+ #[cfg(not(feature = "min_const_gen"))]
+ #[rustfmt::skip]
+-impl_fill_arrays!(32, N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,N,);
+-#[cfg(not(feature = "min_const_gen"))]
+-impl_fill_arrays!(!div 4096, N,N,N,N,N,N,N,);
+ 
+ #[cfg(test)]
+ mod test {
+--- a/src/seq/mod.rs
++++ b/src/seq/mod.rs
+@@ -56,9 +56,8 @@
+ /// ```none
+ /// l,nmroHado !le
+ /// ```
+-pub trait SliceRandom {
++pub trait SliceRandom<Item> {
+     /// The element type.
+-    type Item;
+ 
+     /// Returns a reference to one random element of the slice, or `None` if the
+     /// slice is empty.
+@@ -76,14 +75,14 @@
+     /// println!("{:?}", choices.choose(&mut rng));
+     /// assert_eq!(choices[..0].choose(&mut rng), None);
+     /// ```
+-    fn choose<R>(&self, rng: &mut R) -> Option<&Self::Item>
++    fn choose<R>(&self, rng: &mut R) -> Option<&Item>
+     where R: Rng + ?Sized;
+ 
+     /// Returns a mutable reference to one random element of the slice, or
+     /// `None` if the slice is empty.
+     ///
+     /// For slices, complexity is `O(1)`.
+-    fn choose_mut<R>(&mut self, rng: &mut R) -> Option<&mut Self::Item>
++    fn choose_mut<R>(&mut self, rng: &mut R) -> Option<&mut Item>
+     where R: Rng + ?Sized;
+ 
+     /// Chooses `amount` elements from the slice at random, without repetition,
+@@ -112,7 +111,7 @@
+     /// ```
+     #[cfg(feature = "alloc")]
+     #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
+-    fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, Self, Self::Item>
++    fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, Item>
+     where R: Rng + ?Sized;
+ 
+     /// Similar to [`choose`], but where the likelihood of each outcome may be
+@@ -142,10 +141,10 @@
+     #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
+     fn choose_weighted<R, F, B, X>(
+         &self, rng: &mut R, weight: F,
+-    ) -> Result<&Self::Item, WeightedError>
++    ) -> Result<&Item, WeightedError>
+     where
+         R: Rng + ?Sized,
+-        F: Fn(&Self::Item) -> B,
++        F: Fn(&Item) -> B,
+         B: SampleBorrow<X>,
+         X: SampleUniform
+             + for<'a> ::core::ops::AddAssign<&'a X>
+@@ -170,10 +169,10 @@
+     #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
+     fn choose_weighted_mut<R, F, B, X>(
+         &mut self, rng: &mut R, weight: F,
+-    ) -> Result<&mut Self::Item, WeightedError>
++    ) -> Result<&mut Item, WeightedError>
+     where
+         R: Rng + ?Sized,
+-        F: Fn(&Self::Item) -> B,
++        F: Fn(&Item) -> B,
+         B: SampleBorrow<X>,
+         X: SampleUniform
+             + for<'a> ::core::ops::AddAssign<&'a X>
+@@ -219,10 +218,10 @@
+     #[cfg_attr(docsrs, doc(cfg(feature = "std")))]
+     fn choose_multiple_weighted<R, F, X>(
+         &self, rng: &mut R, amount: usize, weight: F,
+-    ) -> Result<SliceChooseIter<'_, Self, Self::Item>, WeightedError>
++    ) -> Result<SliceChooseIter<'_, Item>, WeightedError>
+     where
+         R: Rng + ?Sized,
+-        F: Fn(&Self::Item) -> X,
++        F: Fn(&Item) -> X,
+         X: Into<f64>;
+ 
+     /// Shuffle a mutable slice in place.
+@@ -263,7 +262,7 @@
+     /// For slices, complexity is `O(m)` where `m = amount`.
+     fn partial_shuffle<R>(
+         &mut self, rng: &mut R, amount: usize,
+-    ) -> (&mut [Self::Item], &mut [Self::Item])
++    ) -> (&mut [Item], &mut [Item])
+     where R: Rng + ?Sized;
+ }
+ 
+@@ -489,10 +488,9 @@
+ }
+ 
+ 
+-impl<T> SliceRandom for [T] {
+-    type Item = T;
++impl<T> SliceRandom<T> for [T] {
+ 
+-    fn choose<R>(&self, rng: &mut R) -> Option<&Self::Item>
++    fn choose<R>(&self, rng: &mut R) -> Option<&T>
+     where R: Rng + ?Sized {
+         if self.is_empty() {
+             None
+@@ -501,7 +499,7 @@
+         }
+     }
+ 
+-    fn choose_mut<R>(&mut self, rng: &mut R) -> Option<&mut Self::Item>
++    fn choose_mut<R>(&mut self, rng: &mut R) -> Option<&mut T>
+     where R: Rng + ?Sized {
+         if self.is_empty() {
+             None
+@@ -512,7 +510,7 @@
+     }
+ 
+     #[cfg(feature = "alloc")]
+-    fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, Self, Self::Item>
++    fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, T>
+     where R: Rng + ?Sized {
+         let amount = ::core::cmp::min(amount, self.len());
+         SliceChooseIter {
+@@ -525,10 +523,10 @@
+     #[cfg(feature = "alloc")]
+     fn choose_weighted<R, F, B, X>(
+         &self, rng: &mut R, weight: F,
+-    ) -> Result<&Self::Item, WeightedError>
++    ) -> Result<&T, WeightedError>
+     where
+         R: Rng + ?Sized,
+-        F: Fn(&Self::Item) -> B,
++        F: Fn(&T) -> B,
+         B: SampleBorrow<X>,
+         X: SampleUniform
+             + for<'a> ::core::ops::AddAssign<&'a X>
+@@ -544,10 +542,10 @@
+     #[cfg(feature = "alloc")]
+     fn choose_weighted_mut<R, F, B, X>(
+         &mut self, rng: &mut R, weight: F,
+-    ) -> Result<&mut Self::Item, WeightedError>
++    ) -> Result<&mut T, WeightedError>
+     where
+         R: Rng + ?Sized,
+-        F: Fn(&Self::Item) -> B,
++        F: Fn(&T) -> B,
+         B: SampleBorrow<X>,
+         X: SampleUniform
+             + for<'a> ::core::ops::AddAssign<&'a X>
+@@ -563,10 +561,10 @@
+     #[cfg(feature = "std")]
+     fn choose_multiple_weighted<R, F, X>(
+         &self, rng: &mut R, amount: usize, weight: F,
+-    ) -> Result<SliceChooseIter<'_, Self, Self::Item>, WeightedError>
++    ) -> Result<SliceChooseIter<'_, T>, WeightedError>
+     where
+         R: Rng + ?Sized,
+-        F: Fn(&Self::Item) -> X,
++        F: Fn(&T) -> X,
+         X: Into<f64>,
+     {
+         let amount = ::core::cmp::min(amount, self.len());
+@@ -593,7 +591,7 @@
+ 
+     fn partial_shuffle<R>(
+         &mut self, rng: &mut R, amount: usize,
+-    ) -> (&mut [Self::Item], &mut [Self::Item])
++    ) -> (&mut [T], &mut [T])
+     where R: Rng + ?Sized {
+         // This applies Durstenfeld's algorithm for the
+         // [Fisher–Yates shuffle](https://en.wikipedia.org/wiki/Fisher%E2%80%93Yates_shuffle#The_modern_algorithm)
+@@ -622,14 +620,14 @@
+ #[cfg(feature = "alloc")]
+ #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
+ #[derive(Debug)]
+-pub struct SliceChooseIter<'a, S: ?Sized + 'a, T: 'a> {
+-    slice: &'a S,
++pub struct SliceChooseIter<'a, T: 'a> {
++    slice: &'a [T],
+     _phantom: ::core::marker::PhantomData<T>,
+     indices: index::IndexVecIntoIter,
+ }
+ 
+ #[cfg(feature = "alloc")]
+-impl<'a, S: Index<usize, Output = T> + ?Sized + 'a, T: 'a> Iterator for SliceChooseIter<'a, S, T> {
++impl<'a, T: 'a> Iterator for SliceChooseIter<'a, T> {
+     type Item = &'a T;
+ 
+     fn next(&mut self) -> Option<Self::Item> {
+@@ -643,8 +641,8 @@
+ }
+ 
+ #[cfg(feature = "alloc")]
+-impl<'a, S: Index<usize, Output = T> + ?Sized + 'a, T: 'a> ExactSizeIterator
+-    for SliceChooseIter<'a, S, T>
++impl<'a, T: 'a> ExactSizeIterator
++    for SliceChooseIter<'a, T>
+ {
+     fn len(&self) -> usize {
+         self.indices.len()

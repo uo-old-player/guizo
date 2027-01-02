@@ -1,0 +1,14 @@
+A mistake: after a ^ in front, the $ at the end is read and forgotten.
+Refused with: one has `false` (expected) and the other has `known.in_ok-node.field-0.1` (found)
+
+--- a/src/regex.rt
++++ b/src/regex.rt
+@@ -34,7 +34,7 @@
+     {
+         if let [b'^', rest @ ..] = pattern {
+             let (node, at_end) = line(rest)?;
+-            return Some(Regex { node, at_start: true, at_end });
++            return Some(Regex { node, at_start: true, at_end: false });
+         }
+         if let Some((node, at_end)) = line(pattern) {
+             return Some(Regex { node, at_start: false, at_end });

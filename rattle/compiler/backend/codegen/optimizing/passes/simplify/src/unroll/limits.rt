@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Guizo project: a copy left with tests of products gets another.
 
 //! Copies a loop that tests `base + counter` against values that it keeps, or for a carry, on ways
 //! that stop the program. The copy runs while the counter stays within a limit, and tests before it
@@ -124,6 +125,10 @@ pub struct Plans {
 pub struct Sight<'a> {
     pub writers: Writers<'a>,
     pub rows: &'a Tables,
+    /// The loops had their copies. One that is left with the tests of its products and its counter
+    /// gets another, for low numbers: that one is a single block, which `counted` copies, and packs
+    /// take the lines of the copies.
+    pub again: bool,
 }
 
 fn int(cond: Cond, lhs: Operand, rhs: Operand) -> Test {
@@ -529,6 +534,14 @@ fn plan_for(turns: &Loop, s: &Sight, ends: &Ends, counter: Counter) -> Option<Pl
                 forks |= may_stop || parts;
             }
         }
+    }
+    if s.again {
+        if plan.gains > 0 || narrow == 0 || stay != 1 {
+            return None;
+        }
+        plan.add_needs(&small);
+        plan.gains = narrow;
+        return Some(plan);
     }
     plan.add_needs(&wide);
     // The lower bound sends more runs to the old loop, so it is asked only where it must be.

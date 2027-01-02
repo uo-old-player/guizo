@@ -1,0 +1,70 @@
+//! Tests of a point against a segment or a triangle, and of two segments, borders included. They only compare coordinates and
+//! signs of areas, so they are as exact as `orientation`.
+
+use crate::{orientation, Point, Sign};
+
+/// Whether `p` is on the segment from `a` to `b`, ends included.
+#[inline(always)]
+pub fn on_segment(p: Point, a: Point, b: Point) -> bool
+    ensures { (result ≡ true) ↔ specs.OnSegment p a b }
+{
+    collinear(a, b, p) && between(p.x, a.x, b.x) && between(p.y, a.y, b.y)
+}
+
+/// Whether the segments from `a` to `b` and from `c` to `d` have a point in common. Touching is enough.
+pub fn segments_meet(a: Point, b: Point, c: Point, d: Point) -> bool
+    ensures { (result ≡ true) ↔ specs.SegmentsMeet a b c d }
+{
+    cross_inside(a, b, c, d)
+        || on_segment(a, c, d)
+        || on_segment(b, c, d)
+        || on_segment(c, a, b)
+        || on_segment(d, a, b)
+}
+
+/// Whether `p` is in the triangle or on its sides. The corners may go either way around, or lie on one line.
+pub fn in_triangle(p: Point, a: Point, b: Point, c: Point) -> bool
+    ensures { (result ≡ true) ↔ specs.InTriangle p a b c }
+{
+    let (ab, bc, ca) = (orientation(a, b, p), orientation(b, c, p), orientation(c, a, p));
+    match (ab, bc, ca) {
+        // The triangle is flat, and signs cannot tell where on its line it ends.
+        (Sign::Zero, Sign::Zero, Sign::Zero) => on_segment(p, a, b) || on_segment(p, b, c) || on_segment(p, c, a),
+        _ => !(opposite(ab, bc) || opposite(bc, ca) || opposite(ca, ab)),
+    }
+}
+
+/// Whether each segment has its ends strictly on both sides of the other's line.
+fn cross_inside(a: Point, b: Point, c: Point, d: Point) -> bool
+    ensures {
+        (result ≡ true)
+        ↔ (specs.Opposite (specs.cross a b c) (specs.cross a b d)
+            × specs.Opposite (specs.cross c d a) (specs.cross c d b))
+    }
+{
+    opposite(orientation(a, b, c), orientation(a, b, d)) && opposite(orientation(c, d, a), orientation(c, d, b))
+}
+
+fn collinear(a: Point, b: Point, c: Point) -> bool
+    ensures { (result ≡ true) ↔ (specs.cross a b c ≡ pos 0) }
+{
+    match orientation(a, b, c) {
+        Sign::Zero => true,
+        _ => false,
+    }
+}
+
+fn between(n: i64, a: i64, b: i64) -> bool
+    ensures { (result ≡ true) ↔ specs.Between n a b }
+{
+    (a <= n && n <= b) || (b <= n && n <= a)
+}
+
+fn opposite(i: Sign, j: Sign) -> bool
+    ensures { (m n : ℤ) → i ≡ specs.sign m → j ≡ specs.sign n → (result ≡ true) ↔ specs.Opposite m n }
+{
+    match (i, j) {
+        (Sign::Negative, Sign::Positive) | (Sign::Positive, Sign::Negative) => true,
+        _ => false,
+    }
+}

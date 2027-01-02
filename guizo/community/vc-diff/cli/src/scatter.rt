@@ -1,0 +1,267 @@
+//! Deferred dictionary reads for scattered updates with a bounded read queue.
+//! The checked operation reader identifies literals, fills and disjoint
+//! dictionary copies. Target copies run last in original instruction order.
+use std::fs::File;
+use std::io;
+use crate::WIDTH;
+use std::os::unix::fs::FileExt;
+use format::code::Op;
+use format::reader::number;
+use plan::Part;
+use schedule::Job;
+use addresses::Cache;
+
+const SPAN: usize = 65536;
+const BUCKETS: usize = 2048;
+// A compact block touches fewer source bytes. Narrower buckets avoid
+// reading most of a 64 KiB span for two short requests.
+const NARROW: usize = 16 * 1024;
+pub const COMPACT_LIMIT: usize = NARROW * BUCKETS;
+pub const LIMIT: usize = SPAN * BUCKETS;
+const MAX: usize = 16 * 1024 * 1024;
+
+fn invalid() -> io::Error {
+    io::Error::from(io::ErrorKind::InvalidData)
+}
+
+#[derive(Drop)]
+pub struct Reads {
+    heads: [u32; BUCKETS],
+    lo: [u32; BUCKETS],
+    hi: [u32; BUCKETS],
+    todo: Vec<[u32; 3]>,
+    history: Vec<[u32; 3]>,
+    scratch: Vec<u8>,
+}
+
+fn queue<const STEP: usize>(q: &mut Reads, mut a: usize, mut dest: usize, mut n: usize) -> io::Result<()> {
+    while n > 0 {
+        let Some(c) = stripes::chunk(a, dest, n, STEP, BUCKETS, MAX) else { return Err(invalid()); };
+        let slot = c.slot;
+        if q.todo.len() >= 262144 { return Err(invalid()); }
+        let Some((lo, hi)) = stripes::cover(q.lo[slot], q.hi[slot], c.start as u32, c.count as u32)
+            else { return Err(invalid()); };
+        let Some(word) = stripes::pack(c.start as u32, c.count as u32)
+            else { return Err(invalid()); };
+        q.todo.push([word, c.dest as u32, q.heads[slot]]);
+        q.lo[slot] = lo;
+        q.hi[slot] = hi;
+        q.heads[slot] = q.todo.len() as u32;
+        a = c.next_src;
+        dest = c.next_dest;
+        n = c.left;
+    }
+    Ok(())
+}
+
+#[unconfined]
+fn read_all<const STEP: usize>(input: &File, q: &mut Reads, job: &Job<'_>, buf: &mut [u8]) -> io::Result<()> {
+    let mut i: usize = 0;
+    if STEP == 0 || STEP > SPAN { return Err(invalid()); }
+    let stop = (job.length.saturating_add(STEP - 1) / STEP).min(BUCKETS);
+    while i < stop {
+        let mut link = q.heads[i] as usize;
+        if link != 0 {
+            let low = q.lo[i] as usize;
+            let size = q.hi[i] as usize;
+            let Some(offset) = stripes::read_at(i, STEP, job.offset, job.length, low, size, q.scratch.len())
+                else { return Err(invalid()); };
+            // A bucket with one request can be read straight into the target.
+            if link > q.todo.len() { return Err(invalid()); }
+            if q.todo[link - 1][2] == 0 {
+                let to = q.todo[link - 1][1] as usize;
+                let Some((_, end)) = stripes::copy_bounds(low, size, low, to, size - low, buf.len())
+                    else { return Err(invalid()); };
+                input.read_exact_at(&mut buf[to..end], offset)?;
+                link = 0;
+            } else {
+                input.read_exact_at(&mut q.scratch[low..size], offset)?;
+            }
+            while link > 0 {
+                if link > q.todo.len() { return Err(invalid()); }
+                let [word, dest, prev] = q.todo[link - 1];
+                let from = (word / 65536) as usize;
+                let to = dest as usize;
+                let count = (word % 65536) as usize;
+                let Some((stop, end)) = stripes::copy_bounds(low, size, from, to, count, buf.len())
+                    else { return Err(invalid()); };
+                buf[to..end].copy_from_slice(&q.scratch[from..stop]);
+                link = prev as usize;
+            }
+            q.heads[i] = 0;
+            q.lo[i] = STEP as u32;
+            q.hi[i] = 0;
+        }
+        i += 1;
+    }
+    for &[pos, n, d] in q.history.as_slice() {
+        let at = pos as usize;
+        let count = n as usize;
+        let distance = d as usize;
+        if distance == 0 || distance > at || at + count > buf.len() { return Err(invalid()); }
+        bulk::extend(buf, at, count, distance);
+    }
+    q.todo.clear();
+    q.history.clear();
+    Ok(())
+}
+
+#[inline(always)]
+#[unconfined]
+fn operation(input: &File, job: &Job<'_>, q: &mut Reads, buf: &mut [u8], end: usize,
+             op: Op, cache: &mut Cache, data: &mut &[u8], codes: &mut &[u8], addrs: &mut &[u8])
+    -> io::Result<usize> {
+    if job.length > LIMIT || buf.len() > MAX || end > buf.len() {
+        return Err(invalid());
+    }
+    let literals = *data;
+    let Ok((next, part)) = stripes::step(op, job.length, buf.len(), end, data, codes, addrs, cache)
+        else { return Err(invalid()); };
+    match part {
+        Part::Literal(bytes) => {
+            if bytes.len() != next - end || bytes.len() > literals.len() { return Err(invalid()); }
+            // Immediate literal writes run in target order, so word stores
+            // touch only future bytes. Deferred scatter copies must be exact.
+            decoder::put(buf, end, literals, bytes.len());
+        }
+        Part::Fill(b, _) => core::slice::fill_bytes(&mut buf[end..next], b),
+        Part::Read(a, n) => {
+            if n >= 32768 {
+                input.read_exact_at(&mut buf[end..next], job.offset.checked_add(a).ok_or(invalid())? as u64)?;
+            } else {
+                queue::<{ SPAN }>(q, a, end, n)?;
+            }
+        }
+        Part::Back(distance, n) => {
+            if distance > MAX || n > MAX { return Err(invalid()); }
+            q.history.push([end as u32, n as u32, distance as u32]);
+        }
+        Part::Tile(_, _) => return Err(invalid()),
+    }
+    Ok(next)
+}
+
+fn sections<'a>(job: &Job<'a>) -> io::Result<(&'a [u8], &'a [u8], &'a [u8], &'a [u8])> {
+    let mut body = job.delta;
+    let Ok(size) = number(&mut body) else { return Err(invalid()); };
+    if size != job.size || body.is_empty() || body[0] != 0 { return Err(invalid()); }
+    body = &body[1..];
+    let Ok(d) = number(&mut body) else { return Err(invalid()); };
+    let Ok(i) = number(&mut body) else { return Err(invalid()); };
+    let Ok(a) = number(&mut body) else { return Err(invalid()); };
+    let extra = if job.checked { 4 } else { 0 };
+    if d + i + a + extra != body.len() { return Err(invalid()); }
+    let (data, rest) = body.split_at(extra).1.split_at(d);
+    let (codes, addrs) = rest.split_at(i);
+    Ok((body, data, codes, addrs))
+}
+
+#[unconfined]
+pub fn fill(input: &File, job: &Job<'_>, q: &mut Reads, buf: &mut [u8]) -> io::Result<()> {
+    if job.length > LIMIT || buf.len() > MAX { return Err(invalid()); }
+    if job.size != buf.len() { return Err(invalid()); }
+    let (body, mut data, mut codes, mut addrs) = sections(job)?;
+    let size = job.size;
+    let mut cache = addresses::empty();
+    let mut end = 0;
+    while !codes.is_empty() {
+        // Each code emits at most two operations. Flushing before the next
+        // code commits an entire prefix, so all its dependencies are known.
+        if q.todo.len() >= 131072 || q.history.len() >= 131072 {
+            read_all::<{ SPAN }>(input, q, job, buf)?;
+        }
+        let (one, two) = instructions::lookup(codes[0]);
+        codes = &codes[1..];
+        end = operation(input, job, q, buf, end, one, &mut cache, &mut data, &mut codes, &mut addrs)?;
+        if let Op::Nop = two { continue; }
+        end = operation(input, job, q, buf, end, two, &mut cache, &mut data, &mut codes, &mut addrs)?;
+    }
+    if end != size || !data.is_empty() || !addrs.is_empty() { return Err(invalid()); }
+    read_all::<{ SPAN }>(input, q, job, buf)?;
+    if job.checked && (body.len() < 4 || decoder::digest::<WIDTH>(buf) != format::checksum_word(body)) {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+pub fn queue_buffer(compact: bool) -> Reads {
+    let span = if compact { NARROW } else { SPAN };
+    Reads {
+        heads: [0; BUCKETS],
+        lo: [span as u32; BUCKETS],
+        hi: [0; BUCKETS],
+        todo: Vec::with_capacity(65536),
+        history: Vec::with_capacity(32768),
+        scratch: Vec::zeroed(span),
+    }
+}
+
+// Only the exclusively created file can serve as the history of this
+// window. Every byte below base has been written. Bytes in [base, end)
+// may still have pending copies. Drain those copies before moving base.
+#[unconfined]
+pub fn compact(input: &File, dest: &File, pos: usize, job: &Job<'_>, q: &mut Reads, buf: &mut [u8]) -> io::Result<()> {
+    if job.length > COMPACT_LIMIT || job.size > MAX || job.checked || buf.is_empty() { return Err(invalid()); }
+    let (_, mut data, mut codes, mut addrs) = sections(job)?;
+    let size = job.size;
+    let mut cache = addresses::empty();
+    let mut end: usize = 0;
+    let mut base: usize = 0;
+    while !codes.is_empty() {
+        let (one, two) = instructions::lookup(codes[0]);
+        codes = &codes[1..];
+        for op in [one, two] {
+            if let Op::Nop = op { continue; }
+            if end > size || size > MAX || base > end || job.length > COMPACT_LIMIT { return Err(invalid()); }
+            let Ok((next, part)) = stripes::step(op, job.length, size, end, &mut data, &mut codes, &mut addrs, &mut cache)
+                else { return Err(invalid()); };
+            if next < end || next > size { return Err(invalid()); }
+            // Splitting a copy preserves its distance, even if the seed
+            // crosses a block boundary or repeats within this operation.
+            let mut done = 0usize;
+            while end < next {
+                if end < base || end - base > buf.len() { return Err(invalid()); }
+                if end - base == buf.len() || q.todo.len() >= 131072 || q.history.len() >= 131072 {
+                    read_all::<{ NARROW }>(input, q, job, buf)?;
+                    dest.write_all_at(&buf[..end - base], pos.checked_add(base).ok_or(invalid())? as u64)?;
+                    base = end;
+                }
+                let at = end - base;
+                let n = (next - end).min(buf.len() - at);
+                if n == 0 { return Err(invalid()); }
+                match part {
+                    Part::Literal(bytes) => {
+                        if done > bytes.len() || n > bytes.len() - done { return Err(invalid()); }
+                        buf[at..at + n].copy_from_slice(&bytes[done..done + n]);
+                    }
+                    Part::Fill(b, _) => core::slice::fill_bytes(&mut buf[at..at + n], b),
+                    Part::Read(a, _) => {
+                        let from = a.checked_add(done).ok_or(invalid())?;
+                        if n >= NARROW {
+                            input.read_exact_at(&mut buf[at..at + n], job.offset.checked_add(from).ok_or(invalid())? as u64)?;
+                        } else {
+                            queue::<{ NARROW }>(q, from, at, n)?;
+                        }
+                    }
+                    Part::Back(distance, _) => {
+                        let Some((source, old)) = stripes::history_span(end, at, distance, n)
+                            else { return Err(invalid()); };
+                        if old > 0 {
+                            let from = pos.checked_add(source).ok_or(invalid())?;
+                            dest.read_exact_at(&mut buf[at..at + old], from as u64)?;
+                        }
+                        if old < n {
+                            q.history.push([(at + old) as u32, (n - old) as u32, distance as u32]);
+                        }
+                    }
+                    Part::Tile(_, _) => return Err(invalid()),
+                }
+                done = done.checked_add(n).ok_or(invalid())?;
+                end += n;
+            }
+        }
+    }
+    if end != size || !data.is_empty() || !addrs.is_empty() || base > end || end - base > buf.len() { return Err(invalid()); }
+    read_all::<{ NARROW }>(input, q, job, buf)?;
+    dest.write_all_at(&buf[..end - base], pos.checked_add(base).ok_or(invalid())? as u64)
+}

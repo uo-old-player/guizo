@@ -1,0 +1,19 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "report-values"
+fault = "The commit that corrected it in rattlelang (rattlelang/rattle cd58a8dc618234cb0e8252ec25c474ea07920580)."
+title = "A report that lost values"
+anchor = "report-values"
+part = "The checker"
+base = "Where a goal fails, the tactic grind arith gives the values that refute it. The message leaves some of them out when there are many, and the report lost the same ones."
+here = "The report keeps all the values. The message is as short as before."
+credit = "The correction and its tests are by Rishi Jindal, of the fork rattlelang/rattle."
+author = "Rishi Jindal"
+from = ["https://github.com/rattlelang/rattle/commit/cd58a8dc618234cb0e8252ec25c474ea07920580"]
+patch_ids = ["851b8a4597dcbdc66f4a1d3e926d65f24c9dfdf0"]
+commit = "49b8b05a38f31f40605f0c469a442cb7da950ae9"
+taken_out_by = "guizo/registry/corrections/out/report-values.patch"
+tests = "-p antt --test guizo_grind a_refusal_keeps_values"
+fails = ["a_refusal_keeps_values_that_the_message_leaves_out"]

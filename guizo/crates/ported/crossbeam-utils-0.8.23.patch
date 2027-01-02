@@ -1,0 +1,61 @@
+crossbeam-utils 0.8.23, MIT OR Apache-2.0, https://github.com/crossbeam-rs/crossbeam
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/atomic/mod.rs
++++ b/src/atomic/mod.rs
+@@ -23,10 +23,7 @@
+ // types have a different in-memory representation than the underlying type.
+ // TODO: The latest loom supports fences, so fallback using seqlock may be available.
+ #[cfg(not(crossbeam_loom))]
+-mod atomic_cell;
+-#[cfg(target_has_atomic = "ptr")]
+-#[cfg(not(crossbeam_loom))]
+-pub use atomic_cell::AtomicCell;
++const _: () = ();
+ 
+ mod consume;
+ pub use consume::AtomicConsume;
+--- a/src/thread.rs
++++ b/src/thread.rs
+@@ -203,7 +203,7 @@
+             if panics.is_empty() {
+                 Ok(res)
+             } else {
+-                Err(Box::new(panics))
++                Err(panics.into_iter().next().unwrap())
+             }
+         }
+     }
+@@ -332,7 +332,6 @@
+ /// [`io::Result`]: std::io::Result
+ /// [naming-threads]: std::thread#naming-threads
+ /// [stack-size]: std::thread#stack-size
+-#[derive(Debug)]
+ pub struct ScopedThreadBuilder<'scope, 'env> {
+     scope: &'scope Scope<'env>,
+     builder: thread::Builder,
+@@ -564,24 +563,6 @@
+     }
+ }
+ 
+-/// Unix-specific extensions.
+-#[cfg(unix)]
+-mod unix {
+-    use super::ScopedJoinHandle;
+-    use std::os::unix::thread::{JoinHandleExt, RawPthread};
+-
+-    impl<T> JoinHandleExt for ScopedJoinHandle<'_, T> {
+-        fn as_pthread_t(&self) -> RawPthread {
+-            // Borrow the handle. The handle will surely be available because the root scope waits
+-            // for nested scopes before joining remaining threads.
+-            let handle = self.handle.lock().unwrap();
+-            handle.as_ref().unwrap().as_pthread_t()
+-        }
+-        fn into_pthread_t(self) -> RawPthread {
+-            self.as_pthread_t()
+-        }
+-    }
+-}
+ /// Windows-specific extensions.
+ #[cfg(windows)]
+ mod windows {

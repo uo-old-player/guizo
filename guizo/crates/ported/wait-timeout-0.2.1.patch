@@ -1,0 +1,66 @@
+wait-timeout 0.2.1, MIT OR Apache-2.0, https://github.com/alexcrichton/wait-timeout
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/unix.rs
++++ b/src/unix.rs
+@@ -24,13 +24,15 @@
+ use std::os::unix::net::UnixStream;
+ use std::os::unix::prelude::*;
+ use std::process::{Child, ExitStatus};
++use std::ptr;
++use std::sync::atomic::{AtomicPtr, Ordering};
+ use std::sync::{Mutex, Once};
+ use std::time::{Duration, Instant};
+ 
+ use libc::{self, c_int};
+ 
+ static INIT: Once = Once::new();
+-static mut STATE: *mut State = 0 as *mut _;
++static STATE: AtomicPtr<State> = AtomicPtr::new(ptr::null_mut());
+ 
+ struct State {
+     prev: libc::sigaction,
+@@ -43,7 +45,7 @@
+ 
+ pub fn wait_timeout(child: &mut Child, dur: Duration) -> io::Result<Option<ExitStatus>> {
+     INIT.call_once(State::init);
+-    unsafe { (*STATE).wait_timeout(child, dur) }
++    unsafe { (*STATE.load(Ordering::Acquire)).wait_timeout(child, dur) }
+ }
+ 
+ impl State {
+@@ -65,12 +67,13 @@
+ 
+             // Register our sigchld handler
+             let mut new: libc::sigaction = mem::zeroed();
+-            new.sa_sigaction = sigchld_handler as usize;
++            new.sa_sigaction = mem::transmute::<extern "C" fn(c_int, *mut libc::siginfo_t, *mut libc::c_void), usize>(sigchld_handler);
+             new.sa_flags = libc::SA_NOCLDSTOP | libc::SA_RESTART | libc::SA_SIGINFO;
+ 
+-            STATE = Box::into_raw(state);
++            let state = Box::into_raw(state);
++            STATE.store(state, Ordering::Release);
+ 
+-            assert_eq!(libc::sigaction(libc::SIGCHLD, &new, &mut (*STATE).prev), 0);
++            assert_eq!(libc::sigaction(libc::SIGCHLD, &new, &mut (*state).prev), 0);
+         }
+     }
+ 
+@@ -150,7 +153,7 @@
+                 0 => true,
+                 n if n > 0 => false,
+                 n => {
+-                    let err = io::Error::last_os_error();
++                    let err = io::Error::from_raw_os_error(unsafe { *libc::__errno_location() });
+                     if err.kind() == io::ErrorKind::Interrupted {
+                         continue;
+                     } else {
+@@ -253,7 +256,7 @@
+     type FnHandler = extern "C" fn(c_int);
+ 
+     unsafe {
+-        let state = &*STATE;
++        let state = &*STATE.load(Ordering::Acquire);
+         notify(&state.write);
+ 
+         let fnptr = state.prev.sa_sigaction;

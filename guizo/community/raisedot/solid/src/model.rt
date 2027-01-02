@@ -1,0 +1,109 @@
+use crate::Point;
+use crate::edges::{Edge, edges_of};
+use raisedot::{Picture, Rgb};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Corner {
+    pub place: Point,
+    /// Which way the surface faces here, with length 1.
+    pub normal: Point,
+    /// The place in the paint's image: (0, 0) is its top left and (1, 1) its bottom right.
+    pub image_place: (f32, f32),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Face {
+    pub corners: [Corner; 3],
+    /// An index into the model's paints.
+    pub paint: usize,
+}
+
+pub struct Paint {
+    pub colour: Rgb,
+    /// Multiplies the colour. It repeats beyond its edges.
+    pub image: Option<Picture>,
+}
+
+/// A model that fits in a ball of radius 1 around the origin.
+pub struct Model {
+    faces: Vec<Face>,
+    paints: Vec<Paint>,
+    edges: Vec<Edge>,
+}
+
+impl Model {
+    /// Moves and scales the faces into place. Leaves out faces with a corner that is not a finite place or a paint that
+    /// does not exist.
+    pub fn new(faces: Vec<Face>, paints: Vec<Paint>) -> Model {
+        let mut faces: Vec<Face> = faces
+            .into_iter()
+            .filter(|face| face.paint < paints.len())
+            // Keep the model's coordinate limit even when a longer vector can be measured.
+            .filter(|face| face.corners.iter().all(|corner| corner.place.dot(corner.place).is_finite()))
+            .collect();
+
+        let (mut low, mut high) = (Point::ZERO, Point::ZERO);
+        for (i, corner) in faces.iter().flat_map(|face| face.corners.iter()).enumerate() {
+            let place = corner.place;
+            if i == 0 {
+                (low, high) = (place, place);
+            }
+            low = Point::new(low.x.min(place.x), low.y.min(place.y), low.z.min(place.z));
+            high = Point::new(high.x.max(place.x), high.y.max(place.y), high.z.max(place.z));
+        }
+        // Nearby endpoints can have a midpoint that does not fit in an f32.
+        // Shift such an axis before taking its midpoint. Within a factor of
+        // two, subtracting the low end is exact, even for a constant axis.
+        let origin = |a: f32, b: f32| {
+            if a == b || (a > 0.0 && a >= b * 0.5) || (b < 0.0 && b <= a * 0.5) { a } else { 0.0 }
+        };
+        let offset = Point::new(origin(low.x, high.x), origin(low.y, high.y), origin(low.z, high.z));
+        let largest = (low - offset).largest().max((high - offset).largest());
+        let unit = power_of_two_within(largest);
+        let scaled = |p: Point| if unit > 0.0 { (p - offset) / unit } else { Point::ZERO };
+        let (low, high) = (scaled(low), scaled(high));
+        let centre = low + (high - low) * 0.5;
+        let mut radius = 0.0f32;
+        for corner in faces.iter_mut().flat_map(|face| face.corners.iter_mut()) {
+            corner.place = scaled(corner.place) - centre;
+            radius = radius.max(corner.place.length());
+        }
+        let scale = if radius > 0.0 { 1.0 / radius } else { 1.0 };
+        for face in &mut faces {
+            for corner in &mut face.corners {
+                corner.place = corner.place * scale;
+            }
+        }
+        let edges = edges_of(&faces);
+        Model { faces, paints, edges }
+    }
+
+    pub fn faces(&self) -> &[Face] {
+        &self.faces
+    }
+
+    pub(crate) fn edges(&self) -> &[Edge] {
+        &self.edges
+    }
+
+    /// `None` for a face of another model whose paint is not here.
+    pub fn paint(&self, face: &Face) -> Option<&Paint> {
+        self.paints.get(face.paint)
+    }
+}
+
+/// The largest one that is not above a length. A length too small to have an exponent stays as it is.
+fn power_of_two_within(length: f32) -> f32 {
+    const EXPONENT: u32 = 0x7f80_0000;
+    if length.is_normal() { f32::from_bits(length.to_bits() & EXPONENT) } else { length }
+}
+
+/// The cosine of the sharpest bend that still looks round: 40 degrees.
+const ROUND: f32 = 0.766;
+
+/// Files often have one normal for each point, which makes the edges of a box look like a ball's. This gives back the
+/// face's own normal where the two differ too much.
+pub fn creased(face: Point, corner: Point) -> Point {
+    let corner = corner.unit();
+    if corner.dot(face) < ROUND { face } else { corner }
+}

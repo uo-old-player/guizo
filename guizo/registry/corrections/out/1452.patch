@@ -1,0 +1,34 @@
+diff --git a/antt/crates/antt-formats/src/rows.rs b/antt/crates/antt-formats/src/rows.rs
+index a119a39b0..d08485bc8 100644
+--- a/antt/crates/antt-formats/src/rows.rs
++++ b/antt/crates/antt-formats/src/rows.rs
+@@ -39,8 +39,7 @@ fn place(v: &Value) -> Result<usize, String> {
+ }
+ 
+ fn count32(v: &Value, what: &'static str) -> Result<u32, String> {
+-    let n = v.as_u64().ok_or(what)?;
+-    u32::try_from(n).map_err(|_| format!("{what} out of range: {n}"))
++    Ok(v.as_u64().ok_or(what)? as u32)
+ }
+ 
+ /// A number that a row states for a `u32` field: one past `u32::MAX` is refused, not kept to
+@@ -109,17 +108,14 @@ impl Fixity {
+ 
+     /// `null` is no fixity; a row of any other shape is refused.
+     pub fn of_json(v: &Value) -> Result<Option<Fixity>, String> {
+-        if v.is_null() {
++        let Some([assoc, level]) = v.as_array().map(Vec::as_slice) else {
+             return Ok(None);
+-        }
+-        let [assoc, level] = v.as_array().map(Vec::as_slice).ok_or("fixity")? else {
+-            return Err(format!("fixity {v}"));
+         };
+         let assoc = match assoc.as_str() {
+             Some("non") => Assoc::Non,
+             Some("left") => Assoc::Left,
+             Some("right") => Assoc::Right,
+-            _ => return Err(format!("fixity assoc {assoc}")),
++            _ => Assoc::Non,
+         };
+         let level = count32(level, "fixity level")?;
+         Ok(Some(Fixity { assoc, level }))

@@ -1,0 +1,202 @@
+-- Default tactic ruleset and MIR bridge proofs for `strict_der`.
+
+from RattleGenerated.Prelude use None, Option, Some, ThisTarget, ℕ, ◌<◌, ◌^◌, ◌≡◌
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.alloc.specs.Vec use All
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists, with_powers
+from Rattle.strict_der.crate.invariants use der_list_size, der_size
+from Rattle.strict_der.crate.needs use
+    bip66-decode_bip66-invariant_of-result-goal,
+    bip66-decode_bip66-returns-clause-valid-goal,
+    der-DerValue-impl-Drop-drop-drop-value-field-0-ends-2-goal,
+    der-DerValue-impl-Drop-drop-drop-value-field-0-ends-goal,
+    der-DerValue-impl-Drop-drop-drop-value-field-1-ends-goal,
+    der-decode_der-returns-clause-valid-goal,
+    der-parse_der_value-returns-clause-canonical-goal,
+    der-parse_der_value-returns-clause-valid-goal,
+    primitives-normalize_pos_int-returns-clause-valid-goal,
+    primitives-normalize_pos_int-returns-else-len-ge1-clause-valid-goal
+from Rattle.strict_der.specs.Bip66 use
+    Bip66Sig, bip66_body_len_ok, bip66_canonical, bip66_roundtrip, decode_bip66
+from Rattle.strict_der.specs.Der use
+    DerValue, dappend_assoc, dappend_nil, decode_der, der_canonical, der_roundtrip,
+    parse_der_canonical, parse_der_value, parse_der_value_shrinks, parse_seq_at,
+    parse_seq_items, parse_seq_items_fuel_irrel, parse_set_from_step, to_der_list,
+    to_der_list_append
+from Rattle.strict_der.specs.Ecdsa use ecdsa_body_len_ok, ecdsa_roundtrip
+from Rattle.strict_der.specs.Parser use IsBytes, option_map
+from Rattle.strict_der.specs.Primitives use
+    normalize_pos_int, normalize_pos_int_none_zero, normalize_pos_int_valid,
+    pos_int_is_nonneg_int, strip_sign_zero_val, trailing_bits_zero_last
+from Rattle.strict_der.specs.Tlv use context_cons_single_byte, context_prim_single_byte
+from RattleChecker.Goals.EachItem {0} use EachItem
+from native.List use drop, length, take_left
+from std.List use List, [], append-nil, append_assoc, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym
+
+-- ---- Generic bridge lemmas
+
+pub option_map_none {ℓ ℓ'} :
+    {A : Type ℓ} {B : Type ℓ'} (f : A → B) (x : Option A) (y : Option B)
+    → x ≡ None → option_map f x ≡ y → y ≡ None
+option_map_none _ None _ _ h = sym h
+option_map_none _ (Some _) _ p _ = absurd (grind_qf only (p))
+
+pub option_map_some {ℓ ℓ'} :
+    {A : Type ℓ} {B : Type ℓ'} (f : A → B) (x : Option A) (a : A) (y : Option B)
+    → x ≡ Some a → option_map f x ≡ y → y ≡ Some (f a)
+option_map_some _ None _ _ p _ = absurd (grind_qf only (p))
+option_map_some _ (Some _) _ _ p h = grind_qf only (p, h)
+
+pub each_item_is_bytes : (xs : List ℕ) → EachItem ℕ (λ item. item < 2 ^ 8) xs → IsBytes xs
+each_item_is_bytes [] _ = tt
+each_item_is_bytes (x ∷ xs) h = (omega (h zero x refl), each_item_is_bytes xs (λ i item e. h (suc i) item e))
+
+pub parse_seq_at_nonzero : (depth : ℕ) (content : List ℕ) → ¬ (depth ≡ 0)
+    → parse_seq_at depth content ≡ parse_seq_items (parse_der_value (depth - 1)) (length content) content
+parse_seq_at_nonzero zero _ hnz = absurd (hnz refl)
+parse_seq_at_nonzero (suc d) content _ =
+    let sub : suc d - 1 ≡ d = omega in
+    subst (λ k. parse_seq_items (parse_der_value d) (length content) content
+              ≡ parse_seq_items (parse_der_value k) (length content) content) (sym sub) refl
+
+pub ruleset default_tactic = (
+  auto,
+  with_lists,
+  with_elements,
+  with_powers,
+  append-nil,
+  append_assoc,
+  take_left,
+  option_map_none,
+  option_map_some,
+  each_item_is_bytes,
+  parse_seq_at_nonzero,
+  parse_set_from_step,
+  context_prim_single_byte,
+  context_cons_single_byte,
+  dappend_nil,
+  dappend_assoc,
+  to_der_list_append,
+  trailing_bits_zero_last,
+  strip_sign_zero_val,
+  pos_int_is_nonneg_int,
+  der_roundtrip,
+  parse_der_value_shrinks,
+  parse_seq_items_fuel_irrel,
+  ecdsa_body_len_ok,
+  ecdsa_roundtrip,
+  bip66_body_len_ok,
+  bip66_roundtrip
+)
+
+-- ---- Total recursive `Drop` for `DerValue`
+
+drop_list_ends {𝓁} : (items : List DerValue) (limit : ℕ)
+    → der_list_size (to_der_list items) < limit
+    → All items (λ item. Unit {𝓁} × (der_size item < limit))
+drop_list_ends [] _ _ _ _ e = absurd (grind_qf only (e))
+drop_list_ends (v ∷ _) limit h zero x e =
+    let eq : v ≡ x = grind_qf only (e) in (tt, rw (← eq) (omega h))
+drop_list_ends (_ ∷ vs) limit h (suc i) x e = drop_list_ends vs limit (omega h) i x e
+
+pub der-DerValue-impl-Drop-drop-drop-value-field-0-ends {𝓁} :
+    der-DerValue-impl-Drop-drop-drop-value-field-0-ends-goal {𝓁}
+der-DerValue-impl-Drop-drop-drop-value-field-0-ends known _ limit hlim =
+    let hlim' : der_list_size (to_der_list known.in-Seq.field-0) + 1 ≤ limit =
+      subst (λ v. der_size v ≤ limit) known.in-Seq.is hlim in
+    (drop_list_ends known.in-Seq.field-0 limit (omega hlim'), grind_qf, λ _. tt)
+
+pub der-DerValue-impl-Drop-drop-drop-value-field-0-ends-2 {𝓁} :
+    der-DerValue-impl-Drop-drop-drop-value-field-0-ends-2-goal {𝓁}
+der-DerValue-impl-Drop-drop-drop-value-field-0-ends-2 known _ limit hlim =
+    let hlim' : der_list_size (to_der_list known.in-Set.field-0) + 1 ≤ limit =
+      subst (λ v. der_size v ≤ limit) known.in-Set.is hlim in
+    (drop_list_ends known.in-Set.field-0 limit (omega hlim'), grind_qf, λ _. tt)
+
+pub der-DerValue-impl-Drop-drop-drop-value-field-1-ends {𝓁} :
+    der-DerValue-impl-Drop-drop-drop-value-field-1-ends-goal {𝓁}
+der-DerValue-impl-Drop-drop-drop-value-field-1-ends known _ limit hlim =
+    let hlim' : der_list_size (to_der_list known.in-ContextConstructed.field-1) + 1 ≤ limit =
+      subst (λ v. der_size v ≤ limit) known.in-ContextConstructed.is hlim in
+    (drop_list_ends known.in-ContextConstructed.field-1 limit (omega hlim'), grind_qf, λ _. tt)
+
+-- ---- Postcondition bridges (`decode_der`, `parse_der_value`, `normalize_pos_int`, `decode_bip66`)
+
+pub der-decode_der-returns-clause-valid {𝓁} : der-decode_der-returns-clause-valid-goal {𝓁}
+der-decode_der-returns-clause-valid known =
+    let hdec : decode_der known.args.max_depth known.args.bytes.now ≡ Some known.in_ok-value.field-0 =
+      grind_qf only (known.parse_der_value-value.ensures.value, known.in_ok-value.is,
+                     known.len.ensures.value, known.if-len-ne0.is) in
+    (der_canonical known.args.max_depth known.args.bytes.now known.in_ok-value.field-0
+      (each_item_is_bytes known.args.bytes.now known.ranges.bytes-items) hdec).0
+
+pub der-parse_der_value-returns-clause-valid {𝓁} : der-parse_der_value-returns-clause-valid-goal {𝓁}
+der-parse_der_value-returns-clause-valid known =
+    let hparse : parse_der_value known.args.depth known.args.input.old.now
+        ≡ Some (known.if-tag-eq1.value, known.args.input.new.now) = grind (default_tactic) in
+    (parse_der_canonical known.args.depth known.args.input.old.now
+      known.if-tag-eq1.value known.args.input.new.now
+      (each_item_is_bytes known.args.input.old.now known.ranges.input-items) hparse).0
+
+pub der-parse_der_value-returns-clause-canonical {𝓁} : der-parse_der_value-returns-clause-canonical-goal {𝓁}
+der-parse_der_value-returns-clause-canonical known =
+    let hparse : parse_der_value known.args.depth known.args.input.old.now
+        ≡ Some (known.if-tag-eq1.value, known.args.input.new.now) = grind (default_tactic) in
+    (parse_der_canonical known.args.depth known.args.input.old.now
+      known.if-tag-eq1.value known.args.input.new.now
+      (each_item_is_bytes known.args.input.old.now known.ranges.input-items) hparse).1
+
+pub primitives-normalize_pos_int-returns-else-len-ge1-clause-valid {𝓁} :
+    primitives-normalize_pos_int-returns-else-len-ge1-clause-valid-goal {𝓁}
+primitives-normalize_pos_int-returns-else-len-ge1-clause-valid known =
+    let hnone : normalize_pos_int known.args.be_bytes.now ≡ None =
+      grind (known.skip_zeros.invariant, known.if-len-ge1-2.is) in
+    normalize_pos_int_none_zero known.args.be_bytes.now
+      (each_item_is_bytes known.args.be_bytes.now known.ranges.be_bytes-items) hnone
+
+pub primitives-normalize_pos_int-returns-clause-valid {𝓁} :
+    primitives-normalize_pos_int-returns-clause-valid-goal {𝓁}
+primitives-normalize_pos_int-returns-clause-valid known =
+    let hne0 : ¬ (known.element-rest.value ≡ 0) =
+      elim known.not-then-len-ge1.branch [
+        | inl e ↦ absurd (grind (e.if-len-ge1.is, known.element-rest.starts))
+        | inr nz ↦ grind (nz.element-rest.starts, nz.if-rest-eq0.is)
+      ] in
+    let hsome : normalize_pos_int known.args.be_bytes.now ≡ Some known.borrow-push_bytes.new =
+      elim known.if-first-ge128.branch [
+        | inl w ↦ grind (known.skip_zeros.invariant, known.element-rest.starts, hne0,
+                         w.if-first-ge128.is, w.out-is, known.push_bytes.ensures.value, append-nil)
+        | inr w ↦ grind (known.skip_zeros.invariant, known.element-rest.starts, hne0,
+                         w.if-first-ge128.is, w.out-is, known.push_bytes.ensures.value, append-nil)
+      ] in
+    normalize_pos_int_valid known.args.be_bytes.now known.borrow-push_bytes.new
+      (each_item_is_bytes known.args.be_bytes.now known.ranges.be_bytes-items) hsome
+
+len1_singleton : (xs : List ℕ) (x : ℕ) → length xs ≡ 1 → xs ≡ x ∷ drop 1 xs → xs ≡ [ x ]
+len1_singleton [ _ ] _ _ hs = hs
+len1_singleton _ _ hl _ = absurd omega
+
+pub bip66-decode_bip66-invariant_of-result {𝓁} : bip66-decode_bip66-invariant_of-result-goal {𝓁}
+bip66-decode_bip66-invariant_of-result known =
+    let hrem = len1_singleton known.borrow-parse_tlv.new.now known.element-outer.value
+      known.if-len-eq1.is known.element-outer.starts in
+    let sig : Bip66Sig = record {
+      r = known.copy_bytes.result; s = known.copy_bytes-2.result; sighash = known.element-outer.value;
+    } in
+    let hdec : decode_bip66 known.args.bytes.now ≡ Some sig =
+      grind (known.len-n.ensures.value, known.if-n-lt9.is, known.if-n-gt73.is,
+             known.parse_tlv-tag.ensures.value, known.in_ok-tag.is, known.if-tag-ne48.is, hrem,
+             known.parse_nonneg_int_tlv-r_slice.ensures.value, known.in_ok-r_slice.is,
+             known.parse_nonneg_int_tlv-s_slice.ensures.value, known.in_ok-s_slice.is,
+             known.len.ensures.value, known.if-len-ne0.is,
+             known.copy_bytes.ensures.value, known.copy_bytes-2.ensures.value) in
+    record { valid = (bip66_canonical known.args.bytes.now sig
+      (each_item_is_bytes known.args.bytes.now known.ranges.bytes-items) hdec).0; }
+
+pub bip66-decode_bip66-returns-clause-valid {𝓁} : bip66-decode_bip66-returns-clause-valid-goal {𝓁}
+bip66-decode_bip66-returns-clause-valid known =
+    (bip66-decode_bip66-invariant_of-result known).valid

@@ -1,0 +1,232 @@
+-- Strict ASN.1 DER OBJECT IDENTIFIER validation (ITU-T X.690 §8.19)
+-- and semantic injectivity over base-128 VLQ subidentifiers and §8.19.4 dotted arcs.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.strict_der.specs.Parser use IsBytes, if◌then◌else◌, option_map, option_map_some_inv, ◌==◌, ◌<?◌
+from std.Bool use Bool, false, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub scan_oid_arcs : Bool → List ℕ → Bool
+scan_oid_arcs false [] = true
+scan_oid_arcs true [] = false
+scan_oid_arcs false (b ∷ rest) =
+    if b <? 128 then scan_oid_arcs false rest
+    else if b == 128 then false
+    else scan_oid_arcs true rest
+scan_oid_arcs true (b ∷ rest) =
+    if b <? 128 then scan_oid_arcs false rest else scan_oid_arcs true rest
+
+abbrev pub is_canonical_oid : List ℕ → Bool
+is_canonical_oid [] = false
+is_canonical_oid (b ∷ rest) = scan_oid_arcs false (b ∷ rest)
+
+abbrev pub IsCanonicalOid : List ℕ → Type 0
+IsCanonicalOid bs = IsBytes bs × (is_canonical_oid bs ≡ true)
+
+abbrev pub parse_oid_content : List ℕ → Option (List ℕ)
+parse_oid_content bs = if is_canonical_oid bs then some bs else none
+
+pub oid_roundtrip : (bs : List ℕ) → IsCanonicalOid bs → parse_oid_content bs ≡ some bs
+oid_roundtrip _ h = rw h.1 refl
+
+pub oid_canonical : (bs val : List ℕ) → IsBytes bs → parse_oid_content bs ≡ some val
+    → IsCanonicalOid val × (bs ≡ val)
+oid_canonical bs val hbs h = grind
+
+-- ---- Semantic Base-128 VLQ Decoding, Canonical Encoding, & Semantic Injectivity
+
+unfoldable pub decode_oid_scan : Bool → ℕ → List ℕ → Option (List ℕ)
+decode_oid_scan false _ [] = some []
+decode_oid_scan true _ [] = none
+decode_oid_scan false _ (b ∷ rest) =
+    if b <? 128 then option_map (λ arcs. b ∷ arcs) (decode_oid_scan false 0 rest)
+    else if b == 128 then none
+    else decode_oid_scan true (b - 128) rest
+decode_oid_scan true acc (b ∷ rest) =
+    if b <? 128 then option_map (λ arcs. (acc * 128 + b) ∷ arcs) (decode_oid_scan false 0 rest)
+    else decode_oid_scan true (acc * 128 + (b - 128)) rest
+
+unfoldable pub decode_oid_arcs : List ℕ → Option (List ℕ)
+decode_oid_arcs [] = none
+decode_oid_arcs (b ∷ rest) = decode_oid_scan false 0 (b ∷ rest)
+
+unfoldable pub encode_arc_hi : (fuel : ℕ) → ℕ → List ℕ
+encode_arc_hi zero _ = []
+encode_arc_hi (suc f) n = if n == 0 then [] else encode_arc_hi f (n / 128) ++ [ 128 + n % 128 ]
+
+unfoldable pub encode_arc : ℕ → List ℕ
+encode_arc v = encode_arc_hi v (v / 128) ++ [ v % 128 ]
+
+unfoldable pub encode_oid_arcs : List ℕ → List ℕ
+encode_oid_arcs [] = []
+encode_oid_arcs (v ∷ vs) = encode_arc v ++ encode_oid_arcs vs
+
+encode_arc_hi_zero : (f : ℕ) → encode_arc_hi f 0 ≡ []
+unfolding encode_arc_hi
+encode_arc_hi_zero zero = refl
+encode_arc_hi_zero (suc _) = refl
+
+encode_arc_hi_fuel : (f1 f2 n : ℕ) → n ≤ f1 → n ≤ f2 → encode_arc_hi f1 n ≡ encode_arc_hi f2 n
+unfolding encode_arc_hi
+encode_arc_hi_fuel zero zero _ _ _ = refl
+encode_arc_hi_fuel zero (suc _) _ h1 _ = grind only (h1)
+encode_arc_hi_fuel (suc _) zero _ _ h2 = grind only (h2)
+encode_arc_hi_fuel (suc f1) (suc f2) n h1 h2 =
+    elim (n == 0) as (λ k. (n == 0) ≡ k
+        → (if k then [] else encode_arc_hi f1 (n / 128) ++ [ 128 + n % 128 ])
+          ≡ (if k then [] else encode_arc_hi f2 (n / 128) ++ [ 128 + n % 128 ])) [
+      | true ↦ λ _. refl
+      | false ↦ λ nz.
+          let hlt : n / 128 < n = grind only (nz) in
+          ap (λ xs. xs ++ [ 128 + n % 128 ])
+            (encode_arc_hi_fuel f1 f2 (n / 128) (omega (hlt, h1)) (omega (hlt, h2)))
+    ] refl
+
+encode_arc_hi_unfold : (v : ℕ) → 0 < v
+    → encode_arc_hi v v ≡ encode_arc_hi (v / 128) (v / 128) ++ [ 128 + v % 128 ]
+unfolding encode_arc_hi
+encode_arc_hi_unfold v hv =
+    let vp : v ≡ suc (v - 1) = omega hv in
+    let hdiv : v / 128 ≤ v - 1 = grind only (hv) in
+    ap (λ f. encode_arc_hi f v) vp
+      ∙ (unfold encode_arc_hi in grind only (hv))
+      ∙ ap (λ xs. xs ++ [ 128 + v % 128 ]) (encode_arc_hi_fuel (v - 1) (v / 128) (v / 128) hdiv omega)
+
+encode_arc_from_acc : (acc b : ℕ) → b < 128 → encode_arc (acc * 128 + b) ≡ encode_arc_hi acc acc ++ [ b ]
+unfolding encode_arc
+encode_arc_from_acc acc b hb =
+    let d_eq : (acc * 128 + b) / 128 ≡ acc = grind only (hb) in
+    let m_eq : (acc * 128 + b) % 128 ≡ b = grind only (hb) in
+    rw (d_eq, m_eq, encode_arc_hi_fuel (acc * 128 + b) acc acc omega omega) refl
+
+decode_oid_scan_canonical : (in_arc : Bool) (acc : ℕ) (bs arcs : List ℕ)
+    → IsBytes bs → (in_arc ≡ true → 0 < acc)
+    → decode_oid_scan in_arc acc bs ≡ some arcs
+    → (if in_arc then encode_arc_hi acc acc else []) ++ bs ≡ encode_oid_arcs arcs
+unfolding decode_oid_scan encode_oid_arcs
+decode_oid_scan_canonical false _ [] arcs _ _ h =
+    let eq : arcs ≡ [] = sym (grind_qf only (h)) in rw eq refl
+decode_oid_scan_canonical true _ [] _ _ _ h = absurd (grind_qf only (h))
+decode_oid_scan_canonical false _ (b ∷ rest) arcs hbs _ h =
+    elim (b <? 128) as (λ c1. (b <? 128) ≡ c1 → b ∷ rest ≡ encode_oid_arcs arcs) [
+      | true ↦ λ e1.
+          let q = option_map_some_inv (λ tl. b ∷ tl) (decode_oid_scan false 0 rest) arcs (rw e1 at h) in
+          let ih = decode_oid_scan_canonical false 0 rest q.0 hbs.1 (λ f. absurd (grind_qf only (f))) q.1 in
+          let d0 : b / 128 ≡ 0 = grind only (e1) in
+          let m0 : b % 128 ≡ b = grind only (e1) in
+          let single : encode_arc b ≡ [ b ] =
+            unfold encode_arc in rw (d0, m0, encode_arc_hi_zero b) refl in
+          unfold encode_oid_arcs in
+            ap (λ x. x ++ rest) (sym single) ∙ ap (λ tl. encode_arc b ++ tl) ih ∙ ap encode_oid_arcs q.2
+      | false ↦ λ e1.
+          elim (b == 128) as (λ c2. (b == 128) ≡ c2 → b ∷ rest ≡ encode_oid_arcs arcs) [
+            | true ↦ λ e2. absurd (grind_qf only (rw (e1, e2) at h))
+            | false ↦ λ e2.
+                let bgt : 128 < b = grind (e1, e2) in
+                let ih = decode_oid_scan_canonical true (b - 128) rest arcs hbs.1 (λ _. omega bgt) (rw (e1, e2) at h) in
+                let d0 : (b - 128) / 128 ≡ 0 = grind (bgt, hbs.0) in
+                let m0 : 128 + (b - 128) % 128 ≡ b = grind (bgt, hbs.0) in
+                let fb : encode_arc_hi (b - 128) (b - 128) ≡ [ b ] =
+                  encode_arc_hi_unfold (b - 128) (omega bgt)
+                  ∙ ap (λ x. encode_arc_hi x x ++ [ 128 + (b - 128) % 128 ]) d0
+                  ∙ ap (λ y. encode_arc_hi 0 0 ++ [ y ]) m0
+                  ∙ ap (λ z. z ++ [ b ]) (encode_arc_hi_zero 0) in
+                ap (λ xs. xs ++ rest) (sym fb) ∙ ih
+          ] refl
+    ] refl
+decode_oid_scan_canonical true acc (b ∷ rest) arcs hbs hacc h =
+    elim (b <? 128) as (λ c1. (b <? 128) ≡ c1 → encode_arc_hi acc acc ++ (b ∷ rest) ≡ encode_oid_arcs arcs) [
+      | true ↦ λ e1.
+          let q = option_map_some_inv (λ tl. (acc * 128 + b) ∷ tl) (decode_oid_scan false 0 rest) arcs (rw e1 at h) in
+          let ih = decode_oid_scan_canonical false 0 rest q.0 hbs.1 (λ f. absurd (grind_qf only (f))) q.1 in
+          let ea = encode_arc_from_acc acc b (grind only (e1)) in
+          rw (sym q.2) (unfold encode_oid_arcs in rw (ea, sym ih) (sym (append_assoc (encode_arc_hi acc acc) [ b ] rest)))
+      | false ↦ λ e1.
+          let bge : 128 ≤ b = grind only (e1) in
+          let hacc_pos : 0 < acc = hacc refl in
+          let acc2 = acc * 128 + (b - 128) in
+          let ih = decode_oid_scan_canonical true acc2 rest arcs hbs.1 (λ _. omega (hacc_pos, bge)) (rw e1 at h) in
+          let dq : acc2 / 128 ≡ acc = grind (bge, hbs.0) in
+          let mq : 128 + acc2 % 128 ≡ b = grind (bge, hbs.0) in
+          let st : encode_arc_hi acc2 acc2 ≡ encode_arc_hi acc acc ++ [ b ] =
+            encode_arc_hi_unfold acc2 (omega (hacc_pos, bge)) ∙ rw (dq, mq) refl in
+          sym (append_assoc (encode_arc_hi acc acc) [ b ] rest) ∙ ap (λ xs. xs ++ rest) (sym st) ∙ ih
+    ] refl
+
+scan_oid_decodes : (in_arc : Bool) (acc : ℕ) (bs : List ℕ)
+    → scan_oid_arcs in_arc bs ≡ true
+    → (arcs : List ℕ) × (decode_oid_scan in_arc acc bs ≡ some arcs)
+unfolding decode_oid_scan
+scan_oid_decodes false _ [] _ = ([], refl)
+scan_oid_decodes true _ [] h = absurd (grind_qf only (h))
+scan_oid_decodes false _ (b ∷ rest) h =
+    elim (b <? 128) as (λ c1. (b <? 128) ≡ c1 → (arcs : List ℕ) × (decode_oid_scan false 0 (b ∷ rest) ≡ some arcs)) [
+      | true ↦ λ e1. let ih = scan_oid_decodes false 0 rest (rw e1 at h) in (b ∷ ih.0, unfold decode_oid_scan in rw (e1, ih.1) refl)
+      | false ↦ λ e1.
+          elim (b == 128) as (λ c2. (b == 128) ≡ c2 → (arcs : List ℕ) × (decode_oid_scan false 0 (b ∷ rest) ≡ some arcs)) [
+            | true ↦ λ e2. absurd (grind_qf only (rw (e1, e2) at h))
+            | false ↦ λ e2. let ih = scan_oid_decodes true (b - 128) rest (rw (e1, e2) at h) in (ih.0, unfold decode_oid_scan in grind only (e1, e2, ih.1))
+          ] refl
+    ] refl
+scan_oid_decodes true acc (b ∷ rest) h =
+    elim (b <? 128) as (λ c1. (b <? 128) ≡ c1 → (arcs : List ℕ) × (decode_oid_scan true acc (b ∷ rest) ≡ some arcs)) [
+      | true ↦ λ e1. let ih = scan_oid_decodes false 0 rest (rw e1 at h) in ((acc * 128 + b) ∷ ih.0, unfold decode_oid_scan in rw (e1, ih.1) refl)
+      | false ↦ λ e1. let ih = scan_oid_decodes true (acc * 128 + (b - 128)) rest (rw e1 at h) in (ih.0, unfold decode_oid_scan in rw e1 ih.1)
+    ] refl
+
+pub oid_decode_some : (bs : List ℕ) → IsCanonicalOid bs → (arcs : List ℕ) × (decode_oid_arcs bs ≡ some arcs)
+unfolding decode_oid_arcs
+oid_decode_some [] h = absurd (grind_qf only (h.1))
+oid_decode_some (b ∷ rest) h = scan_oid_decodes false 0 (b ∷ rest) h.1
+
+pub oid_arcs_canonical : (bs arcs : List ℕ) → IsBytes bs → decode_oid_arcs bs ≡ some arcs → bs ≡ encode_oid_arcs arcs
+unfolding decode_oid_arcs
+oid_arcs_canonical [] _ _ h = absurd (grind_qf only (h))
+oid_arcs_canonical (b ∷ rest) arcs hbs h =
+    decode_oid_scan_canonical false 0 (b ∷ rest) arcs hbs (λ f. absurd (grind_qf only (f))) h
+
+pub oid_semantic_injective : (a b : List ℕ)
+    → IsCanonicalOid a → IsCanonicalOid b → decode_oid_arcs a ≡ decode_oid_arcs b → a ≡ b
+oid_semantic_injective a b ha hb heq =
+    let da = oid_decode_some a ha in
+    oid_arcs_canonical a da.0 ha.0 da.1 ∙ sym (oid_arcs_canonical b da.0 hb.0 (sym heq ∙ da.1))
+
+-- ---- ITU-T X.690 §8.19.4 dotted OID first-subidentifier bijection (`v0 = 40*a0 + a1`)
+
+abbrev pub split_first_arc : ℕ → ℕ × ℕ
+split_first_arc v0 = if v0 <? 40 then (0, v0) else if v0 <? 80 then (1, v0 - 40) else (2, v0 - 80)
+
+pub split_first_arc_inj : (a b : ℕ) → split_first_arc a ≡ split_first_arc b → a ≡ b
+split_first_arc_inj _ _ eq = grind only (eq)
+
+unfoldable pub decode_dotted_oid : List ℕ → Option (List ℕ)
+decode_dotted_oid bs =
+    elim (decode_oid_arcs bs) [
+      | some (v0 ∷ rest) ↦ let p = split_first_arc v0 in some (p.0 ∷ p.1 ∷ rest)
+      | _ ↦ none
+    ]
+
+oid_decode_nonempty : (bs : List ℕ) → IsCanonicalOid bs
+    → (v0 : ℕ) × (rest : List ℕ) × (decode_oid_arcs bs ≡ some (v0 ∷ rest))
+oid_decode_nonempty [] h = absurd (grind_qf only (h.1))
+oid_decode_nonempty (b ∷ tl) h =
+    let da = oid_decode_some (b ∷ tl) h in
+    elim da.0 as (λ xs. decode_oid_arcs (b ∷ tl) ≡ some xs → (v0 : ℕ) × (rest : List ℕ) × (decode_oid_arcs (b ∷ tl) ≡ some (v0 ∷ rest))) [
+      | [] ↦ λ eq.
+          let emp : b ∷ tl ≡ [] = unfold encode_oid_arcs in oid_arcs_canonical (b ∷ tl) [] h.0 eq in
+          absurd (grind_qf only (emp))
+      | v0 ∷ rest ↦ λ eq. (v0, rest, eq)
+    ] da.1
+
+pub oid_dotted_semantic_injective : (a b : List ℕ)
+    → IsCanonicalOid a → IsCanonicalOid b → decode_dotted_oid a ≡ decode_dotted_oid b → a ≡ b
+unfolding decode_dotted_oid
+oid_dotted_semantic_injective a b ha hb heq =
+    let da = oid_decode_nonempty a ha in
+    let db = oid_decode_nonempty b hb in
+    let eq' = rw (da.2, db.2) at heq in
+    let v0_eq = split_first_arc_inj da.0 db.0 (grind_qf only (eq')) in
+    let rest_eq : da.1 ≡ db.1 = grind_qf only (eq') in
+    oid_semantic_injective a b ha hb (da.2 ∙ rw (v0_eq, rest_eq) (sym db.2))

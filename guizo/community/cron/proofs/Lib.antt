@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from native.Bits use test_bit, test_bit_def, test_bit-bit_or, test_bit-mod-two-pow, test_bit-two-pow
+from Rattle.cron.specs use has, in_steps
+from Rattle.cron.crate.needs use set_range-loop-i-preserved-goal
+
+pub ruleset default_tactic = (with_elements, append-nil, append_assoc)
+
+-- Setting bit `i` of a word, as `x | (1 << i)` does.
+pub has-set-bit : (x i j : ℕ) → i < 64 → has (bit_or x ((1 * 2 ^ i) % 2 ^ 64)) j ≡ (has x j || eqb j i)
+has-set-bit x i j small =
+    let one : 1 * 2 ^ i ≡ 2 ^ i = omega in
+    let bit : test_bit ((1 * 2 ^ i) % 2 ^ 64) j ≡ eqb j i =
+        test_bit-mod-two-pow 64 (1 * 2 ^ i) j
+        ∙ ap (λ n. ltb j 64 && test_bit n j) one
+        ∙ ap (λ c. ltb j 64 && c) (test_bit-two-pow i j)
+        ∙ grind in
+    sym (test_bit_def (bit_or x ((1 * 2 ^ i) % 2 ^ 64)) j)
+    ∙ test_bit-bit_or x ((1 * 2 ^ i) % 2 ^ 64) j
+    ∙ ap (λ c. c || test_bit ((1 * 2 ^ i) % 2 ^ 64) j) (test_bit_def x j)
+    ∙ ap (λ c. has x j || c) bit
+
+pub set_range-loop-i-preserved {𝓁} : set_range-loop-i-preserved-goal {𝓁}
+set_range-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    ( omega
+    , λ j. elim known.after-if-i-a.branch [
+        inl way ↦
+          grind (way.out-is, way.out.is, has-set-bit known.loop-i.out known.loop-i.i j (omega), inv.1 j,
+            way.if-i-a.is, way.if-i-eq0.is, known.i.is, known.loop-i-test.is)
+      | inr way ↦
+          let not_here : in_steps known.args.a known.args.b known.args.step known.loop-i.i ≡ false =
+              elim way.not-then-i-a.branch [ inl w ↦ grind w.if-i-a.is | inr w ↦ grind (w.if-i-a.is, w.if-i-eq0.is) ] in
+          grind (way.out-is, inv.1 j, not_here, known.i.is) ] )

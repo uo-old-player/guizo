@@ -1,0 +1,86 @@
+-- SPDX-License-Identifier: MIT
+
+from RattleGenerated.Prelude use ThisTarget
+mod Escaping {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Text.Str use after_ascii, before_ascii, test_in
+use Rattle.html.crate.needs {𝓁} as needs
+from Rattle.html.specs use escaped, written
+from Rattle.core.specs.Text.Str use IsBoundary, IsRange, between
+from native.List use drop, drop-append_of_le, drop_of_length-le, get_elem?, length, length-drop, lengths, take, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+escaped-append : (a b : List ℕ) → escaped (a ++ b) ≡ escaped a ++ escaped b
+escaped-append [] _ = refl
+escaped-append (_ ∷ a) b = grind only (escaped-append a b)
+
+-- What reading one more byte does.
+next : (text rest : List ℕ) (at byte : ℕ) → byte ∷ rest ≡ drop at text
+    → (take (suc at) text ≡ take at text ++ [ byte ]) × (rest ≡ drop (suc at) text)
+      × (get_elem? text at ≡ some byte) × (at < length text)
+next [] _ zero _ e = absurd (cc only e)
+next [] _ (suc _) _ e = absurd (cc only e)
+next (_ ∷ _) _ zero _ e = grind only e
+next (_ ∷ text) rest (suc at) byte e = let later = next text rest at byte e in grind only later
+
+-- The plain text that waits to be copied, with one more byte.
+waiting : (text : List ℕ) (copied at byte : ℕ) → copied ≤ at → at < length text
+    → take (suc at) text ≡ take at text ++ [ byte ]
+    → between text copied (suc at) ≡ between text copied at ++ [ byte ]
+waiting text copied at byte before inside more =
+    ap (drop copied) more ∙ drop-append_of_le copied (take at text) [ byte ] (grind only (lengths, before, inside))
+
+pub html-escape_into-loop-index-preserved : needs.html-escape_into-loop-index-preserved-goal
+html-escape_into-loop-index-preserved k =
+    let text = k.args.text.now in
+    let at = k.loop-index.index-iterator.count in
+    let byte = k.in-Some.field-0.1.now in
+    let was = k.loop-index.invariant in
+    let found : byte ∷ k.borrow-next.new.source ≡ drop at text = grind (k.next.ensures.value, k.in-Some.is, was.0) in
+    let read = next text k.borrow-next.new.source at byte found in
+    let counted : k.borrow-next.new.count ≡ suc at =
+      grind (k.next.ensures.value, k.in-Some.is, read.3, k.ranges.text-facts, k.target-width) in
+    let ends = escaped-append (take at text) [ byte ] in
+    let plain : written byte ≡ [ byte ] = grind k.in_default.is in
+    let more = waiting text k.loop-index.copied at byte was.2 read.3 read.0 in
+    (grind only (counted, read.1), grind only (counted, read.3), grind only (counted, was.2), was.3,
+      grind only (counted, was.4, read.0, ends, plain, more, append_assoc, append-nil))
+
+pub html-escape_into-loop-index-preserved-2 : needs.html-escape_into-loop-index-preserved-2-goal
+html-escape_into-loop-index-preserved-2 k =
+    let text = k.args.text.now in
+    let at = k.loop-index.index-iterator.count in
+    let byte = k.in-Some.field-0.1.now in
+    let was = k.loop-index.invariant in
+    let found : byte ∷ k.borrow-next.new.source ≡ drop at text = grind (k.next.ensures.value, k.in-Some.is, was.0) in
+    let read = next text k.borrow-next.new.source at byte found in
+    let counted : k.borrow-next.new.count ≡ suc at =
+      grind (k.next.ensures.value, k.in-Some.is, read.3, k.ranges.text-facts, k.target-width) in
+    let ends = escaped-append (take at text) [ byte ] in
+    let index : k.in-Some.field-0.0 ≡ at = grind (k.next.ensures.value, k.in-Some.is) in
+    let copied : k.saturating_add-copied.result ≡ suc at =
+      grind (k.saturating_add-copied.ensures.value, index, read.3, k.ranges.text-facts, k.target-width) in
+    let small : byte < 128 = grind k.match-byte.branch in
+    let special : k.match-byte.entity.now ≡ written byte = grind k.match-byte.branch in
+    let fits : IsRange text k.loop-index.copied at = (was.2, was.3, before_ascii text at byte read.2 small) in
+    let part : k.unwrap_or.result.now ≡ between text k.loop-index.copied at =
+      grind (k.get.ensures.value, k.unwrap_or.ensures.chooses, index, fits) in
+    let none_left : between text (suc at) (suc at) ≡ [] = drop_of_length-le (take (suc at) text) {i = suc at} (grind only lengths) in
+    let after = after_ascii text at byte (test_in k.as_bytes-bytes.ensures.is_utf8) read.2 small in
+    (grind only (counted, read.1), grind only (counted, read.3), grind only (counted, copied),
+      subst (IsBoundary text) (sym copied) after,
+      grind only (counted, copied, was.4, read.0, ends, special, part, none_left, append_assoc, append-nil,
+        k.push_str.ensures.value, k.push_str-2.ensures.value))
+
+pub html-escape_into-returns : needs.html-escape_into-returns-goal
+html-escape_into-returns k =
+    let text = k.args.text.now in
+    let was = k.loop-index.invariant in
+    let at = k.loop-index.index-iterator.count in
+    let ended : length text ≤ at = grind (k.next.ensures.value, k.in-None.is, was.0, length-drop at text) in
+    let all : take at text ≡ text = take_of_length-le text {i = at} ended in
+    let part : k.unwrap_or-2.result.now ≡ drop k.loop-index.copied text =
+      grind (k.get-2.ensures.value, k.unwrap_or-2.ensures.chooses, was.3) in
+    grind only (was.4, all, part, k.push_str-3.ensures.value)

@@ -1,0 +1,85 @@
+{
+  "run": {
+    "databaseId": 52233003638,
+    "url": "https://github.com/guizo-lang/guizo/actions/runs/52233003638",
+    "headSha": "f48bfa494af57b0494ec0fd62a248427d14d7a72",
+    "headBranch": "main",
+    "createdAt": "2026-12-28T05:37:25Z",
+    "conclusion": "success",
+    "workflowName": "antt-arm64"
+  },
+  "jobs": [
+    {
+      "id": 161524879307,
+      "html_url": "https://github.com/guizo-lang/guizo/actions/runs/52233003638/job/161524879307",
+      "name": "each correction taken out (linux)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 161524879476,
+      "html_url": "https://github.com/guizo-lang/guizo/actions/runs/52233003638/job/161524879476",
+      "name": "tests (linux, command-2)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 161524879498,
+      "html_url": "https://github.com/guizo-lang/guizo/actions/runs/52233003638/job/161524879498",
+      "name": "tests (linux, elaborator)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 161524879501,
+      "html_url": "https://github.com/guizo-lang/guizo/actions/runs/52233003638/job/161524879501",
+      "name": "tests (linux, rest)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 161524879521,
+      "html_url": "https://github.com/guizo-lang/guizo/actions/runs/52233003638/job/161524879521",
+      "name": "build (linux)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 161524879528,
+      "html_url": "https://github.com/guizo-lang/guizo/actions/runs/52233003638/job/161524879528",
+      "name": "tests (linux, incremental)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 161524879531,
+      "html_url": "https://github.com/guizo-lang/guizo/actions/runs/52233003638/job/161524879531",
+      "name": "tests (linux, command-1)",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ]
+    },
+    {
+      "id": 161524881516,
+      "html_url": "https://github.com/guizo-lang/guizo/actions/runs/52233003638/job/161524881516",
+      "name": "Miri on the memory of the proved kernel",
+      "conclusion": "skipped",
+      "labels": [
+        "ubuntu-24.04"
+      ]
+    }
+  ]
+}

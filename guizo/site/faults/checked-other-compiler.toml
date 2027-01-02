@@ -1,0 +1,10 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "Bazel refuses to take or record a verdict with another compiler than the usual one. By Rishi Jindal, of [rattlelang](https://github.com/rattlelang/rattle/commit/a5bf185006a9e54e1c656ad1ba124d4ada5168ee)."
+files = [
+  "rattle/bazel/checked.bzl",
+  "rattle/tests/config/BUILD.bazel",
+  "rattle/tests/config/checked_compiler.sh",
+]

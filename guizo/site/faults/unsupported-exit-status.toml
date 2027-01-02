@@ -1,0 +1,10 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "The check of the programs that the proof of the machine code does not cover looks at how each of them ends. By Rishi Jindal, of [rattlelang](https://github.com/rattlelang/rattle/commit/5b3bd085dc2e7006848ceb827c1046b861ad67df)."
+files = [
+  "rattle/compiler/proving/proof-terms/tests/unsupported/BUILD.bazel",
+  "rattle/compiler/proving/proof-terms/tests/unsupported/check.sh",
+  "rattle/compiler/proving/proof-terms/tests/unsupported/check_test.sh",
+]

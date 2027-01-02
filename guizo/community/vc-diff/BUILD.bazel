@@ -1,0 +1,5 @@
+config_setting(
+    name = "avx512",
+    define_values = {"vcdiff": "avx512"},
+    visibility = ["//visibility:public"],
+)

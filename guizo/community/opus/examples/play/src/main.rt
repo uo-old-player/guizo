@@ -1,0 +1,206 @@
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use discord::{
+    gateway_close_reason, Client, Intents, RuntimeEvent, Snowflake, TypedDispatch, VoiceEvent,
+    VoiceJoin, VoiceRuntime, SPEAKING_MICROPHONE,
+};
+use opus::{OggOpusReader, OggOpusStep, OpusPacer};
+use std::string::String;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::thread;
+use std::vec::Vec;
+
+fn die(message: &str) -> ! {
+    println!("error: {}", message);
+    std::process::exit(1)
+}
+
+fn env_or_die(name: &str) -> String {
+    match std::env::var(name) {
+        Ok(value) => {
+            if value.len() == 0 {
+                die(name);
+            }
+            value
+        }
+        Err(_) => die(name),
+    }
+}
+
+fn parse_u64(text: &str) -> Option<u64> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() {
+        return None;
+    }
+    let mut value: u64 = 0;
+    let mut index: usize = 0;
+    while index < bytes.len() {
+        if bytes[index] < b'0' || bytes[index] > b'9' {
+            return None;
+        }
+        value = value * 10 + ((bytes[index] - b'0') as u64);
+        index += 1;
+    }
+    Some(value)
+}
+
+fn is_ogg_opus(bytes: &[u8]) -> bool {
+    let mut probe = OggOpusReader::from_bytes(bytes);
+    match probe.next_packet() {
+        Ok(OggOpusStep::Packet(_)) => true,
+        _ => false,
+    }
+}
+
+fn play(calls: Receiver<VoiceRuntime>, done: Sender<()>, audio: Vec<u8>) {
+    let mut reader = OggOpusReader::from_bytes(audio.as_slice());
+    let mut pacer = OpusPacer::new();
+    let mut voice = match calls.recv() {
+        Ok(first) => first,
+        Err(_) => return,
+    };
+    loop {
+        match calls.try_recv() {
+            Ok(next) => voice = next,
+            Err(_) => {}
+        }
+        let events = voice.poll();
+        let mut index: usize = 0;
+        while index < events.len() {
+            match &events[index] {
+                VoiceEvent::Connected(mode) => {
+                    println!("voice connected with mode {}", mode);
+                    match voice.set_speaking(SPEAKING_MICROPHONE) {
+                        Ok(_) => {}
+                        Err(_) => println!("could not start speaking"),
+                    }
+                }
+                VoiceEvent::Resumed => println!("voice session resumed"),
+                VoiceEvent::Reconnecting(resumable) => {
+                    println!("voice reconnecting (resume {})", resumable);
+                }
+                VoiceEvent::Encryption(encrypted) => match voice.privacy_code() {
+                    Some(code) if *encrypted => println!("end-to-end encrypted, privacy code {}", code),
+                    _ => println!("end-to-end encryption off"),
+                },
+                VoiceEvent::EncryptionFailed(error) => println!("encryption step refused: {:?}", error),
+                VoiceEvent::Closed(code) => println!("voice closed with code {}", code),
+            }
+            index += 1;
+        }
+        if !voice.can_send() {
+            pacer.stop();
+            continue;
+        }
+        if !pacer.is_started() {
+            pacer.start();
+        }
+        while pacer.is_due() {
+            let packet = match reader.next_packet() {
+                Ok(OggOpusStep::Packet(packet)) => packet,
+                _ => {
+                    let _ = voice.send_silence();
+                    voice.disconnect();
+                    println!("played {} packets, {} samples", reader.packets_read(), reader.samples_read());
+                    let _ = done.send(());
+                    return;
+                }
+            };
+            match voice.send_opus_frame(packet.data(), packet.samples()) {
+                Ok(_) => pacer.advance(packet.samples()),
+                Err(_) => break,
+            }
+        }
+    }
+}
+
+fn main() {
+    let token = env_or_die("DISCORD_TOKEN");
+    let guild_text = env_or_die("DISCORD_GUILD_ID");
+    let channel_text = env_or_die("DISCORD_CHANNEL_ID");
+    let file_path = env_or_die("DISCORD_AUDIO_FILE");
+    let guild_value = match parse_u64(guild_text.as_str()) {
+        Some(value) => value,
+        None => die("DISCORD_GUILD_ID must be a snowflake"),
+    };
+    let channel_value = match parse_u64(channel_text.as_str()) {
+        Some(value) => value,
+        None => die("DISCORD_CHANNEL_ID must be a snowflake"),
+    };
+    let audio: Vec<u8> = match std::fs::read(file_path.as_str()) {
+        Ok(value) => value,
+        Err(_) => die("cannot read DISCORD_AUDIO_FILE"),
+    };
+    if !is_ogg_opus(audio.as_slice()) {
+        die("DISCORD_AUDIO_FILE is not an Ogg Opus file");
+    }
+    let guild_id = Snowflake::new(guild_value);
+    let channel_id = Snowflake::new(channel_value);
+    let client = match Client::new(token.as_str(), Intents::DEFAULT) {
+        Ok(value) => value,
+        Err(_) => die("invalid token"),
+    };
+    let mut runtime = match client.auto_runtime() {
+        Ok(value) => value,
+        Err(error) => die(error.to_string().as_str()),
+    };
+    let (new_call, calls) = channel::<VoiceRuntime>();
+    let (done, finished) = channel::<()>();
+    let _ = thread::spawn(move || play(calls, done, audio));
+    let mut join: Option<VoiceJoin> = None;
+    loop {
+        let events = runtime.poll();
+        let mut index: usize = 0;
+        while index < events.len() {
+            match &events[index] {
+                RuntimeEvent::Event(shard, typed) => match typed {
+                    TypedDispatch::Ready(ready) if *shard == runtime.shard_for_guild(guild_id) => {
+                        println!("shard {} ready", shard);
+                        match ready.user_id() {
+                            Some(user) => {
+                                join = Some(VoiceJoin::new(guild_text.as_str(), channel_text.as_str(), user));
+                                if runtime.update_voice_state(guild_id, Some(channel_id), false, false) {
+                                    println!("joining voice channel {}", channel_id);
+                                }
+                            }
+                            None => {}
+                        }
+                    }
+                    TypedDispatch::VoiceStateUpdate(state) => match &mut join {
+                        Some(pending) => pending.on_voice_state(state),
+                        None => {}
+                    },
+                    TypedDispatch::VoiceServerUpdate(update) => match &mut join {
+                        Some(pending) => pending.on_voice_server(update),
+                        None => {}
+                    },
+                    _ => {}
+                },
+                RuntimeEvent::Closed(_, code) => die(gateway_close_reason(*code)),
+                _ => {}
+            }
+            index += 1;
+        }
+        let voice = match &mut join {
+            Some(pending) => pending.take_runtime(),
+            None => None,
+        };
+        match voice {
+            Some(ready) => {
+                println!("voice gateway connecting");
+                let _ = new_call.send(ready);
+            }
+            None => {}
+        }
+        match finished.try_recv() {
+            Ok(_) => {
+                if runtime.update_voice_state(guild_id, None, false, false) {
+                    println!("leaving the voice channel");
+                }
+                std::process::exit(0);
+            }
+            Err(_) => {}
+        }
+    }
+}

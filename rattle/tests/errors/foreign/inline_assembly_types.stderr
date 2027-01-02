@@ -1,0 +1,37 @@
+error: this needs an `unsafe` block
+ --> inline_assembly_types.rt:9:5
+  |
+9 |     asm!("nop");
+  |     ^^^^^^^^^^^
+
+error: `u8` doesn't implement `Operand`
+  --> inline_assembly_types.rt:13:14
+   |
+13 |     unsafe { asm!("inc {}", in(reg) value) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `u32` doesn't implement `ByteOperand`
+  --> inline_assembly_types.rt:17:14
+   |
+17 |     unsafe { asm!("inc {}", in(reg_byte) value) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `(u64, u64)` doesn't implement `Operand`
+  --> inline_assembly_types.rt:21:14
+   |
+21 |     unsafe { asm!("inc {}", in(reg) value) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `&u64` doesn't implement `Operand`
+  --> inline_assembly_types.rt:25:14
+   |
+25 |     unsafe { asm!("inc {}", in(reg) value) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: an associated type here isn't the type that is needed
+  --> inline_assembly_types.rt:30:14
+   |
+30 |     unsafe { asm!("inc {}", inout(reg) value => result) };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 6 errors

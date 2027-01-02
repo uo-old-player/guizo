@@ -2,7 +2,7 @@
 
 AnTT is the proof checker of Guizo. This page says how to build it on a Mac with Apple silicon and how to check a proof with it.
 
-It is about the checker alone. The compiler of Guizo runs on Linux on x86-64, and it makes programs for that system alone. There is no compiler for a Mac.
+It is about the checker alone. The compiler of Guizo runs on Linux on x86-64, and it makes no programs for a Mac. There is no compiler for a Mac.
 
 ## What you need
 
@@ -13,7 +13,7 @@ It is about the checker alone. The compiler of Guizo runs on Linux on x86-64, an
 ## Build it
 
 ```sh
-git clone https://github.com/cfigueiroa/guizo.git
+git clone https://github.com/guizo-project/guizo.git
 cd guizo/antt
 cargo build --locked --release -p antt -p antt-core
 ```
@@ -57,4 +57,4 @@ Write 5 in place of 4 and check again. The checker names `two-plus-two`, and the
 
 ## What was tested
 
-The workflow `antt-arm64` builds the checker on macOS when someone asks for it, checks the library, runs the two projects of `guizo/ci/smoke`, and asks for the tests of AnTT. On 2026-12-25 the build and the checks passed on macOS 26 with Apple M1. Not all of the tests have passed there yet. [TESTING.md](TESTING.md#antt-on-arm64) has the runs.
+The workflow `antt-arm64` builds the checker on macOS when someone asks for it, checks the library, runs the two projects of `guizo/ci/smoke`, and asks for the tests of AnTT. All of its tests pass there. That was on 2026-12-31, on macOS 26 with Apple silicon ([run 52988773016](https://github.com/guizo-project/guizo/actions/runs/52988773016), [record](../measurements/antt-arm64-run-52988773016.json)). One of them, which bounds a time, passed only when it ran again by itself. [TESTING.md](TESTING.md#antt-on-arm64) has the runs.

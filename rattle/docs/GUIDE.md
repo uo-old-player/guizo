@@ -49,6 +49,13 @@ fn normalize(word: &str) -> String {
 
 This only shows that the program is safe, so it may still panic, run forever or print the wrong answer. The two dialects can call each other, and [the dialect's README](../tests/dialect/README.md) describes how it differs from Rust. The rest of this guide is about plain Rattle.
 
+## Checking warnings
+
+Run `rattle lint ROOT --crate-name NAME --output FILE` to check a crate without
+building it. For example, `while_true` recommends `loop` in place of
+`while true`; `#[allow(while_true)]` suppresses it where needed. See
+[Warnings](REFERENCE.md#warnings) for the other lints and how to set their levels.
+
 ## Contracts
 
 A contract states what a function assumes and what it guarantees.
@@ -70,7 +77,7 @@ The text within a clause's braces is an AnTT proposition, and it never runs. AnT
 - **Your types and constants**: `types` has the AnTT definitions that the compiler generates for them, such as `types.LIMIT`.
 - **A prelude**: [Common definitions](../compiler/proving/statements/README.md#the-prelude) for numbers, lists and logic are always available, and [`ghost { from .. use .. };`](REFERENCE.md#imports) imports more.
 
-Clauses work with mathematical values, so a `u8` is a natural number and a `Vec` is a list. We write `≡` for equality, `×` for "and", `⊎` for "or" and `→` for "implies". Signed integers have type `ℤ` and their own operators, as in `x <ℤ pos 100`.
+Clauses work with mathematical values, so a `u8` is a natural number and a `Vec` is a list. We write `≡` for equality, `×` for "and", `⊎` for "or" and `→` for "implies". Signed integers have type `ℤ` and their own operators, as in `x <ℤ pos 100`. As in Rust, a local with no type but an untyped literal's is an `i32`, so write `for i in 0..8u32` if a clause or an invariant takes `i` for a natural number.
 
 Here is `larger`, from the crate's [`specs/Lib.antt`](../tests/programs/separate/a/specs/Lib.antt).
 
@@ -108,6 +115,32 @@ pub fn push(&mut self, value: T)
 A contract never rules out running out of stack, and only [a special limit](../compiler/proving/statements/README.md#what-a-call-may-do) rules out running out of heap. A generic function's contract assumes that the trait methods it calls behave too. [The reference](REFERENCE.md#contracts) has the other limits, including for threads, `async` and IO.
 
 Contracts can also describe [IO](../tests/programs/cat/src/main.rt), [locks](../tests/programs/counter/src/main.rt) and [cancellation](../tests/programs/cancel/src/main.rt). See [the notation table](../library/core/README.md#reading-a-contract) for how to read these, and [the contract reference](../compiler/proving/statements/README.md) for the other clauses.
+
+### Checking what a contract leaves out
+
+Two reviewers approve a request. Each cites either the standard rule or an
+exception. Knowing that both approved isn't enough for the caller to decide
+which rule to apply. If the reasons differ, the request needs another review.
+
+| First reason (`x`) | Second reason (`y`) | Required result |
+|---|---|---|
+| Standard | Standard | Standard |
+| Standard | Exception | Review |
+| Exception | Standard | Review |
+| Exception | Exception | Exception |
+
+Suppose the only `ensures` clause says "if the reasons agree, return that
+reason." A function that always returns the first reason satisfies this clause,
+even though it gives the wrong answer in both middle rows. Add a guarantee that
+the result is `Review` when the reasons differ.
+
+Now try adding `requires { x ≡ y }`. Each verified caller would have to prove
+agreement before the call. That excludes both middle rows, so always
+returning the first reason satisfies even the stronger guarantee.
+
+When reviewing a contract, pick a case like `(Standard, Exception)` and ask
+two questions. Does `requires` admit the call? Does `ensures` rule out every
+wrong result for that call?
 
 ### Invariants and models
 
@@ -247,6 +280,12 @@ Since generic code may lay out its types at run time, it can abort if a type is 
 
 `str`, `[T]` and `dyn Trait` aren't types in Rattle. Instead, pointers like `&[T]` and `Box<dyn Trait>` are two-word library structs, and a generic item only accepts these arguments if it explicitly supports them. You can add `dyn` support to [your own pointer types](../tests/programs/owner/pointer/src/lib.rt).
 
+### Large constants and statics
+
+A proof sees a static's value because the compiler writes that value into the proof as a term, element by element. So a string or an array in a constant or a static can hold at most 65,536 scalars, such as bytes or integers, or 10,000 other elements, such as tuples or structs. A repeat like `[0; 70_000]` is fine. The compiler can't generate the proof of a function that reads a longer one, and gives the reason as "so long a string, constant or static" ([the list of what is unsupported](../compiler/proving/proof-terms/README.md#constants-and-statics) has this limit). Data from `include_str!` and `include_bytes!` counts too, so word lists, Unicode tables and test vectors often hit this.
+
+For now, you can split the data into several statics that each stay under the limit, and pick the right one when you read it. We haven't tried this on data this large, so its proofs may be slow. [#1358](https://github.com/openrattleorg/rattle/issues/1358) is about letting a proof know only a large static's type and length, so that bounds-checked reads of it can be proved without the whole value.
+
 ### Threads
 
 A plain `Mutex` doesn't need any proofs, but it may deadlock. To rule this out, use a `Mutex<T, Leveled>`, which gives each lock a numeric level. You then prove that your code takes locks from the highest level to the lowest and releases every guard. Rattle only proves a program free of deadlocks if its `main` is `#[total]`, which means that it can't read or write. Unlike in Rust, `lock()` and `join()` don't need an `unwrap()`.
@@ -257,7 +296,7 @@ Dropping a `JoinHandle` detaches its thread, and `Relaxed` atomics behave like a
 
 Pinning is part of the language, so futures are polled through `&pin mut` references, and a field of a pinned value is also pinned if it's marked `pin`. `Pin<&mut T>` and `Pin<Box<T>>` are aliases for `&pin mut T` and `PinBox<T>`.
 
-`async` blocks can have [the same clauses](../tests/programs/blocks/src/main.rt) as an `async fn`. `async` closures are more limited, since they can't have clauses or lend out their captures yet.
+`async` blocks can have [the same clauses](../tests/programs/blocks/src/main.rt) as an `async fn`. `async` closures are more limited, since they can't have clauses or lend out their captures yet. An `AsyncFn(A) -> R` bound takes one, or an `async fn`'s name.
 
 ### SIMD
 
@@ -276,12 +315,13 @@ See the READMEs for [`core`](../library/core/README.md) and [`std`](../library/s
 
 ## What is missing
 
-- **Language features**: There is no `static mut`, `union`, `repr(packed)`, `repr(C)` on enums, `asm!`, `core::arch` or `include_bytes!`. We also don't have procedural macros, build scripts or a package manager.
+- **Language features**: [`asm!`](../compiler/backend/abi/ffi/README.md#inline-assembly) takes only some of Rust's operands, and only in a program with no verdict. `core::arch` has nothing else. We also don't have procedural macros or build scripts. `cargo rattle` packs crates into archives, but there is no full package manager with an index and dependency resolution yet.
 - **A full standard library**: The library has most of the usual types, but it lacks their rarer methods and can't start a process. `os::linux` only has some system calls, and it doesn't have `mmap` or `io_uring`.
 - **Library contracts**: All but a few modules of the library are proven safe, but most of it doesn't have functional contracts yet. For example, you can't prove anything that depends on what some iterators yield.
 - **Verified FFI**: Calling [a foreign function](../compiler/backend/abi/ffi/README.md#with-a-verdict) takes its contract as an axiom, and no theorem covers the resulting executable. A program that foreign code calls into needs `proved = False`.
 - **Complete proof generation**: The compiler can't generate proofs for [some safe code](../compiler/proving/proof-terms/README.md#what-is-unsupported), and for some valid functions it generates a proof that doesn't check. Very large functions and crates can also exceed AnTT's step limit.
-- **Compile-time checks for generic types**: A type that is too large, nests too deeply or contains itself may compile and then abort at run time, even in a verified program.
+- **Compile-time checks for generic types**: A type that is too large, nests too deeply or contains itself may compile and then abort at run time, even in a verified program. In a `.rs` file, the compiler refuses a function that calls itself with a larger type each time, if it can follow the calls inside one crate.
 - **Debug information**: Executables have function names but no line or unwind tables, and an inlined function shows up under its caller's name in profiles and debuggers.
+- **Windows**: The compiler runs on Windows, and builds programs for it, only as an unproved preview that you build yourself. [Rattle on Windows](windows.md) says how, and what does not work.
 
 [The reference](REFERENCE.md#other-rules) lists the smaller restrictions.

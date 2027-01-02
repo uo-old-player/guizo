@@ -1,0 +1,10 @@
+[package]
+name = "ureq2"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+ureq = { version = "2.12", default-features = false, features = ["json", "tls", "gzip"] }
+serde = { version = "1", features = ["derive"] }

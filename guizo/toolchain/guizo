@@ -19,8 +19,15 @@ usage: guizo prove [OPTION]... PROGRAM
        guizo check [OPTION]... PROGRAM
        guizo build [OPTION]... PROGRAM
        guizo run [OPTION]... PROGRAM [ARGUMENT]...
-       guizo test|bench|coverage|fuzz [FOLDER] [OPTION]...
+       guizo test|bench|profile|coverage|fuzz [FOLDER] [OPTION]...
+       guizo show NAME [--callers]
+       guizo map [PATH] [--names]
+       guizo guide [PAGE] [WORDS]
        guizo new FOLDER
+       guizo lsp [--no-check | -- CHECK...]
+       guizo fmt|lint|doc [FOLDER] [OPTION]...
+       guizo tree [--can | --unsafe | --why PACKAGE]
+       guizo clean [--keep SIZE]
        guizo bazel CHECKOUT
        guizo version
 
@@ -35,18 +42,38 @@ proofs/.
            With --proved, it proves the program first.
   test     runs the #[test] functions of the crate in FOLDER, or in this one. A test covers its own
            inputs and no others, so it proves nothing. `guizo test --help` says more, and so do the next
-           three. They need Python 3.11, and leave what they build in FOLDER/target.
+           four. They need Python 3.11, and leave what they build in FOLDER/target.
   bench    times the programs in benches/
+  profile  runs the program with the `perf` of Linux, and shows which functions took the time
   coverage runs the program, or with --test the tests, and shows which lines ran
   fuzz     gives the programs in fuzz/fuzz_targets/ inputs that it makes up, until one crashes
+  fmt      lays out the .rt files of the crate, and with --check only names those that would change
+  lint     warns about unused names, code that never runs and the like, and with --deny ends with 101
+           if there is a warning. It needs Python 3.11, as fmt and doc do
+  doc      writes pages from the doc comments of the crate into FOLDER/target/doc
+  show     prints the declaration and the doc comment of a name of this project, and with --callers
+           each place that uses it
+  map      prints what each file of this project declares, or those of PATH. These two need Python 3.11,
+           compile nothing and go by names
+  guide    prints the manual, which came with the compiler: with no words the list of its pages, with a
+           PAGE that page or the parts of it whose heading has the WORDS, and with other words where
+           they stand in all of it
+  tree     prints the packages that this one uses, with --can what the code of each reaches, such as
+           files or the network, with --unsafe how often each has unsafe code, and with --why which
+           of them need PACKAGE. This and clean need Python 3.11 and Rattle.json
+  clean    removes FOLDER/target, or with --keep only its oldest files, until the rest has the SIZE
   new      makes a folder with a small program, a promise and its proof, for you to change
   bazel    puts the compiler in a checkout of Guizo, and the recorded proofs too, which it downloads,
            so that Bazel there neither builds the compiler nor proves the library again
+  lsp      the language server, which an editor starts. It finds errors with `guizo check .` in the
+           folder that the editor opened, with --no-check it looks for none, and after -- stands another
+           command for it. The server is EXPERIMENTAL, and no proof of it was checked
   version  says which build this is
 
 options:
   --release          optimize (-O3)
-  -o, --output FILE  also write the program to FILE
+  -o, --output FILE  also write the program to FILE, which is never a source. A proved program whose proofs
+                     use axioms has the list of them beside it, in FILE.axioms.
   --name NAME        the name of the crate, if not the one of the file or folder
   --axiom NAME       let the proofs use an axiom, such as Prim.Axiom.lem
   --only NAME        with `guizo check`, check the functions whose names begin so, and those that they use
@@ -94,7 +121,7 @@ find_recorded() {
     if is_recorded "$recorded"; then return; fi
     say "the sha256 of $recorded is $sum, and it has to be $wanted, so it is downloaded again"
   fi
-  url=https://github.com/cfigueiroa/guizo/releases/download/$(build_info version)/guizo-recorded-proofs.tar.gz
+  url=https://github.com/guizo-project/guizo/releases/download/$(build_info version)/guizo-recorded-proofs.tar.gz
   say "downloading $url"
   if command -v curl > /dev/null; then
     curl -fsSL --retry 3 -o "$recorded.new" "$url" || { rm -f "$recorded.new"; die "$url cannot be downloaded"; }
@@ -139,10 +166,24 @@ bazel() {
   say "try: cd $tree && echo hello | bazel run //tests/programs/cat"
 }
 
+# Leaves in $name the name of the crate that a file or folder called $1 has.
+crate_name() {
+  name=${1//[^A-Za-z0-9_]/_}
+  case $name in "" | [0-9]*) name=_$name ;; esac
+}
+
+# is_taken NAME: whether a crate of the library has this name.
+is_taken() {
+  case ",$(layout LIBRARY)," in *",$1,"*) return 0 ;; *) return 1 ;; esac
+}
+
 # Makes the folder of a new program.
 new() {
   [ $# = 1 ] || die "\`guizo new\` takes the folder to make"
+  local name
   [ ! -e "$1" ] || die "there is something at $1 already"
+  crate_name "$(basename "$1")"
+  ! is_taken "$name" || die "a crate of the library is called $name: give the folder another name"
   mkdir -p "$1"
   cp -r "$home/new/." "$1"
   say "the program is $1/src/main.rt, and its proofs are in $1/proofs. Try: guizo run --proved $1"
@@ -155,7 +196,7 @@ in_cargo_style() {
   [ -f "$home/bin/cargo-guizo" ] || die "$home/bin/cargo-guizo is missing"
   "$python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2> /dev/null ||
     die "\`guizo $command\` needs python3, of version 3.11 or later"
-  if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
+  if [ $# -gt 0 ] && [ "${1#-}" = "$1" ] && [ "$command" != show ] && [ "$command" != map ]; then
     if [ -d "$1" ]; then
       cd "$1"
       shift
@@ -164,6 +205,96 @@ in_cargo_style() {
     fi
   fi
   exec "$python" "$home/bin/cargo-guizo" "$command" "$@"
+}
+
+# in_pages MODE WORDS PAGE...: reads pages of the manual. `headings` prints the page, the level and the text of
+# each heading that has the words, `section` prints what stands under those headings, and `lines` prints the page,
+# the heading and the text of each line that has them. A line of code is never a heading.
+in_pages() {
+  local mode=$1 words=$2
+  shift 2
+  WORDS=$words awk -v mode="$mode" '
+    function plain(text) { gsub(/`/, "", text); return tolower(text) }
+    BEGIN { words = plain(ENVIRON["WORDS"]) }
+    FNR == 1 { page = FILENAME; sub(/.*\//, "", page); sub(/\.md$/, "", page); code = 0; inside = 0 }
+    /^ *```/ { code = !code }
+    !code && /^#+ / {
+      level = index($0, " ") - 1
+      title = substr($0, level + 2)
+      if (inside && level <= inside) inside = 0
+      if (words == "" || index(plain(title), words)) {
+        if (mode == "headings") print page "\t" level "\t" title
+        if (!inside) inside = level
+      }
+    }
+    mode == "section" && inside
+    mode == "lines" && index(plain($0), words) { print page "\t" title "\t" $0 }' "$@"
+}
+
+# show_page: prints what it reads, a screen at a time if someone is looking.
+show_page() {
+  if [ -t 1 ] && command -v less > /dev/null; then less -FR; else cat; fi
+}
+
+# Prints the manual, which came in the archive.
+guide() {
+  local pages=$home/guide topic words found count
+  [ -f "$pages/topics.tsv" ] || die "$pages has no manual"
+  case ${1:-} in
+    "")
+      echo "Pages, each printed by \`guizo guide PAGE\`:"
+      echo
+      awk -F '\t' '{ printf "  %-15s %s\n", $1, $2 }' "$pages/topics.tsv"
+      echo
+      echo "\`guizo guide PAGE WORDS\` prints the parts of a page whose heading has the words, and"
+      echo "\`guizo guide WORDS\` looks for them in every page."
+      return
+      ;;
+    -h | --help) usage; return ;;
+    -*) die "\`guizo guide\` has no option $1" ;;
+  esac
+  topic=$1
+  if cut -f 1 "$pages/topics.tsv" | grep -xF -- "$topic" > /dev/null; then
+    shift
+    [ $# -gt 0 ] || { show_page < "$pages/$topic.md"; return; }
+    words=$*
+    if [ -n "$(in_pages headings "$words" "$pages/$topic.md")" ]; then
+      in_pages section "$words" "$pages/$topic.md" | show_page
+      return
+    fi
+    say "no heading of $topic has \"$words\". It has:"
+    in_pages headings "" "$pages/$topic.md" | awk -F '\t' '{ printf "%*s%s\n", 2 * $2, "", $3 }' >&2
+    exit 2
+  fi
+  words=$*
+  found=$(in_pages headings "$words" "$pages"/*.md)
+  if [ -n "$found" ] && [ "$(wc -l <<< "$found")" = 1 ]; then
+    in_pages section "$words" "$pages/${found%%$'\t'*}.md" | show_page
+    return
+  fi
+  if [ -n "$found" ]; then
+    echo "Headings with \"$words\":"
+    awk -F '\t' '{ gsub(/`/, "", $3); printf "  guizo guide %s \"%s\"\n", $1, $3 }' <<< "$found"
+    return
+  fi
+  found=$(in_pages lines "$words" "$pages"/*.md)
+  [ -n "$found" ] || die "no page has \"$words\". \`guizo guide\` lists the pages."
+  count=$(wc -l <<< "$found")
+  echo "Lines with \"$words\", $count in all:"
+  awk -F '\t' 'NR <= 20 { gsub(/`/, "", $2); printf "  guizo guide %s \"%s\"\n    %s\n", $1, $2, substr($3, 1, 160) }' <<< "$found"
+}
+
+# Becomes the language server, which speaks with an editor over its input and output.
+lsp() {
+  local server=$home/bin/guizo-lsp
+  [ -x "$server" ] || die "$server is missing"
+  case ${1:-} in
+    "") exec "$server" -- "$home/bin/guizo" check . ;;
+    --no-check) [ $# = 1 ] || die "--no-check takes no other words"; exec "$server" ;;
+    --) [ $# -ge 2 ] || die "-- needs the command that finds errors"; exec "$server" "$@" ;;
+    -h | --help) usage ;;
+    *) die "\`guizo lsp\` has no option $1" ;;
+  esac
 }
 
 # Reads the options of prove, check, build and run, and the program. What comes after the program is left in
@@ -219,10 +350,8 @@ find_program() {
   else
     die "$input is no file and no folder"
   fi
-  name=${name:-$default}
-  name=${name//[^A-Za-z0-9_]/_}
-  case $name in "" | [0-9]*) name=_$name ;; esac
-  case ",$library," in *",$name,"*) die "a crate of the library is called $name: give this one another --name" ;; esac
+  crate_name "${name:-$default}"
+  ! is_taken "$name" || die "a crate of the library is called $name: give this one another --name"
 }
 
 # add_files OPTION FOLDER PREFIX: gives the step each AnTT file of a folder of the crate, under the name
@@ -289,6 +418,8 @@ prove() {
   step verdict || { say "$name is refused: there is no verdict for the whole program"; return 1; }
   [ -s "$stem.verdict" ] || { say "$name is refused: the last step wrote no program"; return 1; }
   cp "$stem.verdict" "$program"
+  # A verdict that rests on axioms has their list beside it, and the program does not go without it.
+  [ ! -f "$stem.verdict.axioms" ] || cp "$stem.verdict.axioms" "$program.axioms"
 }
 
 # Builds the program and checks no proof.
@@ -299,6 +430,36 @@ build() {
   [ -z "$threads" ] || words+=(--threads "$threads")
   for one in ${library//,/ }; do words+=("$one=$folder/$one/$one.rti"); done
   "$compiler" "${words[@]}" "$name=$source,$(layout DEPS)" >&2
+}
+
+# Refuses an -o that would write over a source, and leaves in $output the name of the file to write.
+check_output() {
+  local real same=
+  [ ! -d "$output" ] || output=${output%/}/$name.bin
+  [ -e "$output" ] || return 0
+  real=$(readlink -f -- "$output")
+  [ -z "$crate" ] || same=$(find -L "$crate" -type f \( -name '*.rt' -o -name '*.rs' -o -name '*.antt' \) -samefile "$real" -print -quit)
+  case $real in *.rt | *.rs | *.antt) same=$real ;; esac
+  [ ! "$real" -ef "$source" ] || same=$source
+  [ -z "$same" ] || die "$output is a source, and a program is never written over one"
+}
+
+# Writes the program to the file of -o, and the list of its axioms beside it. The file is made in the folder
+# of its destination and then renamed, so it can run whatever was there, and no half of it is left. A list of
+# an earlier program goes.
+give_output() {
+  local scratch
+  # A device or a pipe is written to, and never replaced. The files of /dev/shm are files like any other.
+  if [[ $output == /dev/* && $output != /dev/shm/* ]] || { [ -e "$output" ] && [ ! -f "$output" ]; }; then
+    cp "$program" "$output"
+    return
+  fi
+  scratch=$(mktemp -d "$(dirname -- "$output")/.guizo.XXXXXX")
+  cp "$program" "$scratch/program" || { rm -rf "$scratch"; die "$output cannot be written"; }
+  rm -f -- "$output.axioms"
+  [ ! -f "$program.axioms" ] || cp "$program.axioms" "$output.axioms"
+  mv -f -- "$scratch/program" "$output"
+  rmdir "$scratch"
 }
 
 command=${1:-}
@@ -313,7 +474,15 @@ case $command in
     new "$@"
     exit
     ;;
-  test | bench | coverage | fuzz) in_cargo_style "$command" "$@" ;;
+  lsp)
+    lsp "$@"
+    exit
+    ;;
+  guide)
+    guide "$@"
+    exit
+    ;;
+  test | bench | profile | coverage | fuzz | fmt | lint | doc | show | map | tree | clean) in_cargo_style "$command" "$@" ;;
   version | --version)
     cat "$home/BUILD-INFO"
     exit
@@ -339,13 +508,14 @@ level=() axioms=() files=() arguments=() name="" output="" threads="" input="" s
 library=$(layout LIBRARY)
 read_words "$@"
 find_program
+[ -z "$output" ] || [ "$command" = check ] || check_output
 
 # Each program has a folder of its own, by where it is and by whether it is proved, checked or built.
 work=${XDG_CACHE_HOME:-$HOME/.cache}/guizo/$name-$(printf '%s\n%s\n' "$source" "$proved${trial[*]:+ in a trial}" | sha256sum | cut -c 1-16)
 mkdir -p "$work"
 stem=$work/$name
 program=$work/$name.bin
-rm -f "$program" "$stem.verdict"
+rm -f "$program" "$program.axioms" "$stem.verdict" "$stem.verdict.axioms"
 
 if [ "$command" = check ]; then
   [ -z "$output" ] || die "\`guizo check\` writes no program"
@@ -362,7 +532,7 @@ else
   say "$name was built, and none of its proofs was checked"
 fi
 if [ -n "$output" ]; then
-  cp "$program" "$output"
+  give_output
 fi
 if [ "$command" = run ]; then
   exec "$program" ${arguments[@]+"${arguments[@]}"}

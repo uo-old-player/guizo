@@ -1,0 +1,89 @@
+from Prim.Native.Nat use ℕ, zero, suc, max, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from Rattle.layout.specs use Table, slot, rank, Prefix, Layout, live, offset, Span, Saved, Distance
+from native.List use length, get_or-eq_default
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌
+
+mod _ (t : Table) where
+  bounded : (n : ℕ) → rank t n ≤ 128 * n
+  unfolding rank
+  bounded zero = omega
+  bounded (suc n) = grind_qf (bounded n)
+
+  mono : (i j : ℕ) → i ≤ j → rank t i ≤ rank t j
+  unfolding rank
+  mono i zero le = grind_qf
+  mono i (suc j) le =
+      let cases : (i ≡ suc j) ⊎ (i ≤ j) = omega in
+      elim cases [ inl same ↦ rw same omega | inr before ↦ omega (mono i j before) ]
+
+  after : (i j : ℕ) → 0 < slot t i → i < j → rank t i + 128 ≤ rank t j
+  unfolding rank
+  after i j present lt = grind_qf (mono (suc i) j lt)
+
+  consecutive : (i j : ℕ) → i ≤ j →
+      ((k : ℕ) → i ≤ k → k < j → 0 < slot t k) →
+      rank t j + 128 * i ≡ rank t i + 128 * j
+  unfolding rank
+  consecutive i zero le marked = grind_qf
+  consecutive i (suc j) le marked =
+      let cases : (i ≡ suc j) ⊎ (i ≤ j) = omega in
+      elim cases [
+        | inl same ↦ rw same omega
+        | inr before ↦ grind_qf (marked j before omega, consecutive i j before (λ k lo hi. marked k lo omega))
+      ]
+
+  mod _ (u : Table) (len : length u ≡ length t) (done : Prefix t u (length t)) where
+    pub keep : (p : ℕ) → live t p → live u p
+    keep p old = grind_qf (done (p / 128))
+
+    at : (p : ℕ) → live u p →
+        (p / 128 < length t) × live t p × (offset u p ≡ rank t (p / 128) + p % 128)
+    at p present = grind_qf (done (p / 128), get_or-eq_default u 0 {n = p / 128})
+
+    pub compacted : Layout u (rank t (length t))
+    compacted = record {
+      bound = omega (bounded (length t));
+      fits = λ p present.
+        let here = at p present in
+        omega (after (p / 128) (length t) here.1 here.0);
+      ordered = λ p q lp lq lt.
+        let a = at p lp in
+        let b = at q lq in
+        let cases : (p / 128 ≡ q / 128) ⊎ (p / 128 < q / 128) = omega in
+        elim cases [
+          | inl same ↦ grind_qf
+          | inr before ↦ omega (after (p / 128) (q / 128) a.1 before)
+        ];
+      dense = λ p q le marked.
+        let a = at p (marked p omega omega) in
+        let b = at q (marked q omega omega) in
+        let all : (k : ℕ) → p / 128 ≤ k → k < q / 128 → 0 < slot t k =
+          λ k lo hi.
+            let r = max p (128 * k) in
+            let where_at : r / 128 ≡ k = grind_qf in
+            rw (← where_at) (at r (marked r grind_qf grind_qf)).1 in
+        omega (consecutive (p / 128) (q / 128) omega all);
+    }
+
+mod _ (t : Table) (needed : ℕ) (layout : Layout t needed) where
+  pub saved : (start n : ℕ) → Span t start n → Saved t needed start n
+  saved start n marked =
+      let end = start + n - 1 in
+      (marked, λ pos.
+        omega (layout.fits end (marked end omega omega),
+          layout.dense start end omega (λ x lo hi. marked x lo omega)),
+        λ j lt. omega (layout.dense start (start + j) omega (λ x lo hi. marked x lo omega)))
+
+  pub distance : (end d n : ℕ) → 0 < d → d ≤ end → 0 < n →
+      Span t (end - d) (min d n) → live t end → Distance t end d n
+  distance end d n pos before nonempty marked dest =
+      let start = end - d in
+      let last = start + min d n - 1 in
+      let linear = (saved start (min d n) marked).2 (min d n - 1) grind_qf in
+      let earlier = layout.ordered last end (marked last grind_qf grind_qf) dest grind_qf in
+      (grind_qf, λ overlap.
+        let all : Span t start (end - start + 1) = λ x lo hi.
+          let which : (x ≡ end) ⊎ (x < end) = omega in
+          elim which [ inl same ↦ rw same dest | inr lt ↦ marked x lo grind_qf ] in
+        omega (layout.dense start end omega all))

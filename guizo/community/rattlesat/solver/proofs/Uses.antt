@@ -1,0 +1,27 @@
+-- How the number of entries in all lists changes.
+
+from Rattle.formula.specs.Lemmas.Lists use sum_set
+from Rattle.solver.specs use entries
+from RattleGenerated.Prelude use List, Some, [], length, take, ℕ, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?, length-take, set
+from std.Path use sym
+
+-- If one list changes, the sum changes by as much, also if the lists are seen as slices.
+pub changed : {A : Type 0} {old new : List (List A)} {before after : List (List A)} {at : ℕ} {list list' : List A}
+    → before ≡ old
+    → after ≡ new
+    → after ≡ set before at list'
+    → get_elem? before at ≡ Some list
+    → entries new + length list ≡ entries old + length list'
+changed {before} {at} {list'} one other same found =
+    rw (sym one, sym other, same) (sum_set length before at list' found)
+
+pub popped : (list : List ℕ) {last : ℕ} {left : ℕ}
+    → get_elem? list (length list - 1) ≡ Some last
+    → left ≡ length (take (length list - 1) list)
+    → left + 1 ≡ length list
+popped [] found _ = absurd grind
+popped (first ∷ rest) _ is = grind (is, length-take)
+
+pub no_longer : (list : List ℕ) (count : ℕ) → length (take count list) ≤ length list
+no_longer list count = grind (length-take)

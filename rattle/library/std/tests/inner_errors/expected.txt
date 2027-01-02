@@ -1,0 +1,19 @@
+refused with 7 PermissionDenied None Some(7)
+true
+false
+true
+refused with 7
+7
+refused with 8 Other a key is missing
+refused with 8 Other
+8 Some(Missing("a key"))
+bad header true None
+bad header
+bad header
+bad tail
+bad tail
+true true
+Some(2)
+true true
+refused with 9 PermissionDenied Some(9)
+Some(1) Some(2)

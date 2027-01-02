@@ -1,0 +1,532 @@
+digest 0.11.3, MIT OR Apache-2.0, https://github.com/RustCrypto/traits
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/block_api/ct_variable.rs
++++ b/src/block_api/ct_variable.rs
+@@ -74,7 +74,7 @@
+ {
+     #[inline]
+     fn update_blocks(&mut self, blocks: &[Block<Self>]) {
+-        self.inner.update_blocks(blocks);
++        UpdateCore::update_blocks(&mut self.inner, blocks);
+     }
+ }
+ 
+@@ -91,6 +91,7 @@
+     T: VariableOutputCore,
+     OutSize: ArraySize + IsLessOrEqual<T::OutputSize, Output = True>,
+ {
++    type BufferSize = T::BufferSize;
+     type BufferKind = T::BufferKind;
+ }
+ 
+@@ -102,8 +103,8 @@
+     #[inline]
+     fn finalize_fixed_core(
+         &mut self,
+-        buffer: &mut Buffer<Self>,
+-        out: &mut Array<u8, Self::OutputSize>,
++        buffer: &mut block_buffer::BlockBuffer<T::BufferSize, T::BufferKind>,
++        out: &mut common::Output<Self>,
+     ) {
+         let mut full_res = Default::default();
+         self.inner.finalize_variable_core(buffer, &mut full_res);
+@@ -124,7 +125,7 @@
+     #[inline]
+     fn default() -> Self {
+         Self {
+-            inner: T::new(OutSize::USIZE).unwrap(),
++            inner: T::new(OutSize::USIZE()).unwrap(),
+             _out: PhantomData,
+         }
+     }
+@@ -138,7 +139,7 @@
+     #[inline]
+     fn new_customized(customization: &[u8]) -> Self {
+         Self {
+-            inner: T::new_customized(customization, OutSize::USIZE),
++            inner: T::new_customized(customization, OutSize::USIZE()),
+             _out: PhantomData,
+         }
+     }
+@@ -163,7 +164,7 @@
+     fn write_alg_name(f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         T::write_alg_name(f)?;
+         f.write_str("_")?;
+-        write!(f, "{}", OutSize::USIZE)
++        write!(f, "{}", OutSize::USIZE())
+     }
+ }
+ 
+@@ -185,21 +186,3 @@
+     }
+ }
+ 
+-impl<T, OutSize> SerializableState for CtOutWrapper<T, OutSize>
+-where
+-    T: VariableOutputCore + SerializableState,
+-    OutSize: ArraySize + IsLessOrEqual<T::OutputSize, Output = True>,
+-{
+-    type SerializedStateSize = <T as SerializableState>::SerializedStateSize;
+-
+-    fn serialize(&self) -> SerializedState<Self> {
+-        self.inner.serialize()
+-    }
+-
+-    fn deserialize(
+-        serialized_state: &SerializedState<Self>,
+-    ) -> Result<Self, DeserializeStateError> {
+-        let _out = PhantomData;
+-        T::deserialize(serialized_state).map(|inner| Self { inner, _out })
+-    }
+-}
+--- a/src/block_api.rs
++++ b/src/block_api.rs
+@@ -16,7 +16,7 @@
+ 
+ /// Buffer type used by type which implements [`BufferKindUser`].
+ pub type Buffer<S> =
+-    BlockBuffer<<S as BlockSizeUser>::BlockSize, <S as BufferKindUser>::BufferKind>;
++    BlockBuffer<<S as BufferKindUser>::BufferSize, <S as BufferKindUser>::BufferKind>;
+ 
+ /// Types which consume data in blocks.
+ pub trait UpdateCore: BlockSizeUser {
+@@ -24,59 +24,14 @@
+     fn update_blocks(&mut self, blocks: &[Block<Self>]);
+ }
+ 
+-/// Sub-trait of [`BlockSizeUser`] implemented if `BlockSize` is
+-/// bigger than `U0` and smaller than `U256`.
+-///
+-/// This trait relies on the hack suggested [here][0] to work around
+-/// the long standing Rust issue regarding non-propagation of `where` bounds.
+-///
+-/// [0]: https://github.com/rust-lang/rust/issues/20671#issuecomment-1905186183
+-pub trait SmallBlockSizeUser:
+-    BlockSizeUser<BlockSize = <Self as SmallBlockSizeUser>::_BlockSize>
+-{
+-    /// Helper associated type equal to `<Self as BlockSizeUser>::BlockSize`.
+-    type _BlockSize: BlockSizes;
+-}
+-
+-impl<T: BlockSizeUser> SmallBlockSizeUser for T
+-where
+-    T::BlockSize: BlockSizes,
+-{
+-    type _BlockSize = T::BlockSize;
+-}
+-
+ /// Types which use [`BlockBuffer`] functionality.
+-pub trait BufferKindUser: SmallBlockSizeUser {
++pub trait BufferKindUser: BlockSizeUser {
++    /// The block size again, with the bound that the buffer needs.
++    type BufferSize: BlockSizes;
+     /// Block buffer kind over which type operates.
+     type BufferKind: BufferKind;
+ }
+ 
+-/// Trait implemented by eager hashes which expose their block-level core.
+-pub trait EagerHash: SmallBlockSizeUser + Digest + Clone {
+-    /// Block-level core type of the hash.
+-    type Core: HashMarker
+-        + UpdateCore
+-        + FixedOutputCore
+-        + SmallBlockSizeUser<_BlockSize = <Self as SmallBlockSizeUser>::_BlockSize>
+-        + BufferKindUser<BufferKind = Eager>
+-        + Default
+-        + Clone;
+-}
+-
+-impl<T> EagerHash for T
+-where
+-    T: CoreProxy + SmallBlockSizeUser + Digest + Clone,
+-    <T as CoreProxy>::Core: HashMarker
+-        + UpdateCore
+-        + FixedOutputCore
+-        + SmallBlockSizeUser<_BlockSize = <T as SmallBlockSizeUser>::_BlockSize>
+-        + BufferKindUser<BufferKind = Eager>
+-        + Default
+-        + Clone,
+-{
+-    type Core = T::Core;
+-}
+-
+ /// Core trait for hash functions with fixed output size.
+ pub trait FixedOutputCore: UpdateCore + BufferKindUser + OutputSizeUser {
+     /// Finalize state using remaining data stored in the provided block buffer,
+--- a/src/buffer_macros/fixed.rs
++++ b/src/buffer_macros/fixed.rs
+@@ -60,7 +60,7 @@
+         $crate::buffer_fixed!(
+             impl_inner: $name$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)?($core_ty);
+             BaseFixedTraits AlgorithmName Default Clone HashMarker
+-            Reset FixedOutputReset SerializableState ZeroizeOnDrop $($trait_name)*;
++            Reset FixedOutputReset ZeroizeOnDrop $($trait_name)*;
+         );
+     };
+ 
+@@ -131,10 +131,10 @@
+         ($core_ty:ty);
+         AlgorithmName $($trait_name:ident)*;
+     ) => {
+-        impl$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)? $crate::common::AlgorithmName for $name$(< $( $lt ),+ >)? {
++        impl$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)? $crate::common_api::AlgorithmName for $name$(< $( $lt ),+ >)? {
+             #[inline]
+             fn write_alg_name(f: &mut core::fmt::Formatter<'_>) -> Result<(), core::fmt::Error> {
+-                <$core_ty as $crate::common::AlgorithmName>::write_alg_name(f)
++                <$core_ty as $crate::common_api::AlgorithmName>::write_alg_name(f)
+             }
+         }
+ 
+@@ -149,7 +149,7 @@
+         BlockSizeUser $($trait_name:ident)*;
+     ) => {
+         impl$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)? $crate::block_api::BlockSizeUser for $name$(< $( $lt ),+ >)? {
+-            type BlockSize = <$core_ty as $crate::common::BlockSizeUser>::BlockSize;
++            type BlockSize = <$core_ty as $crate::common_api::BlockSizeUser>::BlockSize;
+         }
+ 
+         $crate::buffer_fixed!(impl_inner: $name$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)?($core_ty); $($trait_name)*;);
+@@ -333,15 +333,15 @@
+         ($core_ty:ty);
+         InnerInit $($trait_name:ident)*;
+     ) => {
+-        impl$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)? $crate::common::InnerUser for $name$(< $( $lt ),+ >)? {
+-            type Inner = <$core_ty as $crate::common::InnerUser>::Inner;
++        impl$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)? $crate::common_api::InnerUser for $name$(< $( $lt ),+ >)? {
++            type Inner = <$core_ty as $crate::common_api::InnerUser>::Inner;
+         }
+ 
+-        impl$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)? $crate::common::InnerInit for $name$(< $( $lt ),+ >)? {
++        impl$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)? $crate::common_api::InnerInit for $name$(< $( $lt ),+ >)? {
+             #[inline]
+             fn inner_init(inner: Self::Inner) -> Self {
+                 Self {
+-                    core: <$core_ty as $crate::common::InnerInit>::inner_init(inner),
++                    core: <$core_ty as $crate::common_api::InnerInit>::inner_init(inner),
+                     buffer: Default::default(),
+                 }
+             }
+@@ -357,8 +357,8 @@
+         ($core_ty:ty);
+         KeyInit $($trait_name:ident)*;
+     ) => {
+-        impl$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)? $crate::common::KeySizeUser for $name$(< $( $lt ),+ >)? {
+-            type KeySize = <$core_ty as $crate::common::KeySizeUser>::KeySize;
++        impl$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)? $crate::common_api::KeySizeUser for $name$(< $( $lt ),+ >)? {
++            type KeySize = <$core_ty as $crate::common_api::KeySizeUser>::KeySize;
+         }
+ 
+         impl$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)? $crate::KeyInit for $name$(< $( $lt ),+ >)? {
+@@ -425,9 +425,9 @@
+         ($core_ty:ty);
+         SerializableState $($trait_name:ident)*;
+     ) => {
+-        impl$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)? $crate::common::hazmat::SerializableState for $name$(< $( $lt ),+ >)? {
++        impl$(< $( $lt $( : $clt $(+ $dlt )* )? ),+ >)? $crate::common_api::hazmat::SerializableState for $name$(< $( $lt ),+ >)? {
+             type SerializedStateSize = $crate::typenum::Sum<
+-                <$core_ty as $crate::common::hazmat::SerializableState>::SerializedStateSize,
++                <$core_ty as $crate::common_api::hazmat::SerializableState>::SerializedStateSize,
+                 $crate::block_buffer::SerializedBufferSize<
+                     <$core_ty as $crate::block_api::BlockSizeUser>::BlockSize,
+                     <$core_ty as $crate::block_api::BufferKindUser>::BufferKind,
+@@ -435,7 +435,7 @@
+             >;
+ 
+             #[inline]
+-            fn serialize(&self) -> $crate::common::hazmat::SerializedState<Self> {
++            fn serialize(&self) -> $crate::common_api::hazmat::SerializedState<Self> {
+                 let serialized_core = self.core.serialize();
+                 let serialized_buf = self.buffer.serialize();
+                 serialized_core.concat(serialized_buf)
+@@ -443,9 +443,9 @@
+ 
+             #[inline]
+             fn deserialize(
+-                serialized_state: &$crate::common::hazmat::SerializedState<Self>,
+-            ) -> Result<Self, $crate::common::hazmat::DeserializeStateError> {
+-                use $crate::common::hazmat::{SerializableState, DeserializeStateError};
++                serialized_state: &$crate::common_api::hazmat::SerializedState<Self>,
++            ) -> Result<Self, $crate::common_api::hazmat::DeserializeStateError> {
++                use $crate::common_api::hazmat::{SerializableState, DeserializeStateError};
+ 
+                 let (serialized_core, serialized_buf) = serialized_state
+                     .split_ref::<<$core_ty as SerializableState>::SerializedStateSize>();
+--- a/src/buffer_macros/variable.rs
++++ b/src/buffer_macros/variable.rs
+@@ -30,13 +30,13 @@
+             }
+         }
+ 
+-        impl<$out_size> $crate::common::AlgorithmName for $name<$out_size>
++        impl<$out_size> $crate::common_api::AlgorithmName for $name<$out_size>
+         where
+             $out_size: $crate::array::ArraySize + $crate::typenum::IsLessOrEqual<$max_size, Output = $crate::typenum::True>,
+         {
+             #[inline]
+             fn write_alg_name(f: &mut core::fmt::Formatter<'_>) -> Result<(), core::fmt::Error> {
+-                <$core_ty as $crate::common::AlgorithmName>::write_alg_name(f)
++                <$core_ty as $crate::common_api::AlgorithmName>::write_alg_name(f)
+             }
+         }
+ 
+@@ -81,7 +81,7 @@
+         where
+             $out_size: $crate::array::ArraySize + $crate::typenum::IsLessOrEqual<$max_size, Output = $crate::typenum::True>,
+         {
+-            type BlockSize = <$core_ty as $crate::common::BlockSizeUser>::BlockSize;
++            type BlockSize = <$core_ty as $crate::common_api::BlockSizeUser>::BlockSize;
+         }
+ 
+         impl<$out_size> $crate::OutputSizeUser for $name<$out_size>
+@@ -172,12 +172,12 @@
+             max_size: $max_size;
+         );
+ 
+-        impl<$out_size> $crate::common::hazmat::SerializableState for $name<$out_size>
++        impl<$out_size> $crate::common_api::hazmat::SerializableState for $name<$out_size>
+         where
+             $out_size: $crate::array::ArraySize + $crate::typenum::IsLessOrEqual<$max_size, Output = $crate::typenum::True>,
+         {
+             type SerializedStateSize = $crate::typenum::Sum<
+-                <$core_ty as $crate::common::hazmat::SerializableState>::SerializedStateSize,
++                <$core_ty as $crate::common_api::hazmat::SerializableState>::SerializedStateSize,
+                 $crate::block_buffer::SerializedBufferSize<
+                     <$core_ty as $crate::block_api::BlockSizeUser>::BlockSize,
+                     <$core_ty as $crate::block_api::BufferKindUser>::BufferKind,
+@@ -185,7 +185,7 @@
+             >;
+ 
+             #[inline]
+-            fn serialize(&self) -> $crate::common::hazmat::SerializedState<Self> {
++            fn serialize(&self) -> $crate::common_api::hazmat::SerializedState<Self> {
+                 let serialized_core = self.core.serialize();
+                 let serialized_buf = self.buffer.serialize();
+                 serialized_core.concat(serialized_buf)
+@@ -193,9 +193,9 @@
+ 
+             #[inline]
+             fn deserialize(
+-                serialized_state: &$crate::common::hazmat::SerializedState<Self>,
+-            ) -> Result<Self, $crate::common::hazmat::DeserializeStateError> {
+-                use $crate::common::hazmat::{SerializableState, DeserializeStateError};
++                serialized_state: &$crate::common_api::hazmat::SerializedState<Self>,
++            ) -> Result<Self, $crate::common_api::hazmat::DeserializeStateError> {
++                use $crate::common_api::hazmat::{SerializableState, DeserializeStateError};
+ 
+                 let (serialized_core, serialized_buf) = serialized_state
+                     .split_ref::<<$core_ty as SerializableState>::SerializedStateSize>();
+--- a/src/buffer_macros/xof.rs
++++ b/src/buffer_macros/xof.rs
+@@ -76,7 +76,7 @@
+     ) => {
+         $crate::buffer_xof!(
+             impl_inner: $name($core_ty);
+-            Debug AlgorithmName Clone Default BlockSizeUser CoreProxy HashMarker Update SerializableState Reset ExtendableOutputReset $($trait_name)* ;
++            Debug AlgorithmName Clone Default BlockSizeUser CoreProxy HashMarker Update Reset ExtendableOutputReset $($trait_name)* ;
+         );
+     };
+ 
+@@ -111,10 +111,10 @@
+         impl_inner: $name:ident($core_ty:ty);
+         AlgorithmName $($trait_name:ident)*;
+     ) => {
+-        impl $crate::common::AlgorithmName for $name {
++        impl $crate::common_api::AlgorithmName for $name {
+             #[inline]
+             fn write_alg_name(f: &mut core::fmt::Formatter<'_>) -> Result<(), core::fmt::Error> {
+-                <$core_ty as $crate::common::AlgorithmName>::write_alg_name(f)
++                <$core_ty as $crate::common_api::AlgorithmName>::write_alg_name(f)
+             }
+         }
+ 
+@@ -181,7 +181,7 @@
+         BlockSizeUser $($trait_name:ident)*;
+     ) => {
+         impl $crate::block_api::BlockSizeUser for $name {
+-            type BlockSize = <$core_ty as $crate::common::BlockSizeUser>::BlockSize;
++            type BlockSize = <$core_ty as $crate::common_api::BlockSizeUser>::BlockSize;
+         }
+ 
+         $crate::buffer_xof!(impl_inner: $name($core_ty); $($trait_name)*;);
+@@ -281,9 +281,9 @@
+         impl_inner: $name:ident($core_ty:ty);
+         SerializableState $($trait_name:ident)*;
+     ) => {
+-        impl $crate::common::hazmat::SerializableState for $name {
++        impl $crate::common_api::hazmat::SerializableState for $name {
+             type SerializedStateSize = $crate::typenum::Sum<
+-                <$core_ty as $crate::common::hazmat::SerializableState>::SerializedStateSize,
++                <$core_ty as $crate::common_api::hazmat::SerializableState>::SerializedStateSize,
+                 $crate::block_buffer::SerializedBufferSize<
+                     <$core_ty as $crate::block_api::BlockSizeUser>::BlockSize,
+                     <$core_ty as $crate::block_api::BufferKindUser>::BufferKind,
+@@ -291,7 +291,7 @@
+             >;
+ 
+             #[inline]
+-            fn serialize(&self) -> $crate::common::hazmat::SerializedState<Self> {
++            fn serialize(&self) -> $crate::common_api::hazmat::SerializedState<Self> {
+                 let serialized_core = self.core.serialize();
+                 let serialized_buf = self.buffer.serialize();
+                 serialized_core.concat(serialized_buf)
+@@ -299,9 +299,9 @@
+ 
+             #[inline]
+             fn deserialize(
+-                serialized_state: &$crate::common::hazmat::SerializedState<Self>,
+-            ) -> Result<Self, $crate::common::hazmat::DeserializeStateError> {
+-                use $crate::common::hazmat::{SerializableState, DeserializeStateError};
++                serialized_state: &$crate::common_api::hazmat::SerializedState<Self>,
++            ) -> Result<Self, $crate::common_api::hazmat::DeserializeStateError> {
++                use $crate::common_api::hazmat::{SerializableState, DeserializeStateError};
+ 
+                 let (serialized_core, serialized_buf) = serialized_state
+                     .split_ref::<<$core_ty as SerializableState>::SerializedStateSize>();
+--- a/src/dev.rs
++++ b/src/dev.rs
+@@ -65,7 +65,7 @@
+ 
+             let mut h = <$hasher>::new();
+ 
+-            h.update(&[0x13; <$hasher as BlockSizeUser>::BlockSize::USIZE + 1]);
++            h.update(&[0x13; <$hasher as BlockSizeUser>::BlockSize::USIZE() + 1]);
+ 
+             let serialized_state = h.serialize();
+             let expected = include_bytes!(concat!("data/", stringify!($name), ".bin"));
+@@ -73,11 +73,11 @@
+ 
+             let mut h = <$hasher>::deserialize(&serialized_state).unwrap();
+ 
+-            h.update(&[0x13; <$hasher as BlockSizeUser>::BlockSize::USIZE + 1]);
++            h.update(&[0x13; <$hasher as BlockSizeUser>::BlockSize::USIZE() + 1]);
+             let output1 = h.finalize();
+ 
+             let mut h = <$hasher>::new();
+-            h.update(&[0x13; 2 * (<$hasher as BlockSizeUser>::BlockSize::USIZE + 1)]);
++            h.update(&[0x13; 2 * (<$hasher as BlockSizeUser>::BlockSize::USIZE() + 1)]);
+             let output2 = h.finalize();
+ 
+             assert_eq!(output1, output2);
+@@ -100,19 +100,19 @@
+ 
+             let mut h = <$hasher>::new(HASH_OUTPUT_SIZE).unwrap();
+ 
+-            h.update(&[0x13; <$hasher as BlockSizeUser>::BlockSize::USIZE + 1]);
++            h.update(&[0x13; <$hasher as BlockSizeUser>::BlockSize::USIZE() + 1]);
+ 
+             let serialized_state = h.serialize();
+             assert_eq!(serialized_state.as_slice(), $expected_serialized_state);
+ 
+             let mut h = <$hasher>::deserialize(&serialized_state).unwrap();
+ 
+-            h.update(&[0x13; <$hasher as BlockSizeUser>::BlockSize::USIZE + 1]);
++            h.update(&[0x13; <$hasher as BlockSizeUser>::BlockSize::USIZE() + 1]);
+             let mut output1 = [0; HASH_OUTPUT_SIZE];
+             h.finalize_variable(&mut output1).unwrap();
+ 
+             let mut h = <$hasher>::new(HASH_OUTPUT_SIZE).unwrap();
+-            h.update(&[0x13; 2 * (<$hasher as BlockSizeUser>::BlockSize::USIZE + 1)]);
++            h.update(&[0x13; 2 * (<$hasher as BlockSizeUser>::BlockSize::USIZE() + 1)]);
+             let mut output2 = [0; HASH_OUTPUT_SIZE];
+             h.finalize_variable(&mut output2).unwrap();
+ 
+--- a/src/digest.rs
++++ b/src/digest.rs
+@@ -68,7 +68,7 @@
+         Self: Default + Sized,
+     {
+         let mut h = Self::default();
+-        h.update(data.as_ref());
++        Update::update(&mut h, data.as_ref());
+         h
+     }
+ 
+@@ -125,7 +125,7 @@
+     #[inline]
+     fn digest(data: impl AsRef<[u8]>) -> Output<Self> {
+         let mut hasher = Self::default();
+-        hasher.update(data.as_ref());
++        Update::update(&mut hasher, data.as_ref());
+         hasher.finalize()
+     }
+ }
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -59,7 +59,9 @@
+ 
+ #[cfg(feature = "block-api")]
+ pub use block_buffer;
+-pub use common;
++pub mod common_api {
++    pub use common::*;
++}
+ #[cfg(feature = "oid")]
+ pub use const_oid;
+ 
+--- a/src/mac.rs
++++ b/src/mac.rs
+@@ -138,7 +138,7 @@
+     #[inline]
+     fn verify_slice(self, tag: &[u8]) -> Result<(), MacError> {
+         let n = tag.len();
+-        if n != Self::OutputSize::USIZE {
++        if n != Self::OutputSize::USIZE() {
+             return Err(MacError);
+         }
+         let choice = self.finalize_fixed().as_slice().ct_eq(tag);
+@@ -151,7 +151,7 @@
+         Self: FixedOutputReset,
+     {
+         let n = tag.len();
+-        if n != Self::OutputSize::USIZE {
++        if n != Self::OutputSize::USIZE() {
+             return Err(MacError);
+         }
+         let choice = self.finalize_fixed_reset().as_slice().ct_eq(tag);
+@@ -160,7 +160,7 @@
+ 
+     fn verify_truncated_left(self, tag: &[u8]) -> Result<(), MacError> {
+         let n = tag.len();
+-        if n == 0 || n > Self::OutputSize::USIZE {
++        if n == 0 || n > Self::OutputSize::USIZE() {
+             return Err(MacError);
+         }
+         let choice = self.finalize_fixed()[..n].ct_eq(tag);
+@@ -170,10 +170,10 @@
+ 
+     fn verify_truncated_right(self, tag: &[u8]) -> Result<(), MacError> {
+         let n = tag.len();
+-        if n == 0 || n > Self::OutputSize::USIZE {
++        if n == 0 || n > Self::OutputSize::USIZE() {
+             return Err(MacError);
+         }
+-        let m = Self::OutputSize::USIZE - n;
++        let m = Self::OutputSize::USIZE() - n;
+         let choice = self.finalize_fixed()[m..].ct_eq(tag);
+ 
+         if choice.into() { Ok(()) } else { Err(MacError) }
+--- a/src/xof_fixed.rs
++++ b/src/xof_fixed.rs
+@@ -132,21 +132,3 @@
+     }
+ }
+ 
+-impl<T: ExtendableOutput + SerializableState, S: ArraySize> SerializableState
+-    for XofFixedWrapper<T, S>
+-{
+-    type SerializedStateSize = T::SerializedStateSize;
+-
+-    fn serialize(&self) -> common::hazmat::SerializedState<Self> {
+-        self.hash.serialize()
+-    }
+-
+-    fn deserialize(
+-        serialized_state: &common::hazmat::SerializedState<Self>,
+-    ) -> Result<Self, common::hazmat::DeserializeStateError> {
+-        T::deserialize(serialized_state).map(|hash| Self {
+-            hash,
+-            size: PhantomData,
+-        })
+-    }
+-}

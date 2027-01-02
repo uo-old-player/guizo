@@ -1,0 +1,361 @@
+// A recursive descent parser. The tree owns all its strings and containers.
+pub mod byte_array;
+pub mod document;
+pub mod direct;
+
+use crate::{Error, MAX_DEPTH, Number, number};
+use std::collections::BTreeMap;
+use std::simd::prelude::{SimdPartialEq, SimdPartialOrd, i8x32, u8x32, u8x64};
+ghost { from native.List use replicate };
+ghost { from std.Bool use not };
+ghost { from Rattle.rason.specs.Strings use stop_ascii, plain };
+ghost { from Rattle.core.specs.Numbers.Simd use any, leading_unset };
+ghost { from std.List use map, zip_with };
+
+#[derive(Drop)]
+pub enum Value {
+    Null,
+    Bool(bool),
+    Number(Number),
+    String(String),
+    Array(Vec<Value>),
+    Object(BTreeMap<String, Value>),
+}
+
+#[derive(Drop)]
+struct Parser<'a> {
+    input: &'a [u8],
+    pos: usize,
+}
+
+pub fn from_str(text: &str) -> Result<Value, Error> {
+    from_slice(text.as_bytes())
+}
+
+pub fn from_slice(input: &[u8]) -> Result<Value, Error> {
+    let mut p = Parser { input, pos: 0 };
+    let value = p.value(MAX_DEPTH)?;
+    p.space();
+    if p.pos == input.len() { Ok(value) } else { Err(Error::Syntax(p.pos)) }
+}
+
+#[inline(always)]
+#[total]
+fn whitespace(byte: u8) -> bool
+    ensures { result ≡ specs.whitespace byte }
+{
+    byte == b' ' || byte == b'\t' || byte == b'\n' || byte == b'\r'
+}
+
+#[inline(always)]
+#[total]
+fn spaces(block: u8x64) -> bool
+    ensures { result ≡ true → block ≡ replicate 64 32 }
+{
+    block == u8x64::splat(b' ')
+}
+
+#[inline(always)]
+#[total]
+fn indentation(block: u8x32) -> Option<usize>
+    ensures fits { (i : ℕ) → result ≡ Some i → i < 32 }
+    ensures first {
+        let flags = map not (zip_with eqb block (replicate 32 32)) in
+        result ≡ cond (any flags) (Some (leading_unset flags)) None
+    }
+    ensures prefix { (i : ℕ) → result ≡ Some i → take i block ≡ replicate i 32 }
+{
+    (!block.simd_eq(u8x32::splat(b' '))).first_set()
+}
+
+#[inline(always)]
+#[total]
+fn space_stop(block: u8x32) -> Option<usize>
+    ensures fits { (i : ℕ) → result ≡ Some i → i < 32 }
+    ensures first {
+        let flags = map not (map specs.whitespace block) in
+        result ≡ cond (any flags) (Some (leading_unset flags)) None
+    }
+{
+    let gaps = block.simd_eq(u8x32::splat(b' '))
+        | block.simd_eq(u8x32::splat(b'\t'))
+        | block.simd_eq(u8x32::splat(b'\n'))
+        | block.simd_eq(u8x32::splat(b'\r'));
+    (!gaps).first_set()
+}
+
+#[inline(always)]
+#[total]
+fn ascii_count(block: u8x32) -> usize
+    ensures fits { result ≤ 32 }
+    ensures count { result ≡ leading_unset (map stop_ascii block) }
+{
+    // Bytes with the high bit set are negative as i8. One signed
+    // comparison catches both those bytes and unescaped ASCII controls.
+    let stop = block.cast_signed().simd_lt(i8x32::splat(32))
+        | block.simd_eq(u8x32::splat(b'"'))
+        | block.simd_eq(u8x32::splat(b'\\'));
+    stop.first_set().unwrap_or(32)
+}
+
+#[inline(always)]
+#[total]
+fn ascii_prefix(bytes: &[u8]) -> &str
+    ensures fits { length result.now ≤ length bytes.now }
+    ensures exact { result.now ≡ take (length result.now) bytes.now }
+    ensures clean { plain result.now ≡ true }
+{
+    let mut i = 0;
+    let mut full = true;
+    while full && bytes.len() - i >= 32 {
+        let n = ascii_count(u8x32::from_slice(&bytes[i..]));
+        if n == 32 {
+            i += 32;
+        } else {
+            i += n;
+            full = false;
+        }
+    }
+    // The loop invariant proves this exact prefix contains only plain
+    // ASCII. The first non-ASCII byte belongs to the UTF-8 path below.
+    unsafe { std::str::from_utf8_unchecked(&bytes[..i]) }
+}
+
+impl<'a> Parser<'a> {
+    // NUL cannot begin a token. Only from_slice() decides whether we reached EOF.
+    #[inline(always)]
+    fn peek(&self) -> u8 {
+        if self.pos < self.input.len() { self.input[self.pos] } else { 0 }
+    }
+
+    #[inline(always)]
+    fn next(&mut self) -> Option<u8> {
+        if self.pos >= self.input.len() {
+            return None;
+        }
+        let byte = self.input[self.pos];
+        self.pos += 1;
+        Some(byte)
+    }
+
+    #[inline(always)]
+    fn eat(&mut self, byte: u8) -> bool {
+        if self.pos < self.input.len() && self.input[self.pos] == byte {
+            self.pos += 1;
+            return true;
+        }
+        false
+    }
+
+    #[inline(always)]
+    fn space(&mut self) {
+        if self.pos >= self.input.len() { return; }
+        let byte = self.input[self.pos];
+        // Most compact inputs have a token here. Only bytes through
+        // ASCII space need the exact JSON whitespace test.
+        if byte > b' ' || !whitespace(byte) { return; }
+        self.pos += 1;
+        if whitespace(self.peek()) { self.long_space(); }
+    }
+
+    fn long_space(&mut self) {
+        // After a line break, a run of spaces often fills less than one
+        // vector. Leave mixed whitespace and long padding to the full scan.
+        if self.pos < self.input.len() && self.input.len() - self.pos >= 32 {
+            let block = u8x32::from_slice(&self.input[self.pos..]);
+            if let Some(n) = indentation(block) {
+                if self.input[self.pos + n] > 32 {
+                    self.pos += n;
+                    return;
+                }
+            }
+        }
+        self.mixed_space();
+    }
+
+    #[inline(never)]
+    fn mixed_space(&mut self) {
+        while self.pos < self.input.len() && self.input.len() - self.pos >= 32 {
+            if let Some(n) = space_stop(u8x32::from_slice(&self.input[self.pos..])) {
+                self.pos += n;
+                return;
+            }
+            self.pos += 32;
+            // After a full block, handle padding with a single comparison.
+            while self.pos < self.input.len() && self.input.len() - self.pos >= 64 {
+                if !spaces(u8x64::from_slice(&self.input[self.pos..])) { break; }
+                self.pos += 64;
+            }
+        }
+        while self.pos < self.input.len() && whitespace(self.input[self.pos]) { self.pos += 1; }
+    }
+
+    #[inline(always)]
+    fn more(&mut self, close: u8) -> Result<bool, Error> {
+        self.space();
+        if self.pos >= self.input.len() { return Err(Error::Syntax(self.pos)); }
+        let separator = self.input[self.pos];
+        if separator == close {
+            self.pos += 1;
+            return Ok(false);
+        }
+        if separator != b',' { return Err(Error::Syntax(self.pos)); }
+        self.pos += 1;
+        self.space();
+        Ok(true)
+    }
+
+    fn literal(&mut self, word: &[u8]) -> Result<(), Error> {
+        for &byte in word {
+            if !self.eat(byte) {
+                return Err(Error::Syntax(self.pos));
+            }
+        }
+        Ok(())
+    }
+
+    fn value(&mut self, depth: u8) -> Result<Value, Error> {
+        self.space();
+        match self.peek() {
+            b'n' => { self.literal(b"null")?; Ok(Value::Null) }
+            b't' => { self.literal(b"true")?; Ok(Value::Bool(true)) }
+            b'f' => { self.literal(b"false")?; Ok(Value::Bool(false)) }
+            b'"' => Ok(Value::String(self.string().ok_or(Error::Syntax(self.pos))?)),
+            b'-' | b'0'..=b'9' => Ok(Value::Number(self.number().ok_or(Error::Syntax(self.pos))?)),
+            b'[' => {
+                if depth == 0 { return Err(Error::DepthLimit); }
+                self.eat(b'[');
+                self.array(depth - 1)
+            }
+            b'{' => {
+                if depth == 0 { return Err(Error::DepthLimit); }
+                self.eat(b'{');
+                self.object(depth - 1)
+            }
+            _ => Err(Error::Syntax(self.pos)),
+        }
+    }
+
+    fn array(&mut self, depth: u8) -> Result<Value, Error> {
+        let mut items = Vec::new();
+        self.space();
+        if !self.eat(b']') {
+            loop {
+                items.push(self.value(depth)?);
+                self.space();
+                if self.eat(b']') { break; }
+                if !self.eat(b',') { return Err(Error::Syntax(self.pos)); }
+            }
+        }
+        Ok(Value::Array(items))
+    }
+
+    fn object(&mut self, depth: u8) -> Result<Value, Error> {
+        let mut fields = BTreeMap::new();
+        self.space();
+        if !self.eat(b'}') {
+            loop {
+                self.space();
+                let key = self.string().ok_or(Error::Syntax(self.pos))?;
+                self.space();
+                if !self.eat(b':') { return Err(Error::Syntax(self.pos)); }
+                fields.insert(key, self.value(depth)?);
+                self.space();
+                if self.eat(b'}') { break; }
+                if !self.eat(b',') { return Err(Error::Syntax(self.pos)); }
+            }
+        }
+        Ok(Value::Object(fields))
+    }
+
+    fn number(&mut self) -> Option<Number> {
+        if self.pos >= self.input.len() { return None; }
+        let (number, used) = number::prefix(&self.input[self.pos..])?;
+        self.pos += used;
+        Some(number)
+    }
+
+    fn hex4(&mut self) -> Option<u32> {
+        let mut code = 0u32;
+        for _ in 0..4 {
+            let digit = char::from(self.next()?).to_digit(16)?;
+            code = (code << 4) | digit;
+        }
+        Some(code)
+    }
+
+    fn escape(&mut self) -> Option<char> {
+        match self.next()? {
+            b'u' => {
+                let high = self.hex4()?;
+                if high >= 0xd800 && high <= 0xdbff {
+                    if !self.eat(b'\\') || !self.eat(b'u') { return None; }
+                    let low = self.hex4()?;
+                    if low < 0xdc00 || low > 0xdfff { return None; }
+                    return char::from_u32(crate::strings::pair(high, low));
+                }
+                char::from_u32(high)
+            }
+            code => crate::strings::decode(code),
+        }
+    }
+
+    // Stop at a quote, a backslash, or an illegal unescaped control byte.
+    // Validate complete runs so a UTF-8 scalar can span vector boundaries.
+    #[inline(always)]
+    fn string_run(&mut self) -> Option<&'a str> {
+        let start = self.pos;
+        if start < self.input.len() && self.input[start] < 128 && self.input.len() - start >= 32 {
+            let bytes = &self.input[start..];
+            let prefix = ascii_prefix(bytes);
+            self.pos += prefix.len();
+            if crate::strings::must_escape(self.peek()) { return Some(prefix); }
+            if prefix.len() >= 32 {
+                let (n, text) = crate::utf8::run(bytes, prefix.len());
+                self.pos = start + n;
+                return text;
+            }
+        }
+        self.string_tail(start)
+    }
+
+    fn string_tail(&mut self, start: usize) -> Option<&'a str> {
+        // Most keys and values fit in one vector. Check the delimiter
+        // before paying for the long-run validator.
+        if self.pos < self.input.len() && self.input.len() - self.pos >= 32 {
+            let block = u8x32::from_slice(&self.input[self.pos..]);
+            if let Some(i) = crate::strings::string_stop(block) {
+                self.pos += i;
+                return std::str::from_utf8(self.input.get(start..self.pos)?).ok();
+            }
+            let (n, text) = crate::utf8::run(self.input.get(start..)?, 0);
+            self.pos = start + n;
+            return text;
+        }
+        while self.pos < self.input.len() {
+            if crate::strings::must_escape(self.input[self.pos]) { break; }
+            self.pos += 1;
+        }
+        std::str::from_utf8(self.input.get(start..self.pos)?).ok()
+    }
+
+    fn string(&mut self) -> Option<String> {
+        if !self.eat(b'"') { return None; }
+        let first = self.string_run()?;
+        if self.eat(b'"') { return Some(String::from(first)); }
+        self.escaped_string(first)
+    }
+
+    fn escaped_string(&mut self, first: &str) -> Option<String> {
+        let mut out = String::from(first);
+        while self.eat(b'\\') {
+            out.push(self.escape()?);
+            // Adjacent escapes have an empty run between them.
+            if self.peek() != b'\\' {
+                out.push_str(self.string_run()?);
+                if self.eat(b'"') { return Some(out); }
+            }
+        }
+        None
+    }
+}

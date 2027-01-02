@@ -1,0 +1,153 @@
+//! Reads a text in one pass.
+
+ghost { use Rattle.coilcsv.specs.Csv as csv };
+ghost { use Rattle.coilcsv.specs.Machine as machine };
+ghost { from std.List use List, ◌∷◌ };
+ghost { from std.Option use none, some };
+
+/// What the bytes so far lead to.
+#[derive(Clone, Copy)]
+enum State {
+    /// The start of a line, which may also be the end of the text.
+    Line,
+    /// After a separator.
+    Start,
+    /// In a field without quotes.
+    Plain,
+    /// In a field with quotes.
+    Quoted,
+    /// After a quote in such a field, which ends it unless another one follows.
+    Closed,
+    /// After CR.
+    Return,
+}
+
+/// The records of a text, and `None` if it isn't CSV.
+pub fn read(text: &[u8], separator: u8) -> Option<Vec<Vec<Vec<u8>>>>
+    requires { csv.IsSeparator separator }
+    ensures { (records : _) → result ≡ some records ↔ csv.IsCsv separator text.now records }
+{
+    let mut records = Vec::new();
+    let mut fields = Vec::new();
+    let mut field = Vec::new();
+    let mut state = State::Line;
+    for &byte in text {
+        match step(state, byte, separator, &mut records, &mut fields, &mut field) {
+            Some(next) => state = next,
+            None => return None,
+        }
+    }
+    match state {
+        State::Quoted | State::Return => None,
+        State::Line => Some(records),
+        _ => {
+            end_record(&mut records, &mut fields, &mut field);
+            Some(records)
+        }
+    }
+}
+
+/// Where the text stops being CSV: the most bytes of it that some CSV text starts with. It is the length of the text
+/// if only something at the end is missing, like a closing quote. `None` if the text is CSV.
+pub fn fault(text: &[u8], separator: u8) -> Option<usize>
+    requires { csv.IsSeparator separator }
+    ensures none { result ≡ none → (records : _) × csv.IsCsv separator text.now records }
+    ensures some { (at : ℕ) → result ≡ some at → csv.FaultsAt separator text.now at }
+{
+    let mut records = Vec::new();
+    let mut fields = Vec::new();
+    let mut field = Vec::new();
+    let mut state = State::Line;
+    for index in 0..text.len() {
+        match step(state, text[index], separator, &mut records, &mut fields, &mut field) {
+            Some(next) => state = next,
+            None => return Some(index),
+        }
+    }
+    match state {
+        State::Quoted | State::Return => Some(text.len()),
+        _ => None,
+    }
+}
+
+/// Reads one byte. There is no next state if it can't be there.
+fn step(
+    state: State,
+    byte: u8,
+    separator: u8,
+    records: &mut Vec<Vec<Vec<u8>>>,
+    fields: &mut Vec<Vec<u8>>,
+    field: &mut Vec<u8>,
+) -> Option<State>
+    ensures {
+        (rest : List _)
+        → machine.resume separator state records.old fields.old field.old (byte ∷ rest)
+        ≡ machine.resume_if separator result records.new fields.new field.new rest
+    }
+{
+    match state {
+        State::Quoted => {
+            if byte == b'"' {
+                return Some(State::Closed);
+            }
+            field.push(byte);
+            return Some(State::Quoted);
+        }
+        State::Return => {
+            if byte != b'\n' {
+                return None;
+            }
+            end_record(records, fields, field);
+            return Some(State::Line);
+        }
+        _ => {}
+    }
+    if byte == separator {
+        end_field(fields, field);
+        return Some(State::Start);
+    }
+    if byte == b'\n' {
+        end_record(records, fields, field);
+        return Some(State::Line);
+    }
+    if byte == b'\r' {
+        return Some(State::Return);
+    }
+    match state {
+        State::Plain => {
+            if byte == b'"' {
+                return None;
+            }
+            field.push(byte);
+            Some(State::Plain)
+        }
+        State::Closed => {
+            if byte != b'"' {
+                return None;
+            }
+            field.push(byte);
+            Some(State::Quoted)
+        }
+        _ => {
+            if byte == b'"' {
+                return Some(State::Quoted);
+            }
+            field.push(byte);
+            Some(State::Plain)
+        }
+    }
+}
+
+fn end_field(fields: &mut Vec<Vec<u8>>, field: &mut Vec<u8>)
+    ensures { (fields.new ≡ fields.old ++ [ field.old ]) × (field.new ≡ []) }
+{
+    fields.push(std::mem::replace(field, Vec::new()));
+}
+
+fn end_record(records: &mut Vec<Vec<Vec<u8>>>, fields: &mut Vec<Vec<u8>>, field: &mut Vec<u8>)
+    ensures added { records.new ≡ records.old ++ [ fields.old ++ [ field.old ] ] }
+    ensures cleared { (fields.new ≡ []) × (field.new ≡ []) }
+{
+    end_field(fields, field);
+    records.push(std::mem::replace(fields, Vec::new()));
+}

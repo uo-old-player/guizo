@@ -1,0 +1,18 @@
+displaydoc 0.2.5, MIT OR Apache-2.0, https://github.com/yaahc/displaydoc
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/expand.rs
++++ b/src/expand.rs
+@@ -51,12 +51,6 @@
+             fn __displaydoc_display(&self) -> std::path::Display<'_>;
+         }
+ 
+-        impl PathToDisplayDoc for std::path::Path {
+-            fn __displaydoc_display(&self) -> std::path::Display<'_> {
+-                self.display()
+-            }
+-        }
+-
+         impl PathToDisplayDoc for std::path::PathBuf {
+             fn __displaydoc_display(&self) -> std::path::Display<'_> {
+                 self.display()

@@ -1,0 +1,58 @@
+//! Markdown to HTML that is safe to put into a page as it is.
+//!
+//! `render` reads CommonMark with GitHub's extensions - tables, strikethrough, task lists and autolinks, bare
+//! URLs and addresses included - and ends every line of a paragraph with a `<br>`. It is a port of what goldmark
+//! 1.8 does with its GFM extension and hard wraps, followed by what bluemonday's policy for user content lets
+//! through, and writes what the two write, byte for byte, but for the differences below.
+//!
+//! - Raw HTML is left out, blocks and inline tags alike.
+//! - A link or an image keeps its URL only if that is relative or has the scheme `http`, `https` or `mailto`,
+//!   written as Go's `net/url` writes it, and a link gets `rel="nofollow"`.
+//! - A `title`, an `alt` or a code block's language is dropped if it has characters other than letters, numbers,
+//!   white space and a few marks.
+//! - An ordered list's first number and a table column's alignment are not written.
+//!
+//! Where it differs from the two:
+//!
+//! - Block quotes and lists nest `block::MAX_DEPTH` deep, and a marker beyond that is text of a paragraph.
+//! - The parentheses in a link's bare destination nest 32 deep, and a destination with more is no link.
+//! - The definitions that reference links take add up to 100,000 bytes or to the length of the source, and a
+//!   reference beyond that is text. The tables get 65,536 empty cells where rows are shorter than their header,
+//!   and a row beyond that stays short.
+//! - A link that is left with no attribute is dropped with its `</a>`, where bluemonday, if that link holds an
+//!   image that it drops or another link, leaves a `</a>` behind or closes the other link with it.
+//!
+//! Nothing here panics or recurses on its input, and `render` always ends: the trees are numbered nodes that
+//! loops walk. Where goldmark looks ahead from every marker, and so takes time that grows with the square of a
+//! line's or a block's length, this remembers what the look ahead found, to the same result.
+//!
+//! The build proves three things of `render`, for every input. Its HTML is `specs.Safe`, which `specs/Lib.antt`
+//! defines: a list of fixed strings, escaped text, and tags whose attributes are from a list, with escaped
+//! values and URLs that a browser reads as relative or as `http`, `https` or `mailto`. It never panics. And it
+//! ends, since the crate is `#![total]`. Only `writer` adds bytes to the page, so the first follows from that
+//! module alone. A loop that walks a tree or takes lines from a reader ends by a count of steps, which starts
+//! at a bound that a right run doesn't reach; that the bound is enough is tested, and not proved.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod autolink;
+mod block;
+mod html;
+mod inline;
+mod linkref;
+mod page;
+mod reader;
+mod render;
+mod table;
+mod tables;
+mod tree;
+mod unicode;
+mod url;
+mod util;
+mod writer;
+
+pub use crate::page::render;
+
+#[cfg(test)]
+mod tests;

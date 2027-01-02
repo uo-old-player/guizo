@@ -1,0 +1,13 @@
+diff --git a/antt/kernels/proved/store/src/raw.rs b/antt/kernels/proved/store/src/raw.rs
+index 53177e339..fe468e12f 100644
+--- a/antt/kernels/proved/store/src/raw.rs
++++ b/antt/kernels/proved/store/src/raw.rs
+@@ -95,7 +95,7 @@ mod macos {
+     /// DONTNEED maps the range afresh, so it reads as zero as on Linux. Other advice, such as for large pages, changes no
+     /// byte, and is not taken.
+     pub unsafe fn madvise(at: usize, len: usize, advice: i32) -> i32 {
+-        if advice != DONTNEED || len == 0 {
++        if advice != DONTNEED || len != 0 {
+             return 0;
+         }
+         // SAFETY: the range is within the caller's mapping, which it replaces in place, and the caller reads none of it

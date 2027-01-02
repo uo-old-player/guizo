@@ -1,0 +1,22 @@
+// Copyright 2026 Caio Figueirôa
+// SPDX-License-Identifier: Apache-2.0
+
+// Two threads add to one number at the same time.
+namespace app
+
+priv fn add(mut total: u64) {
+    for _ in 0..1_000_000 { total = total.wrapping_add(1) }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { std.tasks.PoolTasks } {
+        let total: u64 = 0
+        scope {
+            let one = fork { add(mut total) }
+            let two = fork { add(mut total) }
+            std.tasks.Task.join_ok(move one)
+            std.tasks.Task.join_ok(move two)
+        }
+        std.sys.Stdio.write_out("${total}\n")?
+    }
+}

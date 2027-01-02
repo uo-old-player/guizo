@@ -1,0 +1,11 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "`antt report --goals DIR` gives the open goals of a whole project in one JSON document. By bayrameker, in [pull request 380](https://github.com/cfigueiroa/guizo/pull/380)."
+files = [
+  "antt/crates/antt-cli/src/lib.rs",
+  "antt/crates/antt/tests/cli_flags.rs",
+  "antt/crates/antt/tests/cli_report_project.rs",
+  "antt/docs/tooling.md",
+]

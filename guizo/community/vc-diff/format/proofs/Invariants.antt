@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+use Rattle.format.crate.given {𝓁} as given
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from native.List use length
+from Rattle.format.specs.Instructions use copy_back, run, state, steps, execute
+from std.Path use ◌≡◌
+
+from Rattle.format.specs.Window use windows, decode_with
+
+abbrev pub decode_with_limit : given.decode_with_limit-given
+decode_with_limit = record {
+  loop-left = λ now.
+      (length now.rest.now ≤ now.left)
+      × (windows now.left now.limit now.source.now now.out now.rest.now
+         ≡ decode_with now.args.source.now now.args.patch.now now.args.limit);
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub instructions-execute : given.instructions-execute-given
+instructions-execute = record {
+  loop-left = λ now.
+      (length now.instructions.now ≤ now.left)
+      × (steps now.left now.dictionary.now now.target
+            (state now.data.now now.instructions.now now.addresses.now now.cache now.out)
+         ≡ execute now.args.dictionary.now now.args.target now.args.data.now
+            now.args.instructions.now now.args.addresses.now);
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub instructions-copy : given.instructions-copy-given
+instructions-copy = record {
+  loop-out = λ now. (now.distance ≤ length now.out.old)
+      × (copy_back (now.size - now.for-counter) now.distance now.out.old
+          ≡ copy_back now.size now.distance now.args.out.old);
+}
+
+abbrev pub instructions-run : given.instructions-run-given
+instructions-run = record {
+  loop-out = λ now.
+      run (now.size - now.for-counter) now.b now.out.old ≡ run now.size now.b now.args.out.old;
+}

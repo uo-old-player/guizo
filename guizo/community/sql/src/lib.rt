@@ -1,0 +1,718 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle-sql`: Injection-safe parameterized SQL query builder (`SELECT`, `INSERT` with `ON CONFLICT`,
+//! `UPDATE`, `DELETE`), multi-dialect placeholder renderer (`PostgreSQL`, `SQLite`, `MySQL`),
+//! and checksummed schema migration planner for Rattle.
+
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use std::string::String;
+use std::vec::Vec;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SqlDialect {
+    Postgres,
+    Sqlite,
+    Mysql,
+}
+
+impl SqlDialect {
+    fn write_placeholder(self, one_based_idx: usize, out: &mut String) {
+        match self {
+            SqlDialect::Postgres => {
+                out.push('$');
+                out.push_str(&one_based_idx.to_string());
+            }
+            SqlDialect::Sqlite => {
+                out.push('?');
+                out.push_str(&one_based_idx.to_string());
+            }
+            SqlDialect::Mysql => out.push('?'),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SqlParam {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Text(String),
+    Bytes(Vec<u8>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderDir {
+    Asc,
+    Desc,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompareOp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Like,
+}
+
+impl CompareOp {
+    fn as_sql(self) -> &'static str {
+        match self {
+            CompareOp::Eq => "=",
+            CompareOp::Ne => "!=",
+            CompareOp::Lt => "<",
+            CompareOp::Le => "<=",
+            CompareOp::Gt => ">",
+            CompareOp::Ge => ">=",
+            CompareOp::Like => "LIKE",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SqlBuildError {
+    EmptyIdentifier,
+    InvalidIdentifierChar,
+    MissingTableName,
+    EmptyColumnList,
+    EmptyInsertRows,
+    InsertRowArityMismatch { expected: usize, actual: usize },
+    EmptyUpdateAssignments,
+    UnfilteredMutationForbidden,
+    NonMonotonicMigrationVersion { prev: u64, next: u64 },
+    MigrationChecksumMismatch { version: u64 },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BuiltQuery {
+    pub sql: String,
+    pub params: Vec<SqlParam>,
+}
+
+/// Validates and quotes a SQL identifier (or `table.column` dotted identifier, or `*`) for `dialect`.
+pub fn quote_ident(ident: &str, dialect: SqlDialect) -> Result<String, SqlBuildError> {
+    let trimmed = ident.trim();
+    if trimmed.is_empty() {
+        return Err(SqlBuildError::EmptyIdentifier);
+    }
+    if trimmed == "*" {
+        return Ok(String::from("*"));
+    }
+    let q = match dialect {
+        SqlDialect::Postgres | SqlDialect::Sqlite => '"',
+        SqlDialect::Mysql => '`',
+    };
+    let mut out = String::with_capacity(trimmed.len() + 4);
+    for (idx, seg) in trimmed.split('.').enumerate() {
+        if seg.is_empty() {
+            return Err(SqlBuildError::EmptyIdentifier);
+        }
+        if idx > 0 {
+            out.push('.');
+        }
+        if seg == "*" {
+            out.push('*');
+            continue;
+        }
+        if !seg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return Err(SqlBuildError::InvalidIdentifierChar);
+        }
+        out.push(q);
+        out.push_str(seg);
+        out.push(q);
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Debug)]
+enum Predicate {
+    Cmp(String, CompareOp, SqlParam),
+    InList(String, Vec<SqlParam>),
+    IsNull(String),
+    IsNotNull(String),
+}
+
+fn render_where(
+    preds: &[Predicate],
+    dialect: SqlDialect,
+    sql: &mut String,
+    params: &mut Vec<SqlParam>,
+) -> Result<(), SqlBuildError> {
+    if preds.is_empty() {
+        return Ok(());
+    }
+    sql.push_str(" WHERE ");
+    for (idx, p) in preds.iter().enumerate() {
+        if idx > 0 {
+            sql.push_str(" AND ");
+        }
+        match p {
+            Predicate::Cmp(col, op, val) => {
+                sql.push_str(&quote_ident(col, dialect)?);
+                sql.push(' ');
+                sql.push_str(op.as_sql());
+                sql.push(' ');
+                params.push(val.clone());
+                dialect.write_placeholder(params.len(), sql);
+            }
+            Predicate::InList(col, list) => {
+                if list.is_empty() {
+                    sql.push_str("1 = 0");
+                } else {
+                    sql.push_str(&quote_ident(col, dialect)?);
+                    sql.push_str(" IN (");
+                    for (j, item) in list.iter().enumerate() {
+                        if j > 0 {
+                            sql.push_str(", ");
+                        }
+                        params.push(item.clone());
+                        dialect.write_placeholder(params.len(), sql);
+                    }
+                    sql.push(')');
+                }
+            }
+            Predicate::IsNull(col) => {
+                sql.push_str(&quote_ident(col, dialect)?);
+                sql.push_str(" IS NULL");
+            }
+            Predicate::IsNotNull(col) => {
+                sql.push_str(&quote_ident(col, dialect)?);
+                sql.push_str(" IS NOT NULL");
+            }
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 1. SelectQuery
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Default)]
+pub struct SelectQuery {
+    columns: Vec<String>,
+    table: Option<String>,
+    joins: Vec<(String, String, String)>,
+    preds: Vec<Predicate>,
+    orders: Vec<(String, OrderDir)>,
+    limit: Option<u64>,
+    offset: Option<u64>,
+}
+
+impl SelectQuery {
+    pub fn from_table(table: &str) -> SelectQuery {
+        SelectQuery {
+            table: Some(String::from(table)),
+            ..SelectQuery::default()
+        }
+    }
+
+    pub fn select(mut self, cols: &[&str]) -> SelectQuery {
+        for &c in cols {
+            self.columns.push(String::from(c));
+        }
+        self
+    }
+
+    pub fn inner_join(mut self, join_table: &str, left_col: &str, right_col: &str) -> SelectQuery {
+        self.joins.push((
+            String::from(join_table),
+            String::from(left_col),
+            String::from(right_col),
+        ));
+        self
+    }
+
+    pub fn where_cmp(mut self, col: &str, op: CompareOp, val: SqlParam) -> SelectQuery {
+        self.preds.push(Predicate::Cmp(String::from(col), op, val));
+        self
+    }
+
+    pub fn where_eq(self, col: &str, val: SqlParam) -> SelectQuery {
+        self.where_cmp(col, CompareOp::Eq, val)
+    }
+
+    pub fn where_in(mut self, col: &str, vals: Vec<SqlParam>) -> SelectQuery {
+        self.preds.push(Predicate::InList(String::from(col), vals));
+        self
+    }
+
+    pub fn where_not_null(mut self, col: &str) -> SelectQuery {
+        self.preds.push(Predicate::IsNotNull(String::from(col)));
+        self
+    }
+
+    pub fn order_by(mut self, col: &str, dir: OrderDir) -> SelectQuery {
+        self.orders.push((String::from(col), dir));
+        self
+    }
+
+    pub fn limit(mut self, limit: u64) -> SelectQuery {
+        self.limit = Some(limit);
+        self
+    }
+
+    pub fn offset(mut self, offset: u64) -> SelectQuery {
+        self.offset = Some(offset);
+        self
+    }
+
+    pub fn build(&self, dialect: SqlDialect) -> Result<BuiltQuery, SqlBuildError> {
+        let tbl = self
+            .table
+            .as_deref()
+            .ok_or(SqlBuildError::MissingTableName)?;
+        let mut sql = String::from("SELECT ");
+        if self.columns.is_empty() {
+            sql.push('*');
+        } else {
+            for (i, c) in self.columns.iter().enumerate() {
+                if i > 0 {
+                    sql.push_str(", ");
+                }
+                sql.push_str(&quote_ident(c, dialect)?);
+            }
+        }
+        sql.push_str(" FROM ");
+        sql.push_str(&quote_ident(tbl, dialect)?);
+
+        for (jt, lc, rc) in &self.joins {
+            sql.push_str(" INNER JOIN ");
+            sql.push_str(&quote_ident(jt, dialect)?);
+            sql.push_str(" ON ");
+            sql.push_str(&quote_ident(lc, dialect)?);
+            sql.push_str(" = ");
+            sql.push_str(&quote_ident(rc, dialect)?);
+        }
+
+        let mut params = Vec::new();
+        render_where(&self.preds, dialect, &mut sql, &mut params)?;
+
+        if !self.orders.is_empty() {
+            sql.push_str(" ORDER BY ");
+            for (i, (col, dir)) in self.orders.iter().enumerate() {
+                if i > 0 {
+                    sql.push_str(", ");
+                }
+                sql.push_str(&quote_ident(col, dialect)?);
+                sql.push_str(match dir {
+                    OrderDir::Asc => " ASC",
+                    OrderDir::Desc => " DESC",
+                });
+            }
+        }
+        if let Some(lim) = self.limit {
+            sql.push_str(" LIMIT ");
+            sql.push_str(&lim.to_string());
+        }
+        if let Some(off) = self.offset {
+            sql.push_str(" OFFSET ");
+            sql.push_str(&off.to_string());
+        }
+        Ok(BuiltQuery { sql, params })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2. InsertQuery (with Bulk Rows & ON CONFLICT Upsert)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+enum ConflictAction {
+    None,
+    DoNothing(Vec<String>),
+    DoUpdate {
+        key_cols: Vec<String>,
+        update_cols: Vec<String>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct InsertQuery {
+    table: String,
+    columns: Vec<String>,
+    rows: Vec<Vec<SqlParam>>,
+    conflict: ConflictAction,
+    returning: Vec<String>,
+}
+
+impl InsertQuery {
+    pub fn into_table(table: &str, columns: &[&str]) -> InsertQuery {
+        InsertQuery {
+            table: String::from(table),
+            columns: columns.iter().map(|&c| String::from(c)).collect(),
+            rows: Vec::new(),
+            conflict: ConflictAction::None,
+            returning: Vec::new(),
+        }
+    }
+
+    pub fn row(mut self, values: Vec<SqlParam>) -> InsertQuery {
+        self.rows.push(values);
+        self
+    }
+
+    pub fn on_conflict_do_nothing(mut self, key_cols: &[&str]) -> InsertQuery {
+        self.conflict =
+            ConflictAction::DoNothing(key_cols.iter().map(|&c| String::from(c)).collect());
+        self
+    }
+
+    pub fn on_conflict_do_update(
+        mut self,
+        key_cols: &[&str],
+        update_cols: &[&str],
+    ) -> InsertQuery {
+        self.conflict = ConflictAction::DoUpdate {
+            key_cols: key_cols.iter().map(|&c| String::from(c)).collect(),
+            update_cols: update_cols.iter().map(|&c| String::from(c)).collect(),
+        };
+        self
+    }
+
+    pub fn returning(mut self, cols: &[&str]) -> InsertQuery {
+        self.returning = cols.iter().map(|&c| String::from(c)).collect();
+        self
+    }
+
+    pub fn build(&self, dialect: SqlDialect) -> Result<BuiltQuery, SqlBuildError> {
+        if self.columns.is_empty() {
+            return Err(SqlBuildError::EmptyColumnList);
+        }
+        if self.rows.is_empty() {
+            return Err(SqlBuildError::EmptyInsertRows);
+        }
+        let mut sql = String::from("INSERT INTO ");
+        sql.push_str(&quote_ident(&self.table, dialect)?);
+        sql.push_str(" (");
+        for (i, c) in self.columns.iter().enumerate() {
+            if i > 0 {
+                sql.push_str(", ");
+            }
+            sql.push_str(&quote_ident(c, dialect)?);
+        }
+        sql.push_str(") VALUES ");
+
+        let mut params = Vec::with_capacity(self.rows.len() * self.columns.len());
+        for (r_idx, row) in self.rows.iter().enumerate() {
+            if row.len() != self.columns.len() {
+                return Err(SqlBuildError::InsertRowArityMismatch {
+                    expected: self.columns.len(),
+                    actual: row.len(),
+                });
+            }
+            if r_idx > 0 {
+                sql.push_str(", ");
+            }
+            sql.push('(');
+            for (c_idx, val) in row.iter().enumerate() {
+                if c_idx > 0 {
+                    sql.push_str(", ");
+                }
+                params.push(val.clone());
+                dialect.write_placeholder(params.len(), &mut sql);
+            }
+            sql.push(')');
+        }
+
+        match &self.conflict {
+            ConflictAction::None => {}
+            ConflictAction::DoNothing(keys) => {
+                sql.push_str(" ON CONFLICT");
+                if !keys.is_empty() {
+                    sql.push_str(" (");
+                    for (i, k) in keys.iter().enumerate() {
+                        if i > 0 {
+                            sql.push_str(", ");
+                        }
+                        sql.push_str(&quote_ident(k, dialect)?);
+                    }
+                    sql.push(')');
+                }
+                sql.push_str(" DO NOTHING");
+            }
+            ConflictAction::DoUpdate {
+                key_cols,
+                update_cols,
+            } => {
+                sql.push_str(" ON CONFLICT (");
+                for (i, k) in key_cols.iter().enumerate() {
+                    if i > 0 {
+                        sql.push_str(", ");
+                    }
+                    sql.push_str(&quote_ident(k, dialect)?);
+                }
+                sql.push_str(") DO UPDATE SET ");
+                for (i, uc) in update_cols.iter().enumerate() {
+                    if i > 0 {
+                        sql.push_str(", ");
+                    }
+                    let q = quote_ident(uc, dialect)?;
+                    sql.push_str(&q);
+                    sql.push_str(" = EXCLUDED.");
+                    sql.push_str(&q);
+                }
+            }
+        }
+
+        if !self.returning.is_empty() {
+            sql.push_str(" RETURNING ");
+            for (i, rc) in self.returning.iter().enumerate() {
+                if i > 0 {
+                    sql.push_str(", ");
+                }
+                sql.push_str(&quote_ident(rc, dialect)?);
+            }
+        }
+
+        Ok(BuiltQuery { sql, params })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3. UpdateQuery & DeleteQuery (with Accidental Unfiltered-Mutation Guard)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct UpdateQuery {
+    table: String,
+    sets: Vec<(String, SqlParam)>,
+    preds: Vec<Predicate>,
+    allow_unfiltered: bool,
+}
+
+impl UpdateQuery {
+    pub fn table(table: &str) -> UpdateQuery {
+        UpdateQuery {
+            table: String::from(table),
+            sets: Vec::new(),
+            preds: Vec::new(),
+            allow_unfiltered: false,
+        }
+    }
+
+    pub fn set(mut self, col: &str, val: SqlParam) -> UpdateQuery {
+        self.sets.push((String::from(col), val));
+        self
+    }
+
+    pub fn where_eq(mut self, col: &str, val: SqlParam) -> UpdateQuery {
+        self.preds
+            .push(Predicate::Cmp(String::from(col), CompareOp::Eq, val));
+        self
+    }
+
+    pub fn allow_unfiltered(mut self) -> UpdateQuery {
+        self.allow_unfiltered = true;
+        self
+    }
+
+    pub fn build(&self, dialect: SqlDialect) -> Result<BuiltQuery, SqlBuildError> {
+        if self.sets.is_empty() {
+            return Err(SqlBuildError::EmptyUpdateAssignments);
+        }
+        if self.preds.is_empty() && !self.allow_unfiltered {
+            return Err(SqlBuildError::UnfilteredMutationForbidden);
+        }
+        let mut sql = String::from("UPDATE ");
+        sql.push_str(&quote_ident(&self.table, dialect)?);
+        sql.push_str(" SET ");
+        let mut params = Vec::new();
+        for (i, (col, val)) in self.sets.iter().enumerate() {
+            if i > 0 {
+                sql.push_str(", ");
+            }
+            sql.push_str(&quote_ident(col, dialect)?);
+            sql.push_str(" = ");
+            params.push(val.clone());
+            dialect.write_placeholder(params.len(), &mut sql);
+        }
+        render_where(&self.preds, dialect, &mut sql, &mut params)?;
+        Ok(BuiltQuery { sql, params })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct DeleteQuery {
+    table: String,
+    preds: Vec<Predicate>,
+    allow_unfiltered: bool,
+}
+
+impl DeleteQuery {
+    pub fn from_table(table: &str) -> DeleteQuery {
+        DeleteQuery {
+            table: String::from(table),
+            preds: Vec::new(),
+            allow_unfiltered: false,
+        }
+    }
+
+    pub fn where_eq(mut self, col: &str, val: SqlParam) -> DeleteQuery {
+        self.preds
+            .push(Predicate::Cmp(String::from(col), CompareOp::Eq, val));
+        self
+    }
+
+    pub fn where_null(mut self, col: &str) -> DeleteQuery {
+        self.preds.push(Predicate::IsNull(String::from(col)));
+        self
+    }
+
+    pub fn allow_unfiltered(mut self) -> DeleteQuery {
+        self.allow_unfiltered = true;
+        self
+    }
+
+    pub fn build(&self, dialect: SqlDialect) -> Result<BuiltQuery, SqlBuildError> {
+        if self.preds.is_empty() && !self.allow_unfiltered {
+            return Err(SqlBuildError::UnfilteredMutationForbidden);
+        }
+        let mut sql = String::from("DELETE FROM ");
+        sql.push_str(&quote_ident(&self.table, dialect)?);
+        let mut params = Vec::new();
+        render_where(&self.preds, dialect, &mut sql, &mut params)?;
+        Ok(BuiltQuery { sql, params })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 4. Schema Migration Checksum Planner
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Migration {
+    pub version: u64,
+    pub name: String,
+    pub up_sql: String,
+    pub checksum_fnv64: u64,
+}
+
+fn fnv1a_64_sql(sql: &str) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for &b in sql.trim().as_bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+pub struct MigrationPlan {
+    migrations: Vec<Migration>,
+}
+
+impl MigrationPlan {
+    pub fn new() -> MigrationPlan {
+        MigrationPlan {
+            migrations: Vec::new(),
+        }
+    }
+
+    pub fn register(&mut self, version: u64, name: &str, up_sql: &str) -> Result<(), SqlBuildError> {
+        if let Some(last) = self.migrations.last() {
+            if version <= last.version {
+                return Err(SqlBuildError::NonMonotonicMigrationVersion {
+                    prev: last.version,
+                    next: version,
+                });
+            }
+        }
+        self.migrations.push(Migration {
+            version,
+            name: String::from(name),
+            up_sql: String::from(up_sql),
+            checksum_fnv64: fnv1a_64_sql(up_sql),
+        });
+        Ok(())
+    }
+
+    /// Verifies `(applied_version, applied_checksum)` history and returns pending `Migration`s in order.
+    pub fn verify_and_pending<'a>(
+        &'a self,
+        applied: &[(u64, u64)],
+    ) -> Result<Vec<&'a Migration>, SqlBuildError> {
+        for &(ver, sum) in applied {
+            let Some(found) = self.migrations.iter().find(|m| m.version == ver) else {
+                return Err(SqlBuildError::MigrationChecksumMismatch { version: ver });
+            };
+            if found.checksum_fnv64 != sum {
+                return Err(SqlBuildError::MigrationChecksumMismatch { version: ver });
+            }
+        }
+        let max_applied = applied.iter().map(|(v, _)| *v).max().unwrap_or(0);
+        Ok(self
+            .migrations
+            .iter()
+            .filter(|m| m.version > max_applied)
+            .collect())
+    }
+}
+
+impl Default for MigrationPlan {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_upsert_injection_rejection_and_migrations() {
+        let q = SelectQuery::from_table("trade_fills")
+            .select(&["fill_id", "price_per_1k", "units"])
+            .where_eq("market_id", SqlParam::Int(1))
+            .where_cmp("price_per_1k", CompareOp::Ge, SqlParam::Int(8000))
+            .order_by("fill_id", OrderDir::Desc)
+            .limit(25)
+            .build(SqlDialect::Postgres)
+            .unwrap();
+        assert_eq!(
+            q.sql,
+            "SELECT \"fill_id\", \"price_per_1k\", \"units\" FROM \"trade_fills\" WHERE \"market_id\" = $1 AND \"price_per_1k\" >= $2 ORDER BY \"fill_id\" DESC LIMIT 25"
+        );
+        assert_eq!(q.params.len(), 2);
+
+        // SQL injection attempt inside identifier MUST be rejected!
+        assert_eq!(
+            SelectQuery::from_table("users; DROP TABLE users--").build(SqlDialect::Postgres),
+            Err(SqlBuildError::InvalidIdentifierChar)
+        );
+
+        // Accidental unfiltered DELETE MUST be blocked!
+        assert_eq!(
+            DeleteQuery::from_table("accounts").build(SqlDialect::Postgres),
+            Err(SqlBuildError::UnfilteredMutationForbidden)
+        );
+
+        let up = InsertQuery::into_table("klines", &["market_id", "open_time_ms", "close_px"])
+            .row(vec![
+                SqlParam::Int(1),
+                SqlParam::Int(60_000),
+                SqlParam::Int(8200),
+            ])
+            .on_conflict_do_update(&["market_id", "open_time_ms"], &["close_px"])
+            .build(SqlDialect::Postgres)
+            .unwrap();
+        assert!(up.sql.contains("ON CONFLICT (\"market_id\", \"open_time_ms\") DO UPDATE SET \"close_px\" = EXCLUDED.\"close_px\""));
+
+        let mut plan = MigrationPlan::new();
+        plan.register(1, "init_accounts", "CREATE TABLE accounts (id INT PRIMARY KEY);")
+            .unwrap();
+        plan.register(2, "add_klines", "CREATE TABLE klines (id INT PRIMARY KEY);")
+            .unwrap();
+        let applied = [(1, plan.migrations[0].checksum_fnv64)];
+        let pending = plan.verify_and_pending(&applied).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].version, 2);
+    }
+}

@@ -1,0 +1,78 @@
+-- Points on the boundary and figures that have no interior.
+
+from Rattle.cocircle.specs use Between, InTriangle, OnSegment, SegmentsMeet, circle, sign
+from Rattle.cocircle.specs.Lemmas.Agreement use triangle-flat
+from Rattle.cocircle.specs.Lemmas.Meeting use start-meets
+from Rattle.cocircle.specs.Lemmas.Ring use casts, int-injective
+from Rattle.cocircle.specs.Lemmas.Segments use at-start, between-x, between-y, on-line
+from Rattle.cocircle.specs.Lemmas.Signs use incircle, turn, turn-repeat, zero-sign
+from Rattle.cocircle.specs.Lemmas.Symmetry use segment-reverse
+from Rattle.cocircle.specs.Lemmas.Triangles use on-edge-line, on-side
+from Rattle.cocircle.types use Point, Zero
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleIntegers.Integer use pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub both-ends : (a b : Point) → OnSegment a a b × OnSegment b a b
+both-ends a b = (at-start a a b refl refl, (segment-reverse b b a).0 (at-start b b a refl refl))
+
+pub shared-end : (a b c : Point) → SegmentsMeet a b a c
+shared-end a b c = start-meets a b a c (both-ends a c).0
+
+pub point-segment : (p a : Point) → OnSegment p a a ↔ p ≡ a
+point-segment p a =
+    (λ on. same p a (single p.x a.x (between-x p a a on)) (single p.y a.y (between-y p a a on)),
+      λ eq. at-start p a a (ap (λ q. q.x) eq) (ap (λ q. q.y) eq))
+  where
+    single : (n x : ℤ) → Between n x x → n ≡ x
+    single n x h = grind only (integers, h)
+
+    same : (p a : Point) → p.x ≡ a.x → p.y ≡ a.y → p ≡ a
+    same p a x y = ap (λ i. make i p.y) x ∙ ap (make a.x) y
+      where
+        make : ℤ → ℤ → Point
+        make i j = record { x = i; y = j }
+
+pub point-meets : (p a b : Point) → SegmentsMeet p p a b ↔ OnSegment p a b
+point-meets p a b =
+    (λ h. (h.0, h.2, h.3, h.6, h.7,
+        along h.0 h.1 h.2 p.x a.x b.x h.8, along h.0 h.1 h.2 p.y a.y b.y h.9),
+      start-meets p p a b)
+  where
+    along : (m s t p a b : ℤ) →
+        m *ℤ p +ℤ s *ℤ (p -ℤ p) ≡ m *ℤ a +ℤ t *ℤ (b -ℤ a) →
+        m *ℤ (p -ℤ a) ≡ t *ℤ (b -ℤ a)
+    along m s t p a b h = omega only (integers, h, split m s p a)
+      where
+        split : (m s p a : ℤ) → m *ℤ (p -ℤ a) ≡ m *ℤ p +ℤ s *ℤ (p -ℤ p) -ℤ m *ℤ a
+        split m s p a = int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))
+
+pub triangle-repeat : (p a b : Point) → InTriangle p a b a ↔ OnSegment p a b
+triangle-repeat p a b =
+    (λ inside. elim ((triangle-flat p a b a (turn-repeat a b).1).0 inside) [
+        | inl on ↦ on
+        | inr (inl on) ↦ (segment-reverse p b a).0 on
+        | inr (inr on) ↦ rw ((point-segment p a).0 on) (both-ends a b).0
+      ],
+      on-side p a b a)
+
+pub point-triangle : (p a : Point) → InTriangle p a a a ↔ p ≡ a
+point-triangle p a =
+    (λ inside. (point-segment p a).0 ((triangle-repeat p a a).0 inside),
+      λ same. (triangle-repeat p a a).1 ((point-segment p a).1 same))
+
+pub triangle-edge : (p a b c : Point) → turn a b c ≢ Zero →
+    OnSegment p a b ↔ (InTriangle p a b c × turn a b p ≡ Zero)
+triangle-edge p a b c nonflat =
+    (λ on. (on-side p a b c on, ap sign (on-line p a b on)),
+      λ h. on-edge-line p a b c (λ z. nonflat (ap sign z)) h.0 ((zero-sign _).0 h.1))
+
+-- These three tests also work if d coincides with a corner.
+pub all-collinear : (a b c d : Point) →
+    turn d b c ≡ Zero → turn d c a ≡ Zero → turn d a b ≡ Zero → incircle a b c d ≡ Zero
+all-collinear a b c d bc ca ab =
+    (zero-sign (circle a b c d)).1
+      (rw ((zero-sign _).0 bc, (zero-sign _).0 ca, (zero-sign _).0 ab)
+        (int-injective _ _ (simp casts (ring (reify atom) unfold alike in tt))))

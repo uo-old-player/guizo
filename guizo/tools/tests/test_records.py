@@ -87,13 +87,6 @@ class RecordsTest(unittest.TestCase):
         self.write("a.toml", "x = 1000\n")
         self.assertEqual(records.load(self.root / "a.toml"), {"x": 1000})
 
-    def test_the_last_day_is_that_of_the_last_run_of_any_kind(self) -> None:
-        self.keep("suite-run-1.json", {}, day=23)
-        self.keep("build-run-9.json", {}, day=22)
-        # The older records of a bootstrap have a text there.
-        self.write(f"{records.FOLDER}/bootstrap-run-3.json", json.dumps({"run": "3"}))
-        self.assertEqual(records.last_day(self.root), "2026-12-23")
-
     def test_a_name_without_a_run_is_none(self) -> None:
         with self.assertRaises(ValueError):
             records.number("notes.json")

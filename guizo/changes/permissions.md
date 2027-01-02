@@ -1,0 +1,3 @@
+### Added
+
+- `guizo tree --can` says what the code of each package reaches, and where: files, the network, other programs, the environment, the clock, random numbers, `unsafe`, code in C and what runs in a build. With `[permissions]` in `.rattle/config.toml`, `add`, `update` and `build` refuse a package that reaches more than the project gives it, and print the line that would allow it. `update` says what a new version reaches and the old one did not. It is a reading of the code and no proof, and [the page of the command](https://github.com/guizo-project/guizo/blob/main/guizo/cargo/README.md#what-a-package-can-reach) says what gets past it. The first list of paths is from [cackle](https://github.com/cackle-rs/cackle) by David Lattimore.

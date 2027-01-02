@@ -1,0 +1,7 @@
+error: only `core`, `alloc`, `os` and `std` can declare this
+ --> inline_assembly_forged.rt:5:3
+  |
+5 | #[assembled = "() {}"]
+  |   ^^^^^^^^^
+
+found 1 error

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // From Open Rattle (https://github.com/openrattleorg/rattle), stack/ui-primitives/src/lib.rs, commit
-// a0582d826dd6f805ca2345c12ac156852eceab3c, under Apache-2.0.
+// bb6e3cf11ffa11708186ffb9928490b528d508d2, under Apache-2.0.
 // Modified by the Guizo project: this note was added, and nothing else changed.
 
 //! Accessible primitive components: dialog, alert dialog, popover, hover
@@ -9,7 +9,8 @@
 //! select, combobox, number field, calendar, date picker, colour picker,
 //! toggle group, toolbar, navigation menu, sidebar, data table, tree view,
 //! virtual list, scroll area, pull to refresh, resizable panels, carousel,
-//! toast, progress, loading, avatar, badge, separator, breadcrumb and pagination. Each
+//! toast, progress, loading, avatar, badge, separator, breadcrumb,
+//! pagination, and the document of a rich text editor. Each
 //! is a plain state value, with a `key` method for the keyboard on the ones
 //! that are operated, and a view that builds an element tree with the roles,
 //! states and relations a screen reader needs, so an app gets keyboard use,
@@ -43,14 +44,19 @@ pub mod loading;
 pub mod menu;
 pub mod navigation_menu;
 pub mod number_field;
+pub mod otp_field;
+pub mod password_field;
 pub mod pagination;
-mod part;
+pub mod part;
 pub mod popover;
 pub mod progress;
 pub mod pull_to_refresh;
+pub mod rating;
 pub mod resizable_panels;
+pub mod rich_text;
 pub mod roving;
 pub mod scroll_area;
+pub mod search_field;
 pub mod select;
 pub mod separator;
 pub mod sidebar;

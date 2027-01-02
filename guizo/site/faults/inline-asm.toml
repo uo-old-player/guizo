@@ -1,0 +1,33 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "`core::arch::asm!`, in part: each call becomes a C function, whose definition in Rust `rattle shims` writes and rustc assembles. It has no contract. So a program that has one gets no verdict. The reading of the operands is by Jack Danger, of Danger. No recorded run has tried it yet."
+files = [
+  "rattle/compiler/backend/abi/ffi/README.md",
+  "rattle/compiler/proving/statements/src/error.rt",
+  "rattle/compiler/proving/statements/src/functions.rt",
+  "rattle/compiler/proving/statements/tests/cases/refused.rt",
+  "rattle/compiler/resolve/src/attributes.rt",
+  "rattle/compiler/resolve/src/collect/foreign.rt",
+  "rattle/compiler/resolve/src/definitions.rt",
+  "rattle/compiler/resolve/src/error.rt",
+  "rattle/compiler/syntax/expand/src/built_in.rt",
+  "rattle/compiler/syntax/expand/src/built_in/asm.rt",
+  "rattle/compiler/syntax/expand/src/lib.rt",
+  "rattle/compiler/syntax/expand/src/writers.rt",
+  "rattle/library/core/src/arch.rt",
+  "rattle/library/core/src/arch/unproved.rt",
+  "rattle/library/core/src/lib.rt",
+  "rattle/library/std/src/arch.rt",
+  "rattle/library/third_party/rust/core/src/macros.rt",
+  "rattle/tests/errors/foreign/inline_assembly.rt",
+  "rattle/tests/errors/foreign/inline_assembly.stderr",
+  "rattle/tests/errors/foreign/inline_assembly_forged.rt",
+  "rattle/tests/errors/foreign/inline_assembly_forged.stderr",
+  "rattle/tests/errors/foreign/inline_assembly_types.rt",
+  "rattle/tests/errors/foreign/inline_assembly_types.stderr",
+  "rattle/tests/ffi/inline_assembly/BUILD.bazel",
+  "rattle/tests/ffi/inline_assembly/expected.txt",
+  "rattle/tests/ffi/inline_assembly/src/main.rs",
+]

@@ -17,6 +17,10 @@
 # `registry-check` holds the files of each commit against guizo/registry/policy.toml, where the reason of
 # a file names its corrections.
 #
+# An entry of after 2026-12-27 stands in a file of its own, corrections/NUMBER.toml, with the number of its
+# pull request, so that two of them do not meet at the end of this one. guizo/tools/guizo_tools/lists.py
+# reads both.
+#
 # The site takes its faults from here. It reads the day of a correction from its commit, and what the
 # tests did from the last record in guizo/measurements that has that commit. So a new correction needs
 # its entry here and a record of its tests, and is on the site with the next build.
@@ -29,6 +33,7 @@
 #              In the base's own list of known faults: FILE, line 12
 #              Upstream issue 12, or Upstream pull request 12
 #              Issue 12 of this repository
+#              The commit that corrected it in NAME (OWNER/REPOSITORY COMMIT)
 # author     who wrote the correction
 # from       the commits that it was taken from, and `patch_ids` those of `git patch-id --stable`; both
 #            are empty when it was written here
@@ -36,6 +41,11 @@
 # commit     the commit of the fork that holds it
 # asks       who runs its tests: `bazel` for the compiler, and otherwise `cargo`
 # tests      what `cargo test` is asked for, or the targets of Bazel
+# under      the later corrections that changed the same lines, from the last to the first. One of them has to
+#            go out before this one can, so the run without this correction is without them too
+# taken_out_by  guizo/registry/corrections/out/ID.patch, where later work changed the same lines and the
+#            commit can no longer be taken out. The patch is against the sources of today. It takes out what
+#            the correction protects from and nothing else, and where the core protects from it too, both
 # fails      the tests that must fail without the correction. Behind a target of Bazel stands what it
 #            says then. `is not refused` says that the compiler takes a program that it has to refuse
 #
@@ -88,6 +98,7 @@ from = [
 ]
 patch_ids = ["5d32cf398c4bcf53081afe77a668b4d35d186d5e", "125b884a115ccc46c65d6b7319841e41e10bb9e3"]
 commit = "9b31e5201e7aa87b404067383a8c3627c11e382d"
+under = ["E190"]
 tests = "-p antt-elab --test conflicting_import_fixities"
 fails = [
   "globs_with_conflicting_fixities_are_refused_in_either_order",
@@ -109,6 +120,7 @@ author = "alok-108"
 from = ["https://github.com/alok-108/rattle/commit/81e414316bf1804fe12e0b77a3820d0faa10e873"]
 patch_ids = ["1ccba84fa466047fb1077b19cfe8583dcf2e8b81"]
 commit = "dee95f9dd839e7c1ad10a6682275ddd3d3571f30"
+taken_out_by = "guizo/registry/corrections/out/E291.patch"
 tests = "-p antt --test cli_interface no_interface_stands_for_a_text_that_cannot_be_looked_at"
 fails = ["no_interface_stands_for_a_text_that_cannot_be_looked_at"]
 
@@ -120,12 +132,13 @@ anchor = "names-that-draw"
 part = "The checker"
 base = "The message that refuses a name of a project file quoted the name as it was. A name in somebody else's library could hold the characters by which a terminal moves and erases, and so hide a line of a check or forge one."
 here = "The characters that a terminal obeys, and those that it draws as nothing, are written out."
-credit = "Reported by Aditya-PS-05. The correction is by salch-cred. The fork made it write out less, because as written it went against a test of upstream's, and added the tests."
+credit = "Reported by Aditya-PS-05. The correction is by salch-cred. The fork added the tests."
 author = "salch-cred"
 from = ["https://github.com/salch-cred/rattle/commit/911ddc5875dda0561465151e9026ce1304bfaa72"]
 patch_ids = ["b2d60f2909111a8fa319887a62b3fcb7942c4dbb"]
-changed = "As written it also escaped quotes, backslashes and tabs, against a test of upstream's. The fork writes out only what a reader cannot see or a terminal obeys, does it in two more messages, and added the tests."
+changed = "The fork does it in two more messages and added the tests. A name of a module is written out as the core of Open Rattle does it, with quotes, backslashes and tabs."
 commit = "da1b6499e39c2e04a0b07a3c0f8efd9388ecf312"
+taken_out_by = "guizo/registry/corrections/out/223.patch"
 tests = "-p antt-elab --test control_characters_in_names"
 fails = [
   "a_project_file_with_a_forged_name_or_mount_is_refused_in_plain_characters",
@@ -196,6 +209,7 @@ author = "Sazzadur Rahman"
 from = ["https://github.com/openrattleorg/rattle/commit/fb0411cf882129fd16eb9b340fcf2c1b01169023"]
 patch_ids = ["2367abfde1a4c56ff50054a0248c35f698d949cd"]
 commit = "075a3cacb1a109c6363e18eb46a6bdd1ec8be980"
+under = ["1707-interface-record"]
 tests = "-p antt --test cli_interface no_interface_is_written_over_a_file_that_antt_did_not_write"
 fails = ["no_interface_is_written_over_a_file_that_antt_did_not_write"]
 
@@ -221,6 +235,7 @@ patch_ids = [
 ]
 changed = "agda2antt also finds the overrides of a named module, and says where a misplaced one belongs, by the new names: the commits left both with the old ones. The tests are the fork's."
 commit = "e5cda23bf97b7ce48d1daebc754de159b2392dc5"
+taken_out_by = "guizo/registry/corrections/out/42.patch"
 tests = "-p agda2antt --test an_override_of_any_name"
 fails = [
   "an_override_in_the_other_folder_is_found_there_and_refused",
@@ -242,6 +257,7 @@ author = "cfigueiroa"
 from = []
 patch_ids = []
 commit = "c501d317e04ea285dccadae4da1d0cee92736c12"
+taken_out_by = "guizo/registry/corrections/out/E269.patch"
 tests = "-p antt-elab --test operators_behind_a_shared_name"
 fails = [
   "an_operator_that_a_member_covers_is_refused",
@@ -256,7 +272,7 @@ fault = "In the base's own list of known faults: rattle/docs/THREAT_MODEL_DETAIL
 title = "A pattern that matched anything"
 part = "The compiler, where it reads contracts"
 base = "In a contract, the pattern `Some LIMIT` did not ask for the value of `LIMIT`. It made a new variable of that name, which matches any `Some`. So the contract said less than its author read in it, and a program that broke its meaning had a proof. The same went for `Some 1u8` and `Some u8::MAX`."
-here = "In a contract the compiler refuses such a pattern, and says what to write. A name that looks like a variable still binds one, such as `Red`, and in the files of `specs/` nothing is refused. [The page on threats](https://github.com/cfigueiroa/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) lists what still misleads."
+here = "In a contract the compiler refuses such a pattern, and says what to write. A name that looks like a variable still binds one, such as `Red`, and in the files of `specs/` nothing is refused. [The page on threats](https://github.com/guizo-project/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) lists what still misleads."
 credit = "The correction and its tests are by ajvikram, of Open Rattle, and by AlxcBTW, of the Rattle Foundation."
 home = true
 author = "ajvikram and AlxcBTW"
@@ -341,7 +357,7 @@ fault = "In the base's own list of known faults: rattle/docs/THREAT_MODEL_DETAIL
 title = "Values dropped in another order"
 part = "The compiler"
 base = "A pattern such as `[a, .., y, z]` takes values out of an array. What it took and what it left were dropped in another order than in Rust. A program shows that when a drop does something, such as writing a line."
-here = "The order is that of Rust, but for one case that [the page on threats](https://github.com/cfigueiroa/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) tells."
+here = "The order is that of Rust, but for one case that [the page on threats](https://github.com/guizo-project/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) tells."
 credit = "The correction and its tests are by AlxcBTW, of the Rattle Foundation."
 author = "AlxcBTW"
 from = [
@@ -437,7 +453,7 @@ fault = "In the base's own list of known faults: rattle/docs/THREAT_MODEL_DETAIL
 title = "A pointer into a frame that was gone"
 part = "The compiler"
 base = "A borrowed constant lasts as long as the program in Rust, so a raw pointer to one stays good. The compiler put some of them in the frame of a function. When the function had returned, the pointer led to other data."
-here = "In a function that has a raw pointer, most such constants stay in place now. [The page on threats](https://github.com/cfigueiroa/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) says which do not."
+here = "In a function that has a raw pointer, most such constants stay in place now. [The page on threats](https://github.com/guizo-project/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) says which do not."
 credit = "The correction and its tests are by AlxcBTW, of the Rattle Foundation."
 home = true
 author = "AlxcBTW"
@@ -462,7 +478,7 @@ fault = "In the base's own list of known faults: rattle/docs/THREAT_MODEL_DETAIL
 title = "A derive under another's name"
 part = "The compiler, where it runs macros"
 base = "After `use std::default::Default as Debug`, `#[derive(Debug)]` derives `Default` in Rust. The compiler derived `Debug`, and said nothing."
-here = "That derive is refused. [The page on threats](https://github.com/cfigueiroa/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) tells where something else of that name still hides the import."
+here = "That derive is refused. [The page on threats](https://github.com/guizo-project/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) tells where something else of that name still hides the import."
 credit = "The correction and its tests are by AlxcBTW, of the Rattle Foundation."
 author = "AlxcBTW"
 from = [
@@ -514,7 +530,7 @@ fault = "In the base's own list of known faults: rattle/docs/THREAT_MODEL_DETAIL
 title = "A value that a closure left outside"
 part = "The compiler"
 base = "In `move || match v { _ | None => .. }` Rust moves `v` into the closure, since the pattern tests it. The compiler saw that `None` is never reached there, and left `v` outside. So `v` was dropped later than in Rust."
-here = "The closure takes what a hidden alternative tests. [The page on threats](https://github.com/cfigueiroa/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) tells of one pattern where it still does not."
+here = "The closure takes what a hidden alternative tests. [The page on threats](https://github.com/guizo-project/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) tells of one pattern where it still does not."
 credit = "The correction and its tests are by AlxcBTW, of the Rattle Foundation."
 author = "AlxcBTW"
 from = ["https://github.com/rattle-foundation/rattle/commit/7dd93b74742356cecb6483b5ba42acbe84413fea"]
@@ -562,7 +578,7 @@ fault = "In the base's own list of known faults: rattle/docs/THREAT_MODEL_DETAIL
 title = "A method that was passed over"
 part = "The compiler"
 base = "A type may have an `nth` of its own. Behind a `dyn Iterator` it was passed over without a word, and the steps of `next` ran in its place. So a program could give another answer than in Rust."
-here = "Such a type is refused as a `dyn Iterator`. A generic function can still hide it, and [the page on threats](https://github.com/cfigueiroa/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) says so."
+here = "Such a type is refused as a `dyn Iterator`. A generic function can still hide it, and [the page on threats](https://github.com/guizo-project/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) says so."
 credit = "The correction and its tests are by AlxcBTW, of the Rattle Foundation."
 author = "AlxcBTW"
 from = [
@@ -626,7 +642,7 @@ fault = "In the base's own list of known faults: rattle/docs/THREAT_MODEL_DETAIL
 title = "A call that read the wrong places"
 part = "The compiler"
 base = "A struct with one field may promise to look like that field, but a call does not pass it as one. After a `transmute` between two such pointers to functions, the call read its arguments from the wrong places. A program that prints numbers in Rust died here."
-here = "Such a `transmute` is refused. A pointer that is made another way, as through a `usize`, is not seen, and [the page on threats](https://github.com/cfigueiroa/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) says so."
+here = "Such a `transmute` is refused. A pointer that is made another way, as through a `usize`, is not seen, and [the page on threats](https://github.com/guizo-project/guizo/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) says so."
 credit = "The correction and its tests are by AlxcBTW, of the Rattle Foundation."
 home = true
 author = "AlxcBTW"
@@ -828,6 +844,7 @@ from = [
 ]
 patch_ids = ["5c48675f5ad88329ab9bd4c921e1a0291e117d4b", "49e0cf799353b60f4422f8db83d54822bd18353e"]
 commit = "ae662c71d7ff395d532a4c4bff94ebe912338ae8"
+taken_out_by = "guizo/registry/corrections/out/1462.patch"
 tests = "-p antt-core --test antt_core_alone a_damaged_file_is_not_passed_over"
 fails = ["forged::a_damaged_file_is_not_passed_over"]
 
@@ -844,6 +861,7 @@ author = "PrivacyOnion"
 from = ["https://github.com/rattle-foundation/rattle/commit/da4b08be92e89b71c959c38081e8fec3dfd872a7"]
 patch_ids = ["c7dd83d6e790526ddc7beea5d8e7abec08a2ee15"]
 commit = "cd3411a2bab5ce6e1b95b8aa56f8f173ebd60688"
+under = ["e291-unreadable"]
 tests = "-p antt-elab --lib tests::modules::a_text_reached_through_a_link_is_not_quoted_in_its_refusal"
 fails = ["tests::modules::a_text_reached_through_a_link_is_not_quoted_in_its_refusal"]
 
@@ -877,6 +895,7 @@ from = ["https://github.com/rattle-foundation/rattle/commit/6559578b77a8f6dd53fb
 patch_ids = ["ff7092cce1f94ef3225df1950c7963b9b7d853f2"]
 changed = "The tests stand in files of their own, so that they stay when the correction is taken out."
 commit = "af84266785ee5ec5aed8412189f311085c5dddda"
+taken_out_by = "guizo/registry/corrections/out/cut-numbers.patch"
 tests = "-p antt-bytes -p antt-text -p antt-tree -p antt-proved --test bytes_past_64_bits --test wire_past_64_bits --test tree_past_64_bits --test ranks_past_128_bits"
 fails = [
   "a_number_past_64_bits_is_refused",
@@ -901,6 +920,7 @@ from = [
 ]
 patch_ids = ["8e9576ee45289edc33c8de491c49cf4e55283278", "a4deb4f1a4beb8809c64391cd795720800b6a711"]
 commit = "408f74aabe3120cf4ed6a1ec7a2d80ad19dc0fdd"
+taken_out_by = "guizo/registry/corrections/out/1451.patch"
 tests = "-p antt-formats --test header_lines_once"
 fails = [
   "a_second_line_of_a_key_that_stands_once_is_refused",
@@ -922,6 +942,7 @@ from = ["https://github.com/rattle-foundation/rattle/commit/3f9204ed9a83a256546c
 patch_ids = ["035d4e5bae5f23a658b36fee39c8d1e356add642"]
 changed = "A line of `antt-elab` hands the refusal on. The commit of the author does not compile without it."
 commit = "0dc431412bbdeb102f866958d75f8e2f055bb8cf"
+taken_out_by = "guizo/registry/corrections/out/1452.patch"
 tests = "-p antt-formats --test interface_numbers"
 fails = [
   "fixity_level_past_u32_is_refused",
@@ -948,6 +969,7 @@ from = ["https://github.com/openrattleorg/rattle/commit/8aa959e5736769419440c0a4
 patch_ids = ["87a6ed8fa55cfa12efe45fe1c8b7da0594c18b38"]
 changed = "The test stands in a file of its own, so that it stays when the correction is taken out. The order is a function, since the closure of the author did not compile here."
 commit = "84d6c8228cd5fcf19a565eb6dbca8d677c91df5d"
+taken_out_by = "guizo/registry/corrections/out/304.patch"
 tests = "-p antt-bytes --test reads_in_one_order"
 fails = ["encode_reads_is_a_function_of_the_set"]
 
@@ -964,6 +986,7 @@ author = "AlxcBTW"
 from = ["https://github.com/rattle-foundation/rattle/commit/8d839d8eccc473aa9b9347f64285c0e9b764b9de"]
 patch_ids = ["bbb8be4e45ac209bcde059eff33c0168dc2c48d2"]
 commit = "24617b92d75b415193ceb6afe70398f29e153353"
+taken_out_by = "guizo/registry/corrections/out/refused-frames.patch"
 tests = "-p antt-proved --test limits_past_64_bits --test refused_frame_room"
 fails = ["a_limit_that_does_not_fit_64_bits_is_no_frame", "a_reference_to_a_far_item_is_refused_without_a_table_for_it"]
 
@@ -980,11 +1003,16 @@ author = "ilia-ershov"
 from = ["https://github.com/openrattleorg/rattle/commit/d6b1a4d94a44dd4b0920fe436302d9fdbe21a25d"]
 patch_ids = ["2af5c5efcfbf3ef125e9e03b31e55235ae396320"]
 commit = "504bc4439e3037eaf699ab8aa5db0b29e96c4894"
+taken_out_by = "guizo/registry/corrections/out/45.patch"
 tests = "-p antt-lsp --lib"
 fails = [
-  "tests::positions_exclude_the_line_ending",
-  "tests::a_diagnostic_on_the_cr_of_crlf_covers_the_line_break",
+  "tests::a_position_past_a_crlf_lines_end_clamps_before_the_break",
   "tests::a_scripted_session",
+  "tests::columns_stop_before_the_entire_line_ending",
+  "tests::editor_ranges_follow_mixed_line_endings",
+  "tests::guizo::a_diagnostic_on_the_cr_of_crlf_covers_the_line_break",
+  "tests::guizo::positions_exclude_the_line_ending",
+  "tests::long_lines_match_a_utf16_walk_in_both_directions",
 ]
 
 [[correction]]
@@ -1000,6 +1028,7 @@ author = "zhs"
 from = ["https://github.com/openrattleorg/rattle/commit/4e4cd4d6e73d2b660648e476c22a184821cecfff"]
 patch_ids = ["cd6670656521ab055afc96a7e6bdb144a904fe0d"]
 commit = "fd0c5895c3aa701740950615b55ff942cb11363f"
+taken_out_by = "guizo/registry/corrections/out/79.patch"
 tests = "-p antt-lsp --lib"
 fails = ["tests::uris_and_paths"]
 
@@ -1017,8 +1046,13 @@ from = ["https://github.com/openrattleorg/rattle/commit/2ba32f47c96bca5c390d0f4b
 patch_ids = ["bdfecd168a52f55095389b69155fe2dbf5b27141"]
 changed = "The test asks the server alone, and not the new function, so that it still compiles when the correction is taken out."
 commit = "65a25ff09fb563e8b8108635a22ed7a06ee71dfe"
+taken_out_by = "guizo/registry/corrections/out/110.patch"
 tests = "-p antt-lsp --lib"
-fails = ["tests::a_definitions_uri_has_no_dot_segments"]
+fails = [
+  "tests::a_uri_has_no_dot_segments",
+  "tests::guizo::a_definitions_uri_has_no_dot_segments",
+  "tests::leading_double_slash_is_kept",
+]
 
 [[correction]]
 id = "41"
@@ -1033,6 +1067,7 @@ author = "404khai"
 from = ["https://github.com/openrattleorg/rattle/commit/82f23f7ffdabc824f470fffa769aa78d0dd24e1a"]
 patch_ids = ["16e68f731df9c9b659344a5841d93b20124f0fc8"]
 commit = "b3dd5f03ac0eba3413f69e698567f22ca8625c81"
+taken_out_by = "guizo/registry/corrections/out/41.patch"
 tests = "-p antt --test cli_flags a_word_that_is_no_command_is_named"
 fails = ["a_word_that_is_no_command_is_named"]
 
@@ -1181,7 +1216,7 @@ fault = "Upstream issue 86, reported by jimicze, and upstream pull request 96."
 title = "A wrong hint that nobody was told of"
 part = "The compiler, where it reads attributes"
 base = "`#[inline(always::junk)]` and `#[inline(always, never)]` passed, and of two such lines on one function the last won without a word."
-here = "The attribute stands once, alone or with `always` or `never`, and all else is refused. Two functions of the compiler itself had it twice."
+here = "The attribute stands alone or with `always` or `never`, and all else is refused. A second one may only repeat the first, which rustc allows with a warning. Two functions of the compiler itself had it twice."
 credit = "Reported by jimicze. The correction and its tests are by anudeep2710, who brought them here."
 author = "anudeep2710"
 from = []
@@ -1266,6 +1301,7 @@ from = [
 patch_ids = ["7288aac25a21d5357fe40be6349507cbdccfaee5", "e344a4630f20cd597b0b25f7027828e4fe40a271"]
 changed = "The two commits are one here. The tests look at the words of the refusal and not at its kind, so that they still compile when the correction is taken out."
 commit = "0e7c65c23aaa6eea9622a3c332ee8073132eff7e"
+under = ["E190"]
 tests = "-p antt-elab --test glob_row_named_like_library"
 fails = [
   "f2_named_block_in_header_block_position_is_refused",
@@ -1402,3 +1438,65 @@ commit = "8818876a94fc3c425031c0eeb5ae9c3ca3d35b42"
 asks = "bazel"
 tests = "//compiler/syntax/tests:syntax_tests_run"
 fails = ["//compiler/syntax/tests:syntax_tests_run FAILED  syntax_tests::literals::tabs_and_line_breaks_must_be_escaped: panicked"]
+
+[[correction]]
+id = "E190"
+fault = "Fault E190 of upstream's record (antt/docs/soundness-record.md:625), a member of the open class E280."
+unsound = true
+title = "One name for a record and a module"
+anchor = "record-or-module"
+part = "The checker"
+base = "A record, and a module that a line gives arguments to, may have one name. Which of the two a later line meant went by the order of the lines, or by the first name in its list. So the same lines in another order meant something else."
+here = "A line waits for those that bring what its path and its arguments name, and each name of a list is looked up for itself. The record of Open Rattle keeps the fault open until somebody has tried to break this."
+credit = "The correction and its tests are by manelsen, of Open Rattle."
+author = "manelsen"
+from = [
+  "https://github.com/openrattleorg/rattle/commit/bca7bc006e9fbaf4bb12f10e24a16aeb7baf2ea0",
+  "https://github.com/openrattleorg/rattle/commit/9e199bf52d500b414283536dbf98711ce710f853",
+  "https://github.com/openrattleorg/rattle/commit/8907573d47d7e6737a13ae41b782e0d9518f581b",
+]
+patch_ids = ["72514bdbea84c29c2b481f748ace529cab4acadb", "dd3d088c10f8e27c78ffefde6aa2ce40212d08a8", "c5469237913d03af689941ed68b7c220a2771e38"]
+changed = "The three commits are one here, as Open Rattle joined them with the corrections R111 and R131, with one more test from there."
+commit = "245c1427d4346a2923d9e5eb7286b62aaec3b6a6"
+tests = "-p antt-elab --test record_and_applied_module"
+fails = [
+  "header_plain_record_and_applied_module_leaf_order_independent",
+  "header_applied_record_and_applied_module_all_line_and_leaf_orders",
+  "header_applied_record_and_plain_module_leaf_order_independent",
+  "header_waiting_line_depending_on_applied_record_order_independent",
+  "a_name_that_a_binders_type_leaves_free_orders_the_lines",
+]
+
+[[correction]]
+id = "E288"
+fault = "Fault E288 of upstream's record (antt/docs/soundness-record.md:723)."
+unsound = true
+title = "A second project file below the first"
+part = "The checker"
+base = "A project file below the sources of another project could mount another folder under a library's name. So a check of the folder and a command on the file read one text two ways."
+here = "A module that lies below another project file is refused when it is imported, through links too. The project's own file may still lie below its sources."
+credit = "The correction and its tests are by manelsen, who brought them here."
+author = "manelsen"
+from = ["https://github.com/openrattleorg/rattle/commit/9e8d8637eb2c8e2fcf0aa1907b6e825f4aa7d46c", "https://github.com/openrattleorg/rattle/commit/387be3645494cd744c6a0009c926ebbd53d9ef20"]
+patch_ids = ["a830e0a257c6c99e15a505c088ebfdf9c4ddde83", "b2fb4027ced0c5d563e3c4511bc21dd88df76fb4"]
+changed = "The two commits are one here. They ask the functions `look_at` and, in a test, `said`, which Open Rattle has from changes that are not here. The commits after it add the two."
+commit = "e3fe4e17aebe0d527865aad7c3d75c00adc9a615"
+asks = "cargo"
+tests = "-p antt --test cli_project_of_the_working_directory --test cli_source_alias"
+fails = ["a_folder_check_cannot_read_through_a_second_project_file", "a_link_to_the_projects_own_file_is_a_second_project_file", "a_link_to_a_source_root_must_not_hide_a_nearer_project", "a_mounted_librarys_own_file_can_lie_below_its_source_root", "a_project_can_be_a_folder_of_links_to_anothers_file_and_sources"]
+
+[[correction]]
+id = "c-enums"
+fault = "In the base's own list of what differs from Rust: rattle/docs/REFERENCE.md, line 520 there."
+title = "The enums of C, and another name for its calls"
+part = "The compiler"
+base = "`#[repr(C)]` on an enum and `extern \"system\"` were refused as not supported yet. Bindings to C use both, so each such enum had to be changed to `repr(i32)` by hand."
+here = "On an enum without fields, `repr(C)` is `repr(i32)`, the size of C's `int`, and `extern \"system\"` is `extern \"C\"`, as in Rust on x86-64 Linux. An enum with fields was still refused then, and is a tag and a union since."
+credit = "The correction and its tests are by zimkk, who brought them here."
+author = "zimkk"
+from = []
+patch_ids = []
+commit = "c3cf49fd099794885a8548730c7a065b6f450ea6"
+asks = "bazel"
+tests = "//tests/ffi/enums:enums_test //tests/errors:foreign/enums_test //tests/errors:foreign/wide_enum_test //tests/errors:foreign/blocks_test //tests/errors:foreign/definitions_test //tests/errors:dialect/alignments_test"
+fails = ["//tests/ffi/enums:enums_test error: not supported yet: ", "//tests/errors:foreign/enums_test +error: not supported yet: a `repr` other than", "//tests/errors:foreign/wide_enum_test +error: not supported yet: a `repr` other than", "//tests/errors:foreign/blocks_test +error: not supported yet: ABIs other than \"C\", \"Rattle\" and \"Rust\"", "//tests/errors:foreign/definitions_test +error: not supported yet: an `extern fn` whose ABI isn't \"C\"", "//tests/errors:dialect/alignments_test +error: not supported yet: a `repr` other than"]

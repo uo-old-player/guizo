@@ -1,0 +1,29 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Adapted from Rattle examples/zlib/format/src/adler32.rt for a standalone crate.
+
+#![targets("x86_64-linux")]
+#![total]
+
+// Expected values from Python zlib.adler32.
+#[test]
+fn known_checksums() -> u8 {
+    if adler32(b"") != 1 { return 1; }
+    if adler32(b"Wikipedia") != 0x11e60398 { return 2; }
+    if adler32(b"123456789") != 0x091e01de { return 3; }
+    if adler32(&[255; 5553]) != 0x8e299c8b { return 4; }
+    if adler32(&[255; 65536]) != 0x77970ef2 { return 5; }
+    0
+}
+
+/// RFC 1950, section 2.2. Each window starts with sums 1 and 0.
+pub fn adler32(bytes: &[u8]) -> u32
+    ensures { result ≡ specs.adler32 bytes.now }
+{
+    let (mut s1, mut s2) = (1, 0);
+    for &byte in bytes {
+        s1 = (s1 + byte as u32) % 65521;
+        s2 = (s2 + s1) % 65521;
+    }
+    s2 * 65536 + s1
+}

@@ -1,0 +1,226 @@
+aho-corasick 1.1.5, Unlicense OR MIT, https://github.com/BurntSushi/aho-corasick
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/automaton.rs
++++ b/src/automaton.rs
+@@ -447,7 +447,7 @@
+         );
+         let mut dst = String::with_capacity(haystack.len());
+         self.try_replace_all_with(haystack, &mut dst, |mat, _, dst| {
+-            dst.push_str(replace_with[mat.pattern()].as_ref());
++            dst.push_str(replace_with[mat.pattern().as_usize()].as_ref());
+             true
+         })?;
+         Ok(dst)
+@@ -478,7 +478,7 @@
+         );
+         let mut dst = Vec::with_capacity(haystack.len());
+         self.try_replace_all_with_bytes(haystack, &mut dst, |mat, _, dst| {
+-            dst.extend(replace_with[mat.pattern()].as_ref());
++            dst.extend(replace_with[mat.pattern().as_usize()].as_ref());
+             true
+         })?;
+         Ok(dst)
+@@ -594,7 +594,7 @@
+              in the automaton",
+         );
+         self.try_stream_replace_all_with(rdr, wtr, |mat, _, wtr| {
+-            wtr.write_all(replace_with[mat.pattern()].as_ref())
++            wtr.write_all(replace_with[mat.pattern().as_usize()].as_ref())
+         })
+     }
+ 
+--- a/src/nfa/noncontiguous.rs
++++ b/src/nfa/noncontiguous.rs
+@@ -767,7 +767,7 @@
+ 
+ /// A single transition in a non-contiguous NFA.
+ #[derive(Clone, Copy, Default)]
+-#[repr(packed)]
++
+ pub(crate) struct Transition {
+     byte: u8,
+     next: StateID,
+--- a/src/packed/api.rs
++++ b/src/packed/api.rs
+@@ -538,7 +538,7 @@
+         let haystack = haystack.as_ref();
+         match self.search_kind {
+             SearchKind::Teddy(ref teddy) => {
+-                if haystack[span].len() < teddy.minimum_len() {
++                if haystack[span.range()].len() < teddy.minimum_len() {
+                     return self.find_in_slow(haystack, span);
+                 }
+                 teddy.find(&haystack[..span.end], span.start)
+--- a/src/util/prefilter.rs
++++ b/src/util/prefilter.rs
+@@ -398,7 +398,7 @@
+     fn find_in(&self, haystack: &[u8], span: Span) -> Candidate {
+         use crate::util::primitives::PatternID;
+ 
+-        self.0.find(&haystack[span]).map_or(Candidate::None, |i| {
++        self.0.find(&haystack[span.range()]).map_or(Candidate::None, |i| {
+             let start = span.start + i;
+             let end = start + self.0.needle().len();
+             // N.B. We can declare a match and use a fixed pattern ID here
+@@ -673,7 +673,7 @@
+ #[cfg(feature = "perf-literal")]
+ impl PrefilterI for RareBytesOne {
+     fn find_in(&self, haystack: &[u8], span: Span) -> Candidate {
+-        memchr::memchr(self.byte1, &haystack[span])
++        memchr::memchr(self.byte1, &haystack[span.range()])
+             .map(|i| {
+                 let pos = span.start + i;
+                 cmp::max(
+@@ -697,7 +697,7 @@
+ #[cfg(feature = "perf-literal")]
+ impl PrefilterI for RareBytesTwo {
+     fn find_in(&self, haystack: &[u8], span: Span) -> Candidate {
+-        memchr::memchr2(self.byte1, self.byte2, &haystack[span])
++        memchr::memchr2(self.byte1, self.byte2, &haystack[span.range()])
+             .map(|i| {
+                 let pos = span.start + i;
+                 let offset = self.offsets.set[usize::from(haystack[pos])].max;
+@@ -720,7 +720,7 @@
+ #[cfg(feature = "perf-literal")]
+ impl PrefilterI for RareBytesThree {
+     fn find_in(&self, haystack: &[u8], span: Span) -> Candidate {
+-        memchr::memchr3(self.byte1, self.byte2, self.byte3, &haystack[span])
++        memchr::memchr3(self.byte1, self.byte2, self.byte3, &haystack[span.range()])
+             .map(|i| {
+                 let pos = span.start + i;
+                 let offset = self.offsets.set[usize::from(haystack[pos])].max;
+@@ -862,7 +862,7 @@
+ #[cfg(feature = "perf-literal")]
+ impl PrefilterI for StartBytesOne {
+     fn find_in(&self, haystack: &[u8], span: Span) -> Candidate {
+-        memchr::memchr(self.byte1, &haystack[span])
++        memchr::memchr(self.byte1, &haystack[span.range()])
+             .map(|i| span.start + i)
+             .map_or(Candidate::None, Candidate::PossibleStartOfMatch)
+     }
+@@ -879,7 +879,7 @@
+ #[cfg(feature = "perf-literal")]
+ impl PrefilterI for StartBytesTwo {
+     fn find_in(&self, haystack: &[u8], span: Span) -> Candidate {
+-        memchr::memchr2(self.byte1, self.byte2, &haystack[span])
++        memchr::memchr2(self.byte1, self.byte2, &haystack[span.range()])
+             .map(|i| span.start + i)
+             .map_or(Candidate::None, Candidate::PossibleStartOfMatch)
+     }
+@@ -897,7 +897,7 @@
+ #[cfg(feature = "perf-literal")]
+ impl PrefilterI for StartBytesThree {
+     fn find_in(&self, haystack: &[u8], span: Span) -> Candidate {
+-        memchr::memchr3(self.byte1, self.byte2, self.byte3, &haystack[span])
++        memchr::memchr3(self.byte1, self.byte2, self.byte3, &haystack[span.range()])
+             .map(|i| span.start + i)
+             .map_or(Candidate::None, Candidate::PossibleStartOfMatch)
+     }
+--- a/src/util/primitives.rs
++++ b/src/util/primitives.rs
+@@ -236,21 +236,9 @@
+     }
+ }
+ 
+-impl<T> core::ops::Index<SmallIndex> for [T] {
+-    type Output = T;
+ 
+-    #[inline]
+-    fn index(&self, index: SmallIndex) -> &T {
+-        &self[index.as_usize()]
+-    }
+-}
+ 
+-impl<T> core::ops::IndexMut<SmallIndex> for [T] {
+-    #[inline]
+-    fn index_mut(&mut self, index: SmallIndex) -> &mut T {
+-        &mut self[index.as_usize()]
+-    }
+-}
++
+ 
+ impl<T> core::ops::Index<SmallIndex> for Vec<T> {
+     type Output = T;
+@@ -528,21 +516,9 @@
+             }
+         }
+ 
+-        impl<T> core::ops::Index<$name> for [T] {
+-            type Output = T;
+ 
+-            #[inline]
+-            fn index(&self, index: $name) -> &T {
+-                &self[index.as_usize()]
+-            }
+-        }
+ 
+-        impl<T> core::ops::IndexMut<$name> for [T] {
+-            #[inline]
+-            fn index_mut(&mut self, index: $name) -> &mut T {
+-                &mut self[index.as_usize()]
+-            }
+-        }
++
+ 
+         impl<T> core::ops::Index<$name> for Vec<T> {
+             type Output = T;
+--- a/src/util/search.rs
++++ b/src/util/search.rs
+@@ -643,6 +643,24 @@
+     }
+ }
+ 
++impl<'h> From<&'h str> for Input<'h> {
++    #[inline]
++    fn from(haystack: &'h str) -> Input<'h> {
++        Input::new_bytes(haystack.as_bytes())
++    }
++}
++
++impl<'h> Input<'h> {
++    fn new_bytes(haystack: &'h [u8]) -> Input<'h> {
++        Input {
++            haystack,
++            span: Span { start: 0, end: haystack.len() },
++            anchored: Anchored::No,
++            earliest: false,
++        }
++    }
++}
++
+ impl<'h, H: ?Sized + AsRef<[u8]>> From<&'h H> for Input<'h> {
+     #[inline]
+     fn from(haystack: &'h H) -> Input<'h> {
+@@ -732,30 +750,11 @@
+     }
+ }
+ 
+-impl core::ops::Index<Span> for [u8] {
+-    type Output = [u8];
+ 
+-    #[inline]
+-    fn index(&self, index: Span) -> &[u8] {
+-        &self[index.range()]
+-    }
+-}
+ 
+-impl core::ops::IndexMut<Span> for [u8] {
+-    #[inline]
+-    fn index_mut(&mut self, index: Span) -> &mut [u8] {
+-        &mut self[index.range()]
+-    }
+-}
+ 
+-impl core::ops::Index<Span> for str {
+-    type Output = str;
+ 
+-    #[inline]
+-    fn index(&self, index: Span) -> &str {
+-        &self[index.range()]
+-    }
+-}
++
+ 
+ impl From<Range<usize>> for Span {
+     #[inline]

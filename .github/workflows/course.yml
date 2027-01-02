@@ -1,0 +1,69 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+# Checks the course in guizo/learn: each command, edit, error and solution of its lessons. check.py does what a
+# reader does and compares what is printed, and check_test.py shows that it can fail. AnTT is the one that
+# antt-build kept for these sources, or is built here, and the Rattle parts of lessons 6 to 8 are proved with the
+# published compiler. Nothing here builds that compiler.
+name: course
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "guizo/learn/**"
+      - "guizo/ci/stack-toolchain.sh"
+      - "guizo/toolchain/released.toml"
+      - ".github/workflows/course.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: course-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # The runner is chosen by a repository variable, so that it can move without a code change.
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Identity of the sources of AnTT
+        id: sources
+        run: echo "tree=$(git rev-parse HEAD:antt)" >> "$GITHUB_OUTPUT"
+      # The key of antt-build.
+      - name: Look for a binary of the same sources
+        id: cached
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out
+          key: antt-${{ runner.os }}-${{ runner.arch }}-${{ steps.sources.outputs.tree }}-${{ hashFiles('guizo/ci/antt-build.sh', 'guizo/ci/rustc-fixed-folders.sh') }}
+      - name: Build AnTT
+        if: steps.cached.outputs.cache-hit != 'true'
+        run: guizo/ci/antt-build.sh out
+      - name: The published compiler
+        id: toolchain
+        shell: bash
+        run: echo "home=$(guizo/ci/stack-toolchain.sh "$RUNNER_TEMP/toolchain")" >> "$GITHUB_OUTPUT"
+      - name: The lessons, with their exercises and solutions
+        shell: bash # With pipefail, so that a failure on the left of the pipe is seen.
+        env:
+          TOOLCHAIN: ${{ steps.toolchain.outputs.home }}
+        run: |
+          python3 guizo/learn/check.py --antt "$PWD/out/antt" --guizo "$TOOLCHAIN/bin/guizo" --need-guizo |
+            tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The check can fail
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        shell: bash
+        env:
+          TOOLCHAIN: ${{ steps.toolchain.outputs.home }}
+        run: |
+          python3 guizo/learn/check_test.py --antt "$PWD/out/antt" --guizo "$TOOLCHAIN/bin/guizo" |
+            tee -a "$GITHUB_STEP_SUMMARY"

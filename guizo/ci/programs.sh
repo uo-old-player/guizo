@@ -191,6 +191,9 @@ after_the_proof() {
   step vectors bazel test --disk_cache="$cache" --test_output=all //sha256:vectors ||
     fail "a test of the library sha256 failed"
   told "$out/vectors.out"
+  step version-tests bazel test --disk_cache="$cache" --test_output=errors //versions:versions_test ||
+    fail "a test of the library versions failed"
+  told "$out/version-tests.out"
   # The program in Rust is only here to compare. Cargo.lock has the digest of each crate that it takes.
   step sysinfo cargo build --release --locked --manifest-path "$programs/report_host/original/Cargo.toml" \
     --target-dir "$work/sysinfo" || fail "the program that asks sysinfo was not built"
@@ -216,6 +219,9 @@ after_the_proof() {
   step time-limit bazel test --disk_cache="$cache" --test_output=errors //time_limit:time_limit_test ||
     fail "a test of the library time_limit failed"
   told "$out/time-limit.out"
+  step tickets bazel test --disk_cache="$cache" --test_output=errors //tickets:tickets_test ||
+    fail "a test of the library tickets failed"
+  told "$out/tickets.out"
   # It builds the program in Rust that is beside it. At the end it kills the proved one while it saves.
   step same-registry bash "$programs/keep_registry/compare.sh" "$programs" ||
     fail "keep_registry and the program in Rust do not leave the same registry"

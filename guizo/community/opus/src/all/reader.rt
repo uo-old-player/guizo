@@ -1,0 +1,536 @@
+use crate::header::{is_opus_head, is_opus_tags, OpusHead, OpusTags};
+use crate::ogg::{OggPacketReader, OggPacketStep};
+use crate::packet::opus_packet_samples;
+use std::vec::Vec;
+
+#[derive(Drop, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OggOpusError {
+    NoOpusStream,
+    BadHead,
+}
+
+#[derive(Drop, Clone, Debug)]
+pub struct OpusPacket {
+    data: Vec<u8>,
+    samples: u32,
+}
+
+impl OpusPacket {
+    pub fn data(&self) -> &[u8] {
+        self.data.as_slice()
+    }
+
+    pub fn samples(&self) -> u32 {
+        self.samples
+    }
+}
+
+#[derive(Drop, Clone, Debug)]
+pub enum OggOpusStep {
+    Packet(OpusPacket),
+    NeedData,
+    End,
+}
+
+const STAGE_HEAD: u8 = 0;
+const STAGE_TAGS: u8 = 1;
+const STAGE_AUDIO: u8 = 2;
+
+#[derive(Drop)]
+pub struct OggOpusReader {
+    packets: OggPacketReader,
+    head: Option<OpusHead>,
+    tags: Option<OpusTags>,
+    stage: u8,
+    samples_read: u64,
+    packets_read: u64,
+    last_granule: Option<u64>,
+    malformed: u64,
+}
+
+impl OggOpusReader {
+    pub fn new() -> OggOpusReader {
+        OggOpusReader {
+            packets: OggPacketReader::new(),
+            head: None,
+            tags: None,
+            stage: STAGE_HEAD,
+            samples_read: 0,
+            packets_read: 0,
+            last_granule: None,
+            malformed: 0,
+        }
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> OggOpusReader {
+        let mut reader = OggOpusReader::new();
+        reader.feed(bytes);
+        reader.finish();
+        reader
+    }
+
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.packets.feed(bytes);
+    }
+
+    pub fn finish(&mut self) {
+        self.packets.finish();
+    }
+
+    pub fn head(&self) -> Option<&OpusHead> {
+        match &self.head {
+            Some(head) => Some(head),
+            None => None,
+        }
+    }
+
+    pub fn tags(&self) -> Option<&OpusTags> {
+        match &self.tags {
+            Some(tags) => Some(tags),
+            None => None,
+        }
+    }
+
+    pub fn packets_read(&self) -> u64 {
+        self.packets_read
+    }
+
+    pub fn samples_read(&self) -> u64 {
+        self.samples_read
+    }
+
+    pub fn malformed_packets(&self) -> u64 {
+        self.malformed
+    }
+
+    pub fn dropped_packets(&self) -> u64 {
+        self.packets.dropped_packets()
+    }
+
+    pub fn skipped_bytes(&self) -> u64 {
+        self.packets.skipped_bytes()
+    }
+
+    pub fn last_granule(&self) -> Option<u64> {
+        self.last_granule
+    }
+
+    pub fn playable_samples(&self) -> Option<u64> {
+        let granule = match self.last_granule {
+            Some(value) => value,
+            None => return None,
+        };
+        let pre_skip = match &self.head {
+            Some(head) => head.pre_skip() as u64,
+            None => return None,
+        };
+        if granule < pre_skip {
+            return Some(0);
+        }
+        Some(granule - pre_skip)
+    }
+
+    pub fn next_packet(&mut self) -> Result<OggOpusStep, OggOpusError> {
+        loop {
+            let packet = match self.packets.next_packet() {
+                OggPacketStep::Packet(packet) => packet,
+                OggPacketStep::NeedData => return Ok(OggOpusStep::NeedData),
+                OggPacketStep::End => {
+                    if self.stage == STAGE_HEAD {
+                        return Err(OggOpusError::NoOpusStream);
+                    }
+                    return Ok(OggOpusStep::End);
+                }
+            };
+            if self.stage == STAGE_HEAD {
+                if !is_opus_head(packet.data()) {
+                    self.packets.reject_stream();
+                    continue;
+                }
+                match OpusHead::parse(packet.data()) {
+                    Ok(head) => self.head = Some(head),
+                    Err(_) => return Err(OggOpusError::BadHead),
+                }
+                self.stage = STAGE_TAGS;
+                continue;
+            }
+            if packet.is_first() && is_opus_head(packet.data()) {
+                match OpusHead::parse(packet.data()) {
+                    Ok(head) => self.head = Some(head),
+                    Err(_) => return Err(OggOpusError::BadHead),
+                }
+                self.tags = None;
+                self.last_granule = None;
+                self.stage = STAGE_TAGS;
+                continue;
+            }
+            if self.stage == STAGE_TAGS {
+                self.stage = STAGE_AUDIO;
+                if is_opus_tags(packet.data()) {
+                    match OpusTags::parse(packet.data()) {
+                        Ok(tags) => self.tags = Some(tags),
+                        Err(_) => self.tags = None,
+                    }
+                    continue;
+                }
+            }
+            if packet.data().is_empty() {
+                continue;
+            }
+            let samples = match opus_packet_samples(packet.data()) {
+                Some(value) => value,
+                None => {
+                    self.malformed += 1;
+                    continue;
+                }
+            };
+            match packet.granule() {
+                Some(value) => self.last_granule = Some(value),
+                None => {}
+            }
+            let mut data: Vec<u8> = Vec::new();
+            let mut index: usize = 0;
+            while index < packet.data().len() {
+                data.push(packet.data()[index]);
+                index += 1;
+            }
+            self.samples_read += samples as u64;
+            self.packets_read += 1;
+            return Ok(OggOpusStep::Packet(OpusPacket { data: data, samples: samples }));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OggOpusError, OggOpusReader, OggOpusStep};
+    use crate::ogg::{encode_ogg_page, ogg_lacing, OGG_FLAG_FIRST, OGG_FLAG_LAST};
+    use std::vec::Vec;
+
+    const MONO_20_MS: &[u8] = &[
+        79, 103, 103, 83, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 16, 22, 84, 158, 0, 0,
+        0, 0, 6, 181, 93, 29, 1, 19, 79, 112, 117, 115, 72, 101, 97, 100, 1, 1, 56, 1,
+        128, 187, 0, 0, 0, 0, 0, 79, 103, 103, 83, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 16, 22, 84, 158, 1, 0, 0, 0, 32, 116, 13, 16, 1, 80, 79, 112, 117, 115, 84,
+        97, 103, 115, 12, 0, 0, 0, 76, 97, 118, 102, 54, 51, 46, 49, 46, 49, 48, 50, 2,
+        0, 0, 0, 28, 0, 0, 0, 101, 110, 99, 111, 100, 101, 114, 61, 76, 97, 118, 99, 54,
+        51, 46, 49, 46, 49, 48, 50, 32, 108, 105, 98, 111, 112, 117, 115, 16, 0, 0, 0, 116,
+        105, 116, 108, 101, 61, 100, 105, 115, 99, 111, 114, 100, 46, 114, 116, 79, 103, 103, 83, 0,
+        4, 184, 38, 0, 0, 0, 0, 0, 0, 16, 22, 84, 158, 2, 0, 0, 0, 22, 36, 29,
+        208, 11, 51, 41, 42, 37, 45, 36, 39, 45, 45, 27, 21, 72, 130, 46, 183, 108, 86, 183,
+        244, 0, 1, 229, 205, 157, 237, 26, 166, 233, 5, 234, 21, 144, 103, 98, 164, 11, 146, 155,
+        92, 76, 149, 55, 16, 67, 235, 200, 101, 44, 240, 252, 131, 48, 216, 135, 219, 89, 8, 157,
+        126, 36, 18, 160, 72, 164, 136, 87, 172, 152, 133, 3, 87, 76, 2, 31, 25, 57, 180, 158,
+        65, 201, 88, 193, 155, 47, 199, 153, 136, 130, 31, 182, 148, 201, 90, 229, 65, 179, 164, 219,
+        15, 116, 122, 149, 224, 72, 156, 27, 82, 83, 170, 72, 78, 124, 109, 110, 3, 39, 45, 49,
+        185, 227, 86, 168, 60, 110, 59, 213, 116, 162, 101, 152, 73, 119, 154, 220, 225, 178, 117, 186,
+        48, 215, 53, 10, 49, 106, 189, 72, 156, 27, 82, 86, 206, 34, 41, 127, 8, 211, 61, 101,
+        236, 58, 60, 92, 211, 210, 34, 72, 172, 78, 109, 104, 179, 29, 135, 103, 24, 143, 177, 53,
+        233, 178, 80, 8, 72, 156, 27, 159, 117, 156, 252, 69, 158, 91, 92, 18, 92, 209, 70, 86,
+        98, 172, 237, 234, 139, 70, 97, 251, 183, 50, 8, 125, 43, 112, 203, 224, 34, 84, 10, 143,
+        163, 234, 197, 100, 115, 203, 109, 34, 64, 72, 156, 27, 87, 75, 221, 176, 15, 127, 233, 185,
+        131, 204, 123, 229, 215, 70, 109, 185, 249, 179, 105, 6, 57, 166, 186, 80, 57, 186, 69, 50,
+        202, 15, 111, 203, 14, 72, 156, 27, 159, 117, 156, 252, 73, 50, 171, 32, 212, 59, 107, 46,
+        195, 140, 142, 68, 82, 1, 33, 30, 180, 184, 34, 167, 100, 36, 251, 67, 97, 103, 129, 81,
+        229, 179, 4, 64, 72, 156, 27, 87, 81, 95, 38, 46, 202, 245, 165, 169, 80, 175, 54, 43,
+        150, 118, 247, 182, 174, 25, 132, 14, 163, 213, 2, 100, 148, 62, 193, 112, 7, 144, 53, 68,
+        221, 131, 230, 146, 213, 7, 42, 84, 183, 72, 156, 27, 145, 216, 135, 43, 193, 135, 105, 127,
+        161, 63, 168, 184, 106, 129, 94, 55, 223, 83, 204, 136, 210, 2, 20, 18, 247, 130, 118, 110,
+        130, 171, 198, 18, 126, 172, 249, 176, 18, 80, 110, 78, 185, 128, 72, 156, 29, 210, 63, 122,
+        195, 81, 6, 102, 29, 9, 29, 73, 26, 182, 19, 56, 58, 157, 156, 60, 103, 185, 11, 114,
+        192, 72, 5, 234, 197, 240, 17, 230, 194, 117, 17, 122, 193, 88, 43, 192, 81, 34, 178, 26,
+        182, 170,
+    ];
+    const MONO_20_MS_SIZES: &[usize] = &[51, 41, 42, 37, 45, 36, 39, 45, 45, 27, 21];
+    const MONO_20_MS_FRAMECRC: &[u32] = &[0x83171871, 0x79b213ac, 0x774d12c0, 0x1eeb0f96, 0xf41915b8, 0x56df11df, 0x53de10bd, 0xd21814b3, 0xf9481616, 0x845e09bf, 0x738b0a48];
+
+    fn framecrc(data: &[u8]) -> u32 {
+        let mut low: u32 = 0;
+        let mut high: u32 = 0;
+        let mut index: usize = 0;
+        while index < data.len() {
+            low = (low + (data[index] as u32)) % 65521;
+            high = (high + low) % 65521;
+            index += 1;
+        }
+        (high << 16) | low
+    }
+
+    fn join(parts: &[&[u8]]) -> Vec<u8> {
+        let mut out: Vec<u8> = Vec::new();
+        let mut part: usize = 0;
+        while part < parts.len() {
+            let mut index: usize = 0;
+            while index < parts[part].len() {
+                out.push(parts[part][index]);
+                index += 1;
+            }
+            part += 1;
+        }
+        out
+    }
+
+    fn head_packet(channels: u8) -> Vec<u8> {
+        join(&[b"OpusHead", &[1, channels, 0x38, 0x01, 0x80, 0xbb, 0, 0, 0, 0, 0]])
+    }
+
+    fn tags_packet() -> Vec<u8> {
+        join(&[b"OpusTags", &[4, 0, 0, 0], b"test", &[1, 0, 0, 0], &[9, 0, 0, 0], b"TITLE=one"])
+    }
+
+    fn page_of(flags: u8, granule: u64, serial: u32, sequence: u32, packet: &[u8]) -> Vec<u8> {
+        let lacing = ogg_lacing(packet.len());
+        encode_ogg_page(flags, granule, serial, sequence, lacing.as_slice(), packet)
+    }
+
+    fn audio_page(flags: u8, granule: u64, serial: u32, sequence: u32) -> Vec<u8> {
+        let body = join(&[&[0xf8, 1, 2, 3], &[0xf8, 4, 5], &[0xf8, 6]]);
+        encode_ogg_page(flags, granule, serial, sequence, &[4, 3, 2], body.as_slice())
+    }
+
+    #[test]
+    fn reads_a_file_made_by_libopus() {
+        let mut reader = OggOpusReader::from_bytes(MONO_20_MS);
+        let mut count: usize = 0;
+        loop {
+            match reader.next_packet() {
+                Ok(OggOpusStep::Packet(packet)) => {
+                    assert_eq!(packet.data().len(), MONO_20_MS_SIZES[count]);
+                    assert_eq!(framecrc(packet.data()), MONO_20_MS_FRAMECRC[count]);
+                    assert_eq!(packet.samples(), 960);
+                    count += 1;
+                }
+                Ok(OggOpusStep::NeedData) => assert!(false),
+                Ok(OggOpusStep::End) => break,
+                Err(_) => assert!(false),
+            }
+        }
+        assert_eq!(count, MONO_20_MS_SIZES.len());
+        assert_eq!(reader.packets_read(), 11);
+        assert_eq!(reader.samples_read(), 10560);
+        assert_eq!(reader.last_granule(), Some(9912));
+        assert_eq!(reader.playable_samples(), Some(9600));
+        assert_eq!(reader.skipped_bytes(), 0);
+        assert_eq!(reader.dropped_packets(), 0);
+        assert_eq!(reader.malformed_packets(), 0);
+        match reader.head() {
+            Some(head) => {
+                assert_eq!(head.channels(), 1);
+                assert_eq!(head.pre_skip(), 312);
+                assert_eq!(head.input_sample_rate(), 48000);
+            }
+            None => assert!(false),
+        }
+        match reader.tags() {
+            Some(tags) => {
+                assert_eq!(tags.get("title"), Some("discord.rt"));
+                assert_eq!(tags.len(), 2);
+            }
+            None => assert!(false),
+        }
+    }
+
+    #[test]
+    fn reads_the_same_packets_in_small_pieces() {
+        let mut reader = OggOpusReader::new();
+        let mut count: usize = 0;
+        let mut at: usize = 0;
+        while at < MONO_20_MS.len() {
+            let mut end = at + 7;
+            if end > MONO_20_MS.len() {
+                end = MONO_20_MS.len();
+            }
+            reader.feed(&MONO_20_MS[at..end]);
+            at = end;
+            loop {
+                match reader.next_packet() {
+                    Ok(OggOpusStep::Packet(packet)) => {
+                        assert_eq!(framecrc(packet.data()), MONO_20_MS_FRAMECRC[count]);
+                        count += 1;
+                    }
+                    Ok(OggOpusStep::NeedData) => break,
+                    Ok(OggOpusStep::End) => break,
+                    Err(_) => assert!(false),
+                }
+            }
+        }
+        reader.finish();
+        match reader.next_packet() {
+            Ok(OggOpusStep::End) => {}
+            _ => assert!(false),
+        }
+        assert_eq!(count, 11);
+    }
+
+    #[test]
+    fn reads_a_stream_built_by_hand() {
+        let bytes = join(&[
+            page_of(OGG_FLAG_FIRST, 0, 7, 0, head_packet(2).as_slice()).as_slice(),
+            page_of(0, 0, 7, 1, tags_packet().as_slice()).as_slice(),
+            audio_page(OGG_FLAG_LAST, 3192, 7, 2).as_slice(),
+        ]);
+        let mut reader = OggOpusReader::from_bytes(bytes.as_slice());
+        let mut sizes: Vec<usize> = Vec::new();
+        loop {
+            match reader.next_packet() {
+                Ok(OggOpusStep::Packet(packet)) => {
+                    assert_eq!(packet.samples(), 960);
+                    sizes.push(packet.data().len());
+                }
+                Ok(OggOpusStep::NeedData) => assert!(false),
+                Ok(OggOpusStep::End) => break,
+                Err(_) => assert!(false),
+            }
+        }
+        assert_eq!(sizes.len(), 3);
+        assert_eq!(sizes[0], 4);
+        assert_eq!(sizes[1], 3);
+        assert_eq!(sizes[2], 2);
+        assert_eq!(reader.playable_samples(), Some(2880));
+        match reader.head() {
+            Some(head) => assert_eq!(head.channels(), 2),
+            None => assert!(false),
+        }
+        match reader.tags() {
+            Some(tags) => assert_eq!(tags.get("TITLE"), Some("one")),
+            None => assert!(false),
+        }
+    }
+
+    #[test]
+    fn skips_a_stream_that_is_not_opus() {
+        let bytes = join(&[
+            page_of(OGG_FLAG_FIRST, 0, 3, 0, join(&[&[1], b"vorbis"]).as_slice()).as_slice(),
+            page_of(OGG_FLAG_FIRST, 0, 7, 0, head_packet(1).as_slice()).as_slice(),
+            page_of(0, 0, 3, 1, b"other data").as_slice(),
+            page_of(0, 0, 7, 1, tags_packet().as_slice()).as_slice(),
+            audio_page(0, 2880, 7, 2).as_slice(),
+        ]);
+        let mut reader = OggOpusReader::from_bytes(bytes.as_slice());
+        let mut count: u32 = 0;
+        loop {
+            match reader.next_packet() {
+                Ok(OggOpusStep::Packet(_)) => count += 1,
+                Ok(OggOpusStep::NeedData) => assert!(false),
+                Ok(OggOpusStep::End) => break,
+                Err(_) => assert!(false),
+            }
+        }
+        assert_eq!(count, 3);
+    }
+
+    #[test]
+    fn plays_audio_when_the_tags_are_missing() {
+        let bytes = join(&[
+            page_of(OGG_FLAG_FIRST, 0, 7, 0, head_packet(1).as_slice()).as_slice(),
+            audio_page(0, 2880, 7, 1).as_slice(),
+        ]);
+        let mut reader = OggOpusReader::from_bytes(bytes.as_slice());
+        let mut count: u32 = 0;
+        loop {
+            match reader.next_packet() {
+                Ok(OggOpusStep::Packet(_)) => count += 1,
+                Ok(OggOpusStep::NeedData) => assert!(false),
+                Ok(OggOpusStep::End) => break,
+                Err(_) => assert!(false),
+            }
+        }
+        assert_eq!(count, 3);
+        assert!(reader.tags().is_none());
+    }
+
+    #[test]
+    fn counts_packets_that_are_not_opus() {
+        let body = join(&[&[0xf8, 1], &[0xfb], &[0xf8, 2]]);
+        let bytes = join(&[
+            page_of(OGG_FLAG_FIRST, 0, 7, 0, head_packet(1).as_slice()).as_slice(),
+            page_of(0, 0, 7, 1, tags_packet().as_slice()).as_slice(),
+            encode_ogg_page(0, 1920, 7, 2, &[2, 1, 2], body.as_slice()).as_slice(),
+        ]);
+        let mut reader = OggOpusReader::from_bytes(bytes.as_slice());
+        let mut count: u32 = 0;
+        loop {
+            match reader.next_packet() {
+                Ok(OggOpusStep::Packet(_)) => count += 1,
+                Ok(OggOpusStep::NeedData) => assert!(false),
+                Ok(OggOpusStep::End) => break,
+                Err(_) => assert!(false),
+            }
+        }
+        assert_eq!(count, 2);
+        assert_eq!(reader.malformed_packets(), 1);
+    }
+
+    #[test]
+    fn follows_a_chained_stream() {
+        let bytes = join(&[
+            page_of(OGG_FLAG_FIRST, 0, 7, 0, head_packet(1).as_slice()).as_slice(),
+            page_of(0, 0, 7, 1, tags_packet().as_slice()).as_slice(),
+            audio_page(OGG_FLAG_LAST, 3192, 7, 2).as_slice(),
+            page_of(OGG_FLAG_FIRST, 0, 8, 0, head_packet(2).as_slice()).as_slice(),
+            page_of(0, 0, 8, 1, tags_packet().as_slice()).as_slice(),
+            audio_page(OGG_FLAG_LAST, 3192, 8, 2).as_slice(),
+        ]);
+        let mut reader = OggOpusReader::from_bytes(bytes.as_slice());
+        let mut count: u32 = 0;
+        loop {
+            match reader.next_packet() {
+                Ok(OggOpusStep::Packet(_)) => count += 1,
+                Ok(OggOpusStep::NeedData) => assert!(false),
+                Ok(OggOpusStep::End) => break,
+                Err(_) => assert!(false),
+            }
+        }
+        assert_eq!(count, 6);
+        match reader.head() {
+            Some(head) => assert_eq!(head.channels(), 2),
+            None => assert!(false),
+        }
+    }
+
+    #[test]
+    fn reports_a_file_without_opus() {
+        let bytes = page_of(OGG_FLAG_FIRST | OGG_FLAG_LAST, 0, 3, 0, join(&[&[1], b"vorbis"]).as_slice());
+        let mut reader = OggOpusReader::from_bytes(bytes.as_slice());
+        match reader.next_packet() {
+            Err(error) => assert_eq!(error, OggOpusError::NoOpusStream),
+            _ => assert!(false),
+        }
+        let mut empty = OggOpusReader::from_bytes(b"not an ogg file at all");
+        match empty.next_packet() {
+            Err(error) => assert_eq!(error, OggOpusError::NoOpusStream),
+            _ => assert!(false),
+        }
+    }
+
+    #[test]
+    fn reports_a_head_it_cannot_read() {
+        let broken = join(&[b"OpusHead", &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]);
+        let bytes = page_of(OGG_FLAG_FIRST, 0, 3, 0, broken.as_slice());
+        let mut reader = OggOpusReader::from_bytes(bytes.as_slice());
+        match reader.next_packet() {
+            Err(error) => assert_eq!(error, OggOpusError::BadHead),
+            _ => assert!(false),
+        }
+    }
+
+    #[test]
+    fn asks_for_data_until_the_input_is_finished() {
+        let mut reader = OggOpusReader::new();
+        match reader.next_packet() {
+            Ok(OggOpusStep::NeedData) => {}
+            _ => assert!(false),
+        }
+        reader.feed(page_of(OGG_FLAG_FIRST, 0, 7, 0, head_packet(1).as_slice()).as_slice());
+        match reader.next_packet() {
+            Ok(OggOpusStep::NeedData) => {}
+            _ => assert!(false),
+        }
+        reader.finish();
+        match reader.next_packet() {
+            Ok(OggOpusStep::End) => {}
+            _ => assert!(false),
+        }
+        assert!(reader.head().is_some());
+    }
+}

@@ -1,0 +1,20 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[correction]]
+id = "lent-closure-arguments"
+fault = "The commit that corrected it in Open Rattle (openrattleorg/rattle bd2808256b48f1dc3a572109aaeec7e11aca7e6c). No item of a tracker is known."
+title = "A closure that is lent what its other arguments read"
+anchor = "lent-closure-arguments"
+part = "The compiler, in its check of borrows"
+base = "In `add(self, self.part(k))` the first argument is lent for change, and the second one reads it before the call. Rust takes that. The compiler took it where `add` is a function, and refused it where `add` is a closure."
+here = "It is taken in both cases."
+credit = "The correction, its proofs and its test are by noler-projects, of Open Rattle."
+author = "noler-projects"
+from = ["https://github.com/openrattleorg/rattle/commit/bd2808256b48f1dc3a572109aaeec7e11aca7e6c", "https://github.com/openrattleorg/rattle/commit/9e478c427e3ab9fc5c274a51c3e411c3d1f195ae"]
+patch_ids = ["fdb3ef9c559696bcce3f018d89bd038376ffe19c", "a45ac3c4a73eab7db1f00b8560a56ded4a324942"]
+changed = "The two commits are one here, and their notes on the changes of that fork stay outside."
+commit = "339fd8c2c7becb355922b1914461812f861157a2"
+asks = "bazel"
+tests = "//tests/dialect/lent_closure_arguments:lent_closure_arguments_test"
+fails = ["//tests/dialect/lent_closure_arguments:lent_closure_arguments_test while it is mutably borrowed"]

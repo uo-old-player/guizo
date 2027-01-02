@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.example.crate.needs use follows_from-returns-goal
+from Rattle.unsatcert.specs use Assignment, Formula, formula_holds
+from Rattle.unsatcert.specs.Dimacs use Dimacs, UnsatisfiableText
+from Rattle.unsatcert.specs.Lemmas use holds_append
+from RattleGenerated.Prelude use [], ◌∷◌
+from std.Path use ap
+
+pub ruleset default_tactic = (auto)
+
+pub follows_from-returns {𝓁} : follows_from-returns-goal {𝓁}
+follows_from-returns known accepted a sat =
+  grind_qf (known.push.ensures.value, known.vec!from_array.ensures.value, known.check.ensures.value accepted a,
+    ap (formula_holds a) known.push.ensures.value, holds_append a known.args.premises [ known.vec!from_array.result ])

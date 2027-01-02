@@ -1,0 +1,9 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[tests]]
+text = "A job that failed stops the build of the compiler, also where a later job got its process ID. By Rishi Jindal, of [rattlelang](https://github.com/rattlelang/rattle/commit/54041d9d8f654cbb431f530be6b6e196e6bf11a7)."
+files = [
+  "rattle/bootstrap/BACKEND.md",
+  "rattle/bootstrap/check-jobs-test.sh",
+]

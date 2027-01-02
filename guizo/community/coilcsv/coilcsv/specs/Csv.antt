@@ -1,0 +1,97 @@
+-- The CSV of RFC 4180, for bytes. Lines may also end with LF alone, and any byte may separate fields that isn't a
+-- quote (34), CR (13) or LF (10).
+
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from native.Bool use eqb
+from native.List use length, take
+from std.Bool use Bool, cond, false, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub Field : Type 0
+Field = List ℕ
+
+abbrev pub Record : Type 0
+Record = List Field
+
+abbrev pub IsSeparator : ℕ → Type 0
+IsSeparator separator = (separator ≢ 34) × (separator ≢ 13) × (separator ≢ 10)
+
+-- ---- Reading
+
+abbrev pub is_special : (separator byte : ℕ) → Bool
+is_special separator byte = eqb byte separator || eqb byte 34 || eqb byte 13 || eqb byte 10
+
+abbrev pub has_special : (separator : ℕ) → Field → Bool
+has_special separator [] = false
+has_special separator (byte ∷ field) = is_special separator byte || has_special separator field
+
+-- Each quote twice.
+abbrev pub doubled : Field → List ℕ
+doubled [] = []
+doubled (byte ∷ field) = cond (eqb byte 34) (34 ∷ 34 ∷ doubled field) (byte ∷ doubled field)
+
+abbrev pub quoted : Field → List ℕ
+quoted field = 34 ∷ doubled field ++ [ 34 ]
+
+-- A field stands for itself if it has nothing special, and any field may be in quotes.
+abbrev pub IsField : (separator : ℕ) (text : List ℕ) → Field → Type 0
+IsField separator text field =
+    ((has_special separator field ≡ false) × (text ≡ field)) ⊎ (text ≡ quoted field)
+
+-- A record has at least one field, and separators between them.
+abbrev pub IsRecord : (separator : ℕ) (text : List ℕ) → Record → Type 0
+IsRecord separator text [] = ⊥
+IsRecord separator text [ field ] = IsField separator text field
+IsRecord separator text (field ∷ next ∷ fields) =
+    (first rest : List ℕ) × (text ≡ first ++ separator ∷ rest)
+    × IsField separator first field
+    × IsRecord separator rest (next ∷ fields)
+
+-- Each record is on a line. The end of the last one may be missing, if there is anything on that line.
+abbrev pub IsCsv : (separator : ℕ) (text : List ℕ) → List Record → Type 0
+IsCsv separator text [] = text ≡ []
+IsCsv separator text (row ∷ records) =
+    (line rest : List ℕ) × IsRecord separator line row
+    × (((text ≡ line ++ 13 ∷ 10 ∷ rest) ⊎ (text ≡ line ++ 10 ∷ rest)) × IsCsv separator rest records
+        ⊎ (text ≡ line) × (line ≢ []) × (records ≡ []))
+
+-- Some CSV text starts with these bytes.
+abbrev pub IsStart : (separator : ℕ) → List ℕ → Type 0
+IsStart separator front =
+    (rest : List ℕ) × (records : List Record) × IsCsv separator (front ++ rest) records
+
+-- The text isn't CSV, and `at` is the most bytes of it that some CSV text starts with. It is the length of the
+-- text if what is missing is only at the end, like a closing quote.
+abbrev pub FaultsAt : (separator : ℕ) (text : List ℕ) (at : ℕ) → Type 0
+FaultsAt separator text at =
+    ((records : List Record) → IsCsv separator text records → ⊥)
+    × (at ≤ length text)
+    × IsStart separator (take at text)
+    × (at < length text → IsStart separator (take (suc at) text) → ⊥)
+
+-- ---- Writing
+
+-- Quotes only where they are needed.
+abbrev pub field_text : (separator : ℕ) → Field → List ℕ
+field_text separator field = cond (has_special separator field) (quoted field) field
+
+abbrev pub fields_text : (separator : ℕ) → Record → List ℕ
+fields_text separator [] = []
+fields_text separator [ field ] = field_text separator field
+fields_text separator (field ∷ next ∷ fields) =
+    field_text separator field ++ separator ∷ fields_text separator (next ∷ fields)
+
+-- A line with nothing on it would be lost at the end of a text, so an empty field that is alone gets quotes.
+abbrev pub record_text : (separator : ℕ) → Record → List ℕ
+record_text separator [ [] ] = [ 34, 34 ]
+record_text separator row = fields_text separator row
+
+abbrev pub written : (separator : ℕ) → List Record → List ℕ
+written separator [] = []
+written separator (row ∷ records) = record_text separator row ++ 13 ∷ 10 ∷ written separator records
+
+abbrev pub HaveFields : List Record → Type 0
+HaveFields [] = Unit
+HaveFields (row ∷ records) = (row ≢ []) × HaveFields records

@@ -25,7 +25,7 @@ gh run download "$run" --name cargo --dir "$work/out"
 commit=$(jq -r .headSha "$work/run.json" | tr -d '\r')
 released=guizo/measurements/$(git show "$commit:guizo/toolchain/released.toml" | sed -n 's/^record = "\(.*\)"$/\1/p')
 git show "$commit:$released" > "$work/released.json"
-sed -n 's/^\(test_[a-z0-9_]*\) (\([A-Za-z0-9_.]*\)).*/\2/p' "$work/out/real-compiler.txt" > "$work/tests.txt"
+sed -n -e '/ \.\.\. skipped /d' -e 's/^\(test_[a-z0-9_]*\) (\([A-Za-z0-9_.]*\)).*/\2/p' "$work/out/real-compiler.txt" > "$work/tests.txt"
 sed -n 's/^real compiler: //p' "$work/out/real-compiler.txt" > "$work/verdict.txt"
 
 record=guizo/measurements/cargo-run-$run.json

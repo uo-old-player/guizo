@@ -1,0 +1,7 @@
+# Copyright 2026 Caio Figueirôa
+# SPDX-License-Identifier: Apache-2.0
+
+[[divergence]]
+path = "antt/crates/antt-values/tests/machine.rs"
+kind = "modified"
+reason = "Correction 1456 of guizo/registry/corrections.toml: its test."

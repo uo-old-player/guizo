@@ -1,0 +1,11 @@
+[package]
+name = "pack_check"
+version = "0.6.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/jrusso1020/rattle-pack"
+description = "Replayable byte, integer and text properties for Rattle and Rust"
+
+[features]
+default = ["rust-compat"]
+rust-compat = []

@@ -1,0 +1,119 @@
+use crate::{Error, MAX_DEPTH, from_slice, to_vec};
+use crate::document::{self, Node};
+
+#[test]
+fn document_preserves_order_and_borrows_unescaped_tokens() {
+    let text = br#"{"k":[true,{"x":"hi"}],"\u006B":"\uD83D\uDE80","n":-0.10e+2}"#;
+    let doc = document::from_slice(text).unwrap();
+    let nodes = doc.nodes();
+    assert!(nodes.len() == 11);
+    assert!(doc.after(0) == Some(11));
+    assert!(doc.after(2) == Some(7));
+    assert!(doc.after(11).is_none());
+    assert!(doc.get(0, "k") == Some(8));
+    assert!(doc.get(4, "x") == Some(6));
+    assert!(doc.get(0, "x").is_none());
+    assert!(doc.get(2, "x").is_none());
+    assert!(doc.get(usize::MAX, "k").is_none());
+    assert!(matches!(nodes.get(6), Some(Node::String(s)) if *s == "hi"));
+    assert!(matches!(nodes.get(8), Some(Node::Escaped(_))));
+    assert!(doc.as_str(8) == Some("🚀"));
+    assert!(doc.as_str(6) == Some("hi"));
+    assert!(doc.as_str(0).is_none());
+    assert!(matches!(nodes.get(10), Some(Node::Number(s)) if *s == "-0.10e+2"));
+    assert!(to_vec(&doc.to_value().unwrap()).unwrap() == to_vec(&from_slice(text).unwrap()).unwrap());
+}
+
+#[test]
+fn document_errors_and_nesting_match_owned() {
+    for bad in ["", "[1,]", "{1:2}", "null 0", "1e-", "[[] true]", r#""\uDE00""#,
+                r#"{"bad" 1}"#, r#"{"k":[1,2}"#, r#"{"k":"a\q"}"#] {
+        let Err(Error::Syntax(expected)) = from_slice(bad.as_bytes()) else { panic!(); };
+        let Err(Error::Syntax(got)) = document::from_slice(bad.as_bytes()) else { panic!(); };
+        assert!(expected == got);
+    }
+    let mut text = String::from("null");
+    for _ in 0..MAX_DEPTH { text = format!("[{}]", text); }
+    let doc = document::from_slice(text.as_bytes()).unwrap();
+    assert!(to_vec(&doc.to_value().unwrap()).unwrap().as_slice() == text.as_bytes());
+    let too_deep = format!("[{}]", text);
+    assert!(matches!(document::from_slice(too_deep.as_bytes()), Err(Error::DepthLimit)));
+}
+
+#[test]
+fn alternating_containers_close_at_the_next_sibling() {
+    let data = br#"[{},[],{"a":[null,{},[]],"b":true},false]"#;
+    let doc = document::from_slice(data).unwrap();
+    assert!(doc.nodes().len() == 12);
+    assert!(doc.after(0) == Some(12));
+    assert!(doc.after(1) == Some(2));
+    assert!(doc.after(2) == Some(3));
+    assert!(doc.after(3) == Some(11));
+    assert!(doc.get(3, "a") == Some(5));
+    assert!(doc.after(5) == Some(9));
+    assert!(doc.after(7) == Some(8));
+    assert!(doc.after(8) == Some(9));
+    assert!(doc.get(3, "b") == Some(10));
+    assert!(to_vec(&doc.to_value().unwrap()).unwrap().as_slice() == data);
+}
+
+#[test]
+fn mixed_depth_limit_applies_to_both_container_kinds() {
+    let mut text = String::from("false");
+    for i in 0..MAX_DEPTH {
+        text = if i % 2 == 0 { format!("[{}]", text) } else { format!(r#"{{"k":{}}}"#, text) };
+    }
+    assert!(crate::validate(text.as_bytes()).is_ok());
+    let doc = document::from_slice(text.as_bytes()).unwrap();
+    assert!(to_vec(&doc.to_value().unwrap()).unwrap().as_slice() == text.as_bytes());
+    for deep in [format!("[{}]", text), format!(r#"{{"k":{}}}"#, text)] {
+        assert!(matches!(document::from_slice(deep.as_bytes()), Err(Error::DepthLimit)));
+        assert!(matches!(crate::validate(deep.as_bytes()), Err(Error::DepthLimit)));
+    }
+}
+
+#[test]
+fn numeric_prefix_hands_off_to_mixed_members() {
+    let data = br#"[-0,1.2300,9E+400,"\u0061",[2,3],{"k":[4,5,false]},null,6]"#;
+    let doc = document::from_slice(data).unwrap();
+    let nodes = doc.nodes();
+    assert!(nodes.len() == 16);
+    assert!(doc.after(0) == Some(16));
+    assert!(matches!(nodes.get(1), Some(Node::Number(s)) if *s == "-0"));
+    assert!(matches!(nodes.get(2), Some(Node::Number(s)) if *s == "1.2300"));
+    assert!(matches!(nodes.get(3), Some(Node::Number(s)) if *s == "9E+400"));
+    assert!(doc.as_str(4) == Some("a"));
+    assert!(doc.after(5) == Some(8));
+    assert!(doc.get(8, "k") == Some(10));
+    assert!(doc.after(10) == Some(14));
+    assert!(doc.after(8) == Some(14));
+    assert!(matches!(nodes.get(14), Some(Node::Null)));
+    assert!(matches!(nodes.get(15), Some(Node::Number(s)) if *s == "6"));
+    assert!(to_vec(&doc.to_value().unwrap()).unwrap() == to_vec(&from_slice(data).unwrap()).unwrap());
+    assert!(crate::validate(data).is_ok());
+}
+
+#[test]
+fn rounding_is_optional_and_keeps_the_token() {
+    for (s, bits) in [
+        ("-0", 0x8000000000000000u64),
+        ("-1e-999", 0x8000000000000000),
+        ("5e-324", 1),
+        ("2.2250738585072014e-308", 0x0010000000000000),
+        ("1.7976931348623157e308", 0x7fefffffffffffff),
+        ("9007199254740993", 0x4340000000000000),
+        ("9007199254740995", 0x4340000000000002),
+        ("0.1000E+00", 0x3fb999999999999a),
+    ] {
+        let number = crate::Number::from_str(s).unwrap();
+        assert!(number.as_f64().unwrap().to_bits() == bits);
+        assert!(number.as_str() == s);
+        let doc = document::from_slice(s.as_bytes()).unwrap();
+        assert!(doc.as_f64(0).unwrap().to_bits() == bits);
+        assert!(to_vec(&doc.to_value().unwrap()).unwrap().as_slice() == s.as_bytes());
+    }
+    let doc = document::from_slice(br#"[1e400,-1e400,"1",true,null]"#).unwrap();
+    for i in 0..7 { assert!(doc.as_f64(i).is_none()); }
+    assert!(doc.as_f64(usize::MAX).is_none());
+    assert!(crate::Number::from_str("1e400").unwrap().as_f64().is_none());
+}

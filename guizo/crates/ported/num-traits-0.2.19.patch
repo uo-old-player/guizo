@@ -1,0 +1,44 @@
+num-traits 0.2.19, MIT OR Apache-2.0, https://github.com/rust-num/num-traits
+Changed by the Guizo project so that its compiler takes the crate. The code is of its authors.
+
+--- a/src/float.rs
++++ b/src/float.rs
+@@ -384,7 +384,7 @@
+     #[inline]
+     fn round(self) -> Self {
+         let one = Self::one();
+-        let h = Self::from(0.5).expect("Unable to cast from 0.5");
++        let h = Self::from(0.5f64).expect("Unable to cast from 0.5");
+         let f = self.fract();
+         if f.is_nan() || f.is_zero() {
+             self
+--- a/src/identities.rs
++++ b/src/identities.rs
+@@ -88,13 +88,6 @@
+     }
+ }
+ 
+-impl<T: ConstZero> ConstZero for Wrapping<T>
+-where
+-    Wrapping<T>: Add<Output = Wrapping<T>>,
+-{
+-    const ZERO: Self = Wrapping(T::ZERO);
+-}
+-
+ /// Defines a multiplicative identity element for `Self`.
+ ///
+ /// # Laws
+@@ -189,13 +182,6 @@
+     }
+ }
+ 
+-impl<T: ConstOne> ConstOne for Wrapping<T>
+-where
+-    Wrapping<T>: Mul<Output = Wrapping<T>>,
+-{
+-    const ONE: Self = Wrapping(T::ONE);
+-}
+-
+ // Some helper functions provided for backwards compatibility.
+ 
+ /// Returns the additive identity, `0`.
