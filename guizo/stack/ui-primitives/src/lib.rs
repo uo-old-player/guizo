@@ -47,7 +47,7 @@ pub mod number_field;
 pub mod otp_field;
 pub mod password_field;
 pub mod pagination;
-mod part;
+pub mod part;
 pub mod popover;
 pub mod progress;
 pub mod pull_to_refresh;
